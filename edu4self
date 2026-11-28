@@ -151,9 +151,6 @@ def cmd_init(args):
             fh.write(text)
 
     cfg = {"name": name}
-    gifts = getattr(args, "gifts", None)
-    if gifts in ("on", "off"):
-        cfg["gifts"] = gifts == "on"        # left out: the dashboard asks the first time it opens
     with open(os.path.join(vault, "_system", "config.json"), "w", encoding="utf-8") as fh:
         json.dump(cfg, fh, indent=2)
         fh.write("\n")
@@ -190,9 +187,8 @@ def cmd_check(args):
     a = subprocess.run([sys.executable, os.path.join(APP, "validate_state.py"), vault])
     b = subprocess.run([sys.executable, os.path.join(APP, "check_links.py"), vault])
     c = check_config(vault)
-    t = check_themes(vault)
     g = check_grading(vault)
-    return 0 if a.returncode == 0 and b.returncode == 0 and c and t and g else 1
+    return 0 if a.returncode == 0 and b.returncode == 0 and c and g else 1
 
 
 def check_grading(vault):
@@ -201,43 +197,6 @@ def check_grading(vault):
     for name in sorted(rejected):
         print("grading: %s: %s" % (name, "; ".join(rejected[name])))
     return not rejected
-
-
-def check_themes(vault, quiet=False):
-    """Rooms in <vault>/themes/ with the server's own checks, and that the chosen room opens.
-    A broken room never breaks the page (it falls back to the bar), so this is where you find out why."""
-    import server
-    import themes
-    server.configure(vault, DEFAULT_PORT)
-    ok = True
-    mine = os.path.join(vault, "themes")
-    for tid, path in themes.folders(server.THEMES_DIR, vault).items():
-        if not path.startswith(os.path.join(mine, "")):
-            continue
-        loaded = themes.load(path, tid)
-        errs = loaded["errors"]
-        if errs:
-            ok = False
-            print("themes/%s: FAILED" % tid)
-            for e in errs:
-                print("  - %s" % e)
-        elif not quiet:
-            print("themes/%s: OK" % tid)
-            if loaded["meta"]["format"] == 1:
-                print('  older room format: it keeps working, with the old room styles. Nothing needs doing. '
-                      'To move it to the shared base, see "Older rooms" in docs/THEMES.md')
-    try:
-        chosen = server.clean_config(json.loads(server.read_text(server.CONFIG) or "{}")).get("theme", "bar")
-    except ValueError:
-        chosen = "bar"
-    path = themes.folders(server.THEMES_DIR, vault).get(chosen)
-    if not path:
-        ok = False
-        print("config.json: FAILED: the room '%s' doesn't exist, so the bar is showing instead" % chosen)
-    elif themes.load(path, chosen)["errors"]:
-        ok = False
-        print("config.json: FAILED: the room '%s' has problems (above), so the bar is showing instead" % chosen)
-    return ok
 
 
 def check_config(vault, quiet=False):
@@ -873,11 +832,11 @@ def cmd_doctor(args):
         say("✓", "vault: %s" % vault)
         r1 = run([sys.executable, os.path.join(APP, "validate_state.py"), vault])
         r2 = run([sys.executable, os.path.join(APP, "check_links.py"), vault])
-        if r1.returncode or r2.returncode or not check_config(vault, quiet=True) or not check_themes(vault, quiet=True):
+        if r1.returncode or r2.returncode or not check_config(vault, quiet=True):
             bad += 1
             say("✗", "vault check failed. Ask Claude to fix it, or run ./edu4self check to see why")
         else:
-            say("✓", "state.json, config.json, links and rooms are valid")
+            say("✓", "state.json, config.json and links are valid")
     else:
         bad += 1
         say("✗", "no vault yet: ./edu4self init ~/learn")
@@ -958,11 +917,6 @@ def cmd_setup(args):
         if not ask("Use it and carry on with the rest of setup? (y/n)", "y").lower().startswith("y"):
             sys.exit("Pick another folder:  ./edu4self setup --vault <new folder>")
     name = args.name if args.name is not None or reuse else ask("What should the dashboard call you?", os.environ.get("USER", "").capitalize() or "friend")
-    gifts = args.gifts
-    if gifts is None and interactive() and not reuse:
-        print("\nWhen you win a week or finish a die, Claude can make you a small gift from what you proved.")
-        print("Each gift is one short Claude run on your own account, so it uses a little of your plan.")
-        gifts = "on" if ask("Turn gifts on? (y/n)", "n").lower().startswith("y") else "off"
     claude = find_claude()
     plugin = not args.no_plugin and bool(claude)
     if plugin and interactive():
@@ -973,7 +927,7 @@ def cmd_setup(args):
         write_settings(vault=vault, port=port)
         print("Using the vault at %s (its files are left as they are)." % vault)
     else:
-        ns = argparse.Namespace(path=path, name=name, port=args.port, no_example=args.no_example, gifts=gifts,
+        ns = argparse.Namespace(path=path, name=name, port=args.port, no_example=args.no_example,
                                 make_default=True)      # setup is the deliberate choice of a vault
         vault, port = cmd_init(ns)
     rc = 0
@@ -1020,13 +974,10 @@ def main(argv=None):
     p.add_argument("--no-service", action="store_true", help="don't start at login")
     p.add_argument("--no-open", action="store_true", help="don't open a browser")
     p.add_argument("--no-plugin", action="store_true", help="don't install the tutor plugin for Claude Code")
-    p.add_argument("--gifts", choices=("on", "off"), help="Claude gifts for a won week or die (uses your Claude plan); "
-                   "left out: asked here, or by the dashboard")
     p = common(sub.add_parser("init", help="make a new vault"), vault=False)
     p.add_argument("path")
     p.add_argument("--name", default="")
     p.add_argument("--no-example", action="store_true")
-    p.add_argument("--gifts", choices=("on", "off"))
     p.add_argument("--make-default", action="store_true",
                    help="make it the vault status, doctor and serve use (also for a vault that already exists)")
     p = common(sub.add_parser("serve", help="run the dashboard in this terminal"))

@@ -289,26 +289,11 @@ class ServerTest(unittest.TestCase):
                          ({"blocks": {"presets": [25], "kinds": [{"id": "Bad Id"}]}}, "ids"),
                          ({"blocks": {"presets": [25], "kinds": [{"id": "a"}, {"id": "a"}]}}, "twice"),
                          ({"blocks": {"presets": [25], "kinds": [{"id": "a", "color": "red"}]}}, "color"),
-                         ({"bar": {"names": []}}, "bar names"),
-                         ({"bar": {"voices": {"narrator": {"name": "x"}}}}, "unknown voice"),
-                         ({"bar": {"lines": [{"voice": "you", "text": "x"}]}}, "voice"),
                          ({"music": {"file": "../x.mp3"}}, "music file"),
                          ({"name": "x" * 61}, "name")):
             code, d, _ = self.req("POST", "/api/config", {"config": bad})
             self.assertEqual(code, 400, bad)
             self.assertIn(msg, d["error"])
-
-    def test_a_sign_subtitle_is_a_string_or_a_short_list_of_strings(self):
-        def names(sub):
-            return server.clean_config({"bar": {"names": [["The Night Shift", sub]]}})["bar"]["names"]
-        self.assertEqual(names("line one"), [["The Night Shift", "line one"]], "a string stays a string")
-        self.assertEqual(names(["line one", "line two"]), [["The Night Shift", ["line one", "line two"]]])
-        self.assertEqual(len(names(["x"] * 20)[0][1]), 20)
-        for bad, msg in ((["x"] * 21, "1 to 20"), ([], "1 to 20"), (["x" * 81], "at most 80"),
-                         (["fine", 7], "at most 80"), ("x" * 81, "at most 80")):
-            with self.assertRaises(ValueError, msg=bad) as cm:
-                names(bad)
-            self.assertIn(msg, str(cm.exception))
 
     def test_rest_days_default_to_none_and_are_validated(self):
         self.assertEqual(server.clean_config({})["streak"], {"rest_days": []}, "off unless chosen")
@@ -324,12 +309,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(code, 400)
         self.assertIn("rest days", d["error"])
 
-    def test_room_sounds_are_off_until_turned_on(self):
-        self.assertIs(server.clean_config({})["room_sounds"], False)
-        self.assertIs(server.clean_config({"room_sounds": True})["room_sounds"], True)
-
     def test_an_update_keeps_every_setting_the_learner_saved(self):
-        # what Settings in 1.2 wrote, with every choice away from the default
         saved = {"name": "Ada", "view": "classic", "theme": "library", "theme_lessons": False, "gifts": False,
                  "reminders": {"notify": True, "mail": False}, "goals": {"day_minutes": 45, "week_days": 6},
                  "blocks": {"presets": [15, 40], "kinds": [{"id": "maths", "label": "Maths", "color": "amber", "minutes": 30}]},
@@ -339,18 +319,17 @@ class ServerTest(unittest.TestCase):
                  "music": {"source": "scape", "scape": "rain", "stream": {"url": "", "name": ""}, "file": "",
                            "title": "", "subtitle": "", "autoplay": True}}
         now = server.clean_config(json.loads(json.dumps(saved)))
-
-        def kept(a, b, where=""):
-            for k, v in a.items():
-                self.assertIn(k, b, where + k)
-                if isinstance(v, dict):
-                    kept(v, b[k], where + k + ".")
-                else:
-                    self.assertEqual(b[k], v, where + k)
-        kept({k: v for k, v in saved.items() if k != "reminders"}, now)
-        self.assertNotIn("reminders", now, "an old reminders setting is dropped cleanly")
-        self.assertNotIn("reminders", server.clean_config(saved))
-        self.assertIsNone(server.clean_config({})["gifts"], "never chosen: ask")
+        self.assertEqual(now["name"], "Ada")
+        self.assertEqual(now["goals"], {"day_minutes": 45, "week_days": 6})
+        self.assertEqual(now["blocks"], saved["blocks"])
+        self.assertEqual(now["water"], {"every": 30})
+        self.assertEqual(now["obsidian"], {"enabled": True, "vault": "notes"})
+        self.assertEqual(now["streak"], {"rest_days": ["sat", "sun"]})
+        for k in ("source", "scape", "stream", "subtitle", "autoplay"):
+            self.assertEqual(now["music"][k], saved["music"][k])
+        for k in ("view", "theme", "theme_lessons", "room_sounds", "gifts", "bar", "reminders"):
+            self.assertNotIn(k, now)
+        self.assertEqual(now, server.clean_config(saved))
 
     def test_config_round_trip_and_new_block_kind(self):
         cfg = {"name": "Ada", "blocks": {"presets": [30], "kinds": [{"id": "deep", "label": "Deep", "color": "#123456", "minutes": 45}]}}
@@ -575,7 +554,6 @@ class ServerTest(unittest.TestCase):
             steps = [
                 ("GET", "/", None, None, 200),
                 ("GET", "/fonts/monoton.woff2", None, None, 200),
-                ("GET", "/theme/lesson.css", None, None, 200),
                 ("GET", "/api/state", None, None, 200),
                 ("GET", "/api/hints?task=nope", None, None, 404),        # an error, still on this connection
                 ("POST", "/api/inbox", b"{}", {"Content-Type": "application/json"}, 400),
@@ -1087,20 +1065,6 @@ class CliTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("isn't empty", r.stderr)
 
-    def test_gifts_start_undecided_unless_setup_was_told(self):
-        vault, _ = make_vault(os.path.join(self.tmp, "g1"))
-        self.assertNotIn("gifts", read_json(os.path.join(vault, "_system", "config.json")), "left for the dashboard to ask")
-        on, _ = make_vault(os.path.join(self.tmp, "g2"), "--gifts", "on")
-        self.assertIs(read_json(os.path.join(on, "_system", "config.json"))["gifts"], True)
-        env = dict(os.environ, EDU4SELF_CONFIG_HOME=os.path.join(self.tmp, "cfg3"), HOME=self.tmp)
-        v3 = os.path.join(self.tmp, "g3", "vault")
-        r = subprocess.run([sys.executable, CLI, "setup", "--vault", v3, "--name", "T", "--no-service", "--no-open", "--gifts", "off",
-                            "--no-plugin"],
-                           env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIs(read_json(os.path.join(v3, "_system", "config.json"))["gifts"], False)
-        self.assertNotIn("Turn gifts on", r.stdout, "no question without a terminal")
-
     def test_no_example(self):
         vault, env = make_vault(self.tmp, "--no-example")
         self.assertFalse(os.path.exists(os.path.join(vault, "how-learning-works")))
@@ -1160,7 +1124,7 @@ class SetupPluginTest(unittest.TestCase):
         self.runs += 1
         vault = os.path.join(self.tmp, "vault%d" % self.runs)
         r = subprocess.run([sys.executable, CLI, "setup", "--vault", vault, "--name", "T", "--no-service", "--no-open",
-                            "--gifts", "off", *extra], env=self.env, stdin=subprocess.DEVNULL,
+                            *extra], env=self.env, stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout

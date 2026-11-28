@@ -58,7 +58,7 @@ def main():
     server = None
     try:
         out = cli(env, "setup", "--vault", vault, "--name", "Kim", "--port", str(port),
-                  "--no-service", "--no-plugin", "--no-open", "--gifts", "off")
+                  "--no-service", "--no-plugin", "--no-open")
         if "./edu4self serve" not in out or "http://127.0.0.1:%d/" % port not in out:
             fail("setup didn't say how to start the dashboard and where it is", out)
         cli(env, "check")

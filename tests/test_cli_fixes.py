@@ -84,7 +84,7 @@ class FirstRunTest(Cmd):
     def setup_no_service(self):
         vault = os.path.join(self.tmp, "fresh")
         r = self.run_cli("setup", "--vault", vault, "--name", "Kim", "--port", str(self.free), "--no-service",
-                         "--no-open", "--no-plugin", "--gifts", "off")
+                         "--no-open", "--no-plugin")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout
 
@@ -138,7 +138,6 @@ class FirstRunTest(Cmd):
             cli.main(["setup", "--vault", vault, "--name", "Kim", "--port", str(self.free), "--no-service",
                       "--no-open", "--no-plugin"])
         self.assertNotIn("Press Enter", out.getvalue())
-        self.assertNotIn("Turn gifts on", out.getvalue())
 
     def test_agents_md_quotes_what_setup_really_prints(self):
         # AGENTS.md tells the agent to run the plugin commands only when setup printed this line
@@ -234,7 +233,7 @@ class InitKeepsSettingsTest(Cmd):
         s = os.path.join(self.tmp, "s")
         self.init("a")
         r = self.run_cli("setup", "--vault", s, "--name", "Kim", "--port", str(self.free), "--no-service",
-                         "--no-open", "--no-plugin", "--gifts", "off")
+                         "--no-open", "--no-plugin")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.remembered()["vault"], os.path.abspath(s))
 
