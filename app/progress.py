@@ -1,9 +1,9 @@
 from datetime import datetime, timedelta
 from typing import Optional
 
+import activity
 import content
 import mastery
-import reminders
 
 CONFIDENCE = ("guessed", "shaky", "solid")
 RECALL_PICK = 3
@@ -275,9 +275,9 @@ def _recall_passed_at(grades, entries):
         _record_best(
             out,
             grade["task"],
-            reminders.local_dt(grade.get("answered") or ""),
-            reminders.local_dt(grade.get("ts") or ""),
-            reminders.local_dt((attempt or {}).get("ts") or ""),
+            activity.local_dt(grade.get("answered") or ""),
+            activity.local_dt(grade.get("ts") or ""),
+            activity.local_dt((attempt or {}).get("ts") or ""),
         )
     for grade in grades or []:
         if not isinstance(grade, dict):
@@ -292,13 +292,13 @@ def _recall_passed_at(grades, entries):
                     _record_best(
                         out,
                         task,
-                        reminders.local_dt((attempt or {}).get("ts") or ""),
-                        reminders.local_dt(entry.get("date") or ""),
+                        activity.local_dt((attempt or {}).get("ts") or ""),
+                        activity.local_dt(entry.get("date") or ""),
                     )
         elif kind == "ack" and grade.get("legacy") is True:
             attempt = by_id.get(grade.get("attempt")) if isinstance(grade.get("attempt"), str) else None
             if attempt and isinstance(attempt.get("task"), str):
-                _record_best(out, attempt["task"], reminders.local_dt(attempt.get("ts") or ""))
+                _record_best(out, attempt["task"], activity.local_dt(attempt.get("ts") or ""))
     return out
 
 
@@ -330,7 +330,7 @@ def _done_tasks(state, grades):
 def _recall_due(q, done, passed, now):
     if q.get("from") not in done:
         return False
-    when = passed.get(q.get("from")) or reminders.local_dt(q.get("added") or "")
+    when = passed.get(q.get("from")) or activity.local_dt(q.get("added") or "")
     return when is None or now - when >= timedelta(days=RECALL_MIN_AGE_DAYS)
 
 
@@ -344,9 +344,9 @@ def pick_recall(state, entries, blocks, grades, now):
     for e in sent:
         for qid in e.get("recall") or []:
             asked[qid] = max(asked.get(qid, ""), e.get("ts") or "")
-    before = lambda items: [x for x in items if (reminders.local_dt(x.get("ts") or x.get("started") or "") or now).date() < today]
-    last = reminders.last_activity(before(blocks), before(entries))
-    comeback = reminders.away_step(last, now) is not None
+    before = lambda items: [x for x in items if (activity.local_dt(x.get("ts") or x.get("started") or "") or now).date() < today]
+    last = activity.last_activity(before(blocks), before(entries))
+    comeback = activity.away_step(last, now) is not None
     done = _done_tasks(state, grades)
     passed = _recall_passed_at(grades, entries)
     qs = [q for q in recall_questions(state) if _recall_due(q, done, passed, now)]
@@ -360,7 +360,7 @@ def pick_recall(state, entries, blocks, grades, now):
                       for q in qs[:RECALL_PICK]],
         "comeback": comeback,
         "days_away": (today - last.date()).days if last else None,
-        "sent_today": any((reminders.local_dt(e.get("ts") or "") or now).date() == today for e in sent),
+        "sent_today": any((activity.local_dt(e.get("ts") or "") or now).date() == today for e in sent),
     }
 
 

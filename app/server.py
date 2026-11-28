@@ -38,6 +38,7 @@ APP = os.path.dirname(os.path.abspath(__file__))
 DASH = os.path.join(APP, "dashboard")
 THEMES_DIR = os.path.join(DASH, "themes")
 sys.path.insert(0, APP)
+import activity  # noqa: E402
 import claude_cli  # noqa: E402  (app/claude_cli.py: the command that runs Claude Code)
 import content
 import edu_trace  # noqa: E402  (app/edu_trace.py: what a checker run saves for the tutor)
@@ -46,7 +47,6 @@ import keepsakes
 import mastery
 import migrate
 import progress
-import reminders  # noqa: E402  (app/keepsakes.py: trophies won from focus blocks)
 import themes  # noqa: E402  (app/themes.py: rooms, their checks and cleaning)
 
 # The dashboard page itself: scripts only from this server (so nothing in a theme can run), styles and
@@ -90,7 +90,6 @@ def configure(vault, port):
     GRADING = os.path.join(SYSTEM, "grading")
     PROGRESS = os.path.join(SYSTEM, "progress.json")
     KEEPSAKES = os.path.join(SYSTEM, "keepsakes.json")
-    REMINDERS = os.path.join(SYSTEM, "reminders.json")
     PORT = int(port)
     ALLOWED_HOSTS = {"127.0.0.1:%d" % PORT, "localhost:%d" % PORT}
     ALLOWED_ORIGINS = {"http://" + h for h in ALLOWED_HOSTS}
@@ -108,7 +107,6 @@ DEFAULT_CONFIG = {
     "room_sounds": False,           # small synthesized sounds with the room's motion (off until you turn it on)
     "gifts": None,                  # a week or a die won starts one Claude run that makes a gift (uses your account);
                                     # None = not asked yet: the page asks, and gifts wait until you answer
-    "reminders": {"mail": True},    # mail after 3, 7, 15, 30 days away (needs `edu4self mail setup`; see reminders.py)
     "goals": {"day_minutes": 60, "week_days": 4},
     "blocks": {
         "presets": [25, 50, 90],
@@ -229,7 +227,6 @@ def clean_config(body):
         "theme_lessons": bool(c["theme_lessons"]),
         "room_sounds": bool(c["room_sounds"]),
         "gifts": None if c["gifts"] is None else bool(c["gifts"]),
-        "reminders": {"mail": bool(c["reminders"].get("mail", True))},      # a saved choice always wins
         "goals": {"day_minutes": _int(c["goals"].get("day_minutes"), 10, 960, "daily goal"),
                   "week_days": _int(c["goals"].get("week_days"), 1, 7, "weekly goal")},
         "water": {"every": c["water"].get("every") if c["water"].get("every") in (0, 15, 30) else 15},
@@ -481,7 +478,7 @@ def attempts(task):
             continue
         if rec.get("kind") == "run":
             code = rec.get("exit") if isinstance(rec.get("exit"), int) else 1
-            t = reminders.local_dt(rec.get("ts") or "")
+            t = activity.local_dt(rec.get("ts") or "")
             events.append({"kind": "run", "ts": rec.get("ts"), "passed": code == 0,
                            "since": round((t - prev).total_seconds()) if t and prev else None})
             exits.append(code)
@@ -823,7 +820,6 @@ def api_state():
                    for e in read_jsonl(BLOCKS)],
         "config": cfg,
         "keepsakes": shelf_for_page(),
-        "reminders": reminders_for_page(),
         "grading": grading,
         "server": {"now": now_iso(), "state_mtime": mtime, "version": VERSION, "port": PORT,
                    "vault": os.path.basename(ROOT), "config_error": cfg_err},
@@ -1255,7 +1251,7 @@ def claude_args(prompt, resume, kind="chat"):
     if kind not in FENCED:
         tools += ["WebSearch", "WebFetch"]
     # edu_trace.py runs inside every checker, and trace/ is the learner's record: neither is Claude's to change
-    locked = ["CLAUDE.md", "AGENTS.md", ".claude/**", ".mcp.json", "_system/keepsakes.json", "_system/reminders.json",
+    locked = ["CLAUDE.md", "AGENTS.md", ".claude/**", ".mcp.json", "_system/keepsakes.json",
               "_system/edu_trace.py", "**/trace/**", "_system/inbox.jsonl", "_system/blocks.jsonl", "_system/music/**",
               "_system/grades.jsonl", "_system/progress.json"]
     deny = ["Bash"] + ["%s(./%s)" % (t, f) for f in locked for t in ("Edit", "Write", "MultiEdit")]
@@ -1422,74 +1418,6 @@ def shelf_for_page():
         clean, errs = themes.clean_art(svg)
         art[key] = "" if errs else clean
     return {"items": data["items"], "art": art}
-
-
-# ---------------------------------------------------------------- reminders (see reminders.py)
-BLOCK_UNTIL = None            # when the block running in the page ends (the page says so when it starts one)
-
-
-def reminders_for_page():
-    sent = reminders.load_sent(REMINDERS)
-    return {"mail_ready": reminders.load_mail() is not None, "errors": sent["errors"][-3:]}
-
-
-def mail(title, body, sent):
-    """Mail one message when mail is set up. A failure is kept in the log for Settings to show."""
-    m = reminders.load_mail()
-    if not m:
-        return False
-    try:
-        reminders.send_mail(m, "edu4self: " + title, body)
-        return True
-    except (OSError, reminders.smtplib.SMTPException) as exc:
-        sent["errors"].append("%s mail failed: %s" % (now_iso(), str(exc)[:200]))
-        return False
-
-
-def reminder_tick(now=None):
-    """Once a minute: send the away mail or this week's recap if one is due."""
-    now = now or datetime.now().astimezone()
-    try:
-        state = load_view()
-    except ValueError:
-        return None
-    cfg = load_config()[0]
-    blocks = read_jsonl(BLOCKS)
-    sent = reminders.load_sent(REMINDERS)
-    out = None
-    if cfg["reminders"]["mail"] and reminders.load_mail():
-        due = reminders.away_due(blocks, inbox_entries(), now, sent, BLOCK_UNTIL)
-        if due:
-            key, step, last = due
-            items = (keepsakes.load(KEEPSAKES) or {"items": []})["items"]
-            pending = {e.get("task") for e in evidence.pending(inbox_entries(), read_jsonl(GRADES))}
-            title, body = reminders.away(state, blocks, items, cfg, step, last, pending, PORT)
-            mail(title, body, sent)
-            sent["away"].append(key)       # once per step, even if the mail failed: the error shows in Settings
-            out = ("away", title)
-    due = reminders.recap_due(now, sent)
-    if due:
-        wid, mon = due
-        items = (keepsakes.load(KEEPSAKES) or {"items": []})["items"]
-        title, body = reminders.recap(state, blocks, items, cfg, mon, PORT)
-        os.makedirs(os.path.join(ROOT, "recaps"), exist_ok=True)
-        with open(os.path.join(ROOT, "recaps", wid + ".md"), "w", encoding="utf-8") as fh:
-            fh.write(body)
-        mail(title, body, sent)            # the recap is always mailed when mail is set up
-        sent["recaps"].append(wid)
-        out = ("recap", title)
-    if out:
-        reminders.save_sent(REMINDERS, sent)
-    return out
-
-
-def reminder_loop():
-    while True:
-        try:
-            reminder_tick()
-        except Exception as exc:   # a reminder must never take the dashboard down
-            sys.stderr.write("%s reminder: %s\n" % (now_iso(), exc))
-        time.sleep(60)
 
 
 def sync_keepsakes():
@@ -1892,13 +1820,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, claude_stop())
         if route == "/api/claude/reset":
             return self.send_json(200, claude_reset())
-        if route == "/api/presence":
-            # the page says a block is running until this time (or null when it stops), so no reminder lands in it
-            global BLOCK_UNTIL
-            until = body.get("block_until")
-            t = reminders.local_dt(until) if isinstance(until, str) else None
-            BLOCK_UNTIL = t if t and t < datetime.now().astimezone() + timedelta(hours=5) else None
-            return self.send_json(200, {"ok": True})
         try:
             state = load_view()
         except ValueError:
@@ -2077,8 +1998,6 @@ def main(argv=None):
         log = open(os.path.join(ROOT, "_system", "logs", "dashboard.log"), "a", encoding="utf-8", buffering=1)
         sys.stderr = sys.stderr or log
         sys.stdout = sys.stdout or log
-    if os.environ.get("EDU4SELF_REMINDERS") != "0":
-        threading.Thread(target=reminder_loop, daemon=True).start()
     sys.stderr.write("%s edu4self %s on http://%s:%d (vault %s)\n" % (now_iso(), VERSION, HOST, PORT, ROOT))
     try:
         httpd.serve_forever()

@@ -92,7 +92,7 @@ class ServerTest(unittest.TestCase):
     def test_state_has_everything_the_page_needs(self):
         code, d, _ = self.req("GET", "/api/state")
         self.assertEqual(code, 200)
-        self.assertEqual(set(d), {"state", "derived", "inbox", "blocks", "config", "keepsakes", "reminders", "server", "grading"})
+        self.assertEqual(set(d), {"state", "derived", "inbox", "blocks", "config", "keepsakes", "server", "grading"})
         self.assertEqual(d["state"]["learner"], "Tester")   # config.json's name may have been reset by another test
         self.assertEqual(d["server"]["port"], self.port)
         self.assertEqual(d["derived"]["topics"]["how-learning-works"]["stats"]["lessons"], 1)
@@ -342,15 +342,14 @@ class ServerTest(unittest.TestCase):
 
         def kept(a, b, where=""):
             for k, v in a.items():
-                if where + k == "reminders.notify":
-                    continue                              # the desktop notification is gone, so is its switch
                 self.assertIn(k, b, where + k)
                 if isinstance(v, dict):
                     kept(v, b[k], where + k + ".")
                 else:
                     self.assertEqual(b[k], v, where + k)
-        kept(saved, now)
-        self.assertEqual(server.clean_config({})["reminders"]["mail"], True, "never chosen: the default applies")
+        kept({k: v for k, v in saved.items() if k != "reminders"}, now)
+        self.assertNotIn("reminders", now, "an old reminders setting is dropped cleanly")
+        self.assertNotIn("reminders", server.clean_config(saved))
         self.assertIsNone(server.clean_config({})["gifts"], "never chosen: ask")
 
     def test_config_round_trip_and_new_block_kind(self):

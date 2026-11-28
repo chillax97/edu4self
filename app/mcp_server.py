@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-import reminders
+import activity
 
 PROTOCOL = "2025-06-18"
 VERSION = "1"
@@ -131,8 +131,8 @@ def _task(port, q):
 
 def get_progress(d, port, now):
     cfg, blocks = d["config"], d.get("blocks", [])
-    days = reminders.block_days(blocks)
-    today, mon = now.date(), reminders.monday(now.date())
+    days = activity.block_days(blocks)
+    today, mon = now.date(), activity.monday(now.date())
     week = [x for x in days if mon <= x <= today]
     total = sum(days.values())
     trophies = {}
