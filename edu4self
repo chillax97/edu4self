@@ -210,16 +210,11 @@ def check_config(vault, quiet=False):
             print("config.json: none, defaults in use")
         return True
     try:
-        cfg = server.clean_config(json.loads(raw))
+        server.clean_config(json.loads(raw))
     except ValueError as exc:
         if not quiet:
             print("config.json: FAILED: %s" % exc)
         return False
-    for track in cfg["music"]["files"]:
-        if not os.path.isfile(os.path.join(server.MUSIC_DIR, track["file"])):
-            if not quiet:
-                print("config.json: FAILED: music file %s isn't in _system/music/" % track["file"])
-            return False
     if not quiet:
         print("config.json: OK")
     return True

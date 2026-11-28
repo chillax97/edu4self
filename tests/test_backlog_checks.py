@@ -52,7 +52,7 @@ class FenceTest(unittest.TestCase):
             rules = denied.split(",")
             self.assertIn("Bash", rules, kind)
             for tool in ("Edit", "Write", "MultiEdit"):
-                for path in ("./_system/inbox.jsonl", "./_system/blocks.jsonl", "./_system/music/**"):
+                for path in ("./_system/inbox.jsonl", "./_system/blocks.jsonl"):
                     rule = "%s(%s)" % (tool, path)
                     self.assertIn(rule, rules, "%s: %s" % (kind, rule))
 

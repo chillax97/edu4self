@@ -11,7 +11,7 @@ code never touches the data. The vault is picked with --vault or EDU4SELF_VAULT.
 
 Files it reads:   _system/state.json (written by Claude), _system/config.json, topic folders.
 Files it writes:  _system/inbox.jsonl and _system/blocks.jsonl (append-only),
-                  _system/config.json and _system/music/ (from the Settings panel),
+                  _system/config.json (from the Settings panel),
                   _system/progress.json (a schema-2 vault's computed progress). Nothing else.
 """
 import argparse
@@ -56,11 +56,6 @@ VERSION = "1.7.0"
 
 HOST = "127.0.0.1"
 MAX_BODY = 64 * 1024
-MAX_MUSIC = 1024 * 1024 * 1024          # 1 GiB: a few hours of compressed audio
-MUSIC_EXTS = {".m4a", ".mp3", ".ogg", ".oga", ".opus", ".wav", ".flac", ".aac", ".webm"}
-MAX_TRACKS = 100                        # songs in the jukebox's list
-MUSIC_NAME = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
-MUSIC_LOCK = threading.Lock()           # one upload at a time picks a name and adds itself to the list
 KINDS = {"answers", "done", "note", "recall", "follow-up"}   # follow-up: the reply to the one question a grade asked
 CONFIDENCE = ("guessed", "shaky", "solid")   # "How sure are you?" on the submit form, asked for answers and done
 INBOX_LOCK = threading.Lock()
@@ -68,7 +63,7 @@ BLOCKS_LOCK = threading.Lock()
 CONFIG_LOCK = threading.Lock()
 
 # Set by configure(); module-level so the handler and the tests share them.
-ROOT = SYSTEM = STATE = INBOX = BLOCKS = CONFIG = MUSIC_DIR = GRADES = GRADING = PROGRESS = None
+ROOT = SYSTEM = STATE = INBOX = BLOCKS = CONFIG = GRADES = GRADING = PROGRESS = None
 PORT = 4747
 ALLOWED_HOSTS = set()
 ALLOWED_ORIGINS = set()
@@ -76,14 +71,13 @@ ALLOWED_ORIGINS = set()
 
 def configure(vault, port):
     """Point the server at a vault folder and a port."""
-    global ROOT, SYSTEM, STATE, INBOX, BLOCKS, CONFIG, MUSIC_DIR, GRADES, GRADING, PROGRESS, PORT, ALLOWED_HOSTS, ALLOWED_ORIGINS, KEEPSAKES, REMINDERS
+    global ROOT, SYSTEM, STATE, INBOX, BLOCKS, CONFIG, GRADES, GRADING, PROGRESS, PORT, ALLOWED_HOSTS, ALLOWED_ORIGINS, KEEPSAKES
     ROOT = os.path.abspath(os.path.expanduser(vault))
     SYSTEM = os.path.join(ROOT, "_system")
     STATE = os.path.join(SYSTEM, "state.json")
     INBOX = os.path.join(SYSTEM, "inbox.jsonl")
     BLOCKS = os.path.join(SYSTEM, "blocks.jsonl")
     CONFIG = os.path.join(SYSTEM, "config.json")
-    MUSIC_DIR = os.path.join(SYSTEM, "music")
     GRADES = os.path.join(SYSTEM, "grades.jsonl")
     GRADING = os.path.join(SYSTEM, "grading")
     PROGRESS = os.path.join(SYSTEM, "progress.json")
@@ -113,13 +107,8 @@ DEFAULT_CONFIG = {
     "streak": {"rest_days": []},    # weekdays ("mon".."sun") that neither break nor add to the streak; a block there still counts
     "water": {"every": 15},         # minutes between glasses during a block: 15, 30 or 0 (off)
     "obsidian": {"enabled": False, "vault": ""},
-    # source: "scape" (built in, made in the browser, offline), "radio" (a stream URL) or "file" (an upload)
-    "music": {"source": "scape", "scape": "night", "stream": {"url": "", "name": ""},
-              "files": [], "file": "", "title": "", "subtitle": "", "autoplay": False},
 }
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-MUSIC_SOURCES = ("scape", "radio", "file")
-SCAPES = ("night", "rain", "noise")
 COLOR_TOKENS = {"lesson", "probe", "checkpoint", "reading", "project", "mock", "coral", "amber", "green"}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 ID = re.compile(r"^[a-z][a-z0-9_-]{0,23}$")
@@ -129,39 +118,6 @@ def _text(v, limit, what):
     if not isinstance(v, str) or len(v) > limit:
         raise ValueError("%s must be text of at most %d characters" % (what, limit))
     return v.strip()
-
-
-def track_title(name):
-    """A song's default title: its file name without the extension, dashes and underscores as spaces."""
-    return re.sub(r"[-_]+", " ", os.path.splitext(name)[0]).strip()[:80]
-
-
-def _music_file(f, what="music file name"):
-    if not isinstance(f, str) or not MUSIC_NAME.match(f) or os.path.splitext(f)[1].lower() not in MUSIC_EXTS:
-        raise ValueError("bad %s: %r" % (what, f) if isinstance(f, str) else "bad " + what)
-    return f
-
-
-def _tracks(m, raw):
-    """The jukebox's song list. A config from before lists existed names one "file": it is a list of one."""
-    if "files" not in raw:
-        f = m.get("file") or ""
-        return [{"file": _music_file(f), "title": _text(m.get("title") or "", 80, "track title") or track_title(f)}] if f else []
-    files = raw["files"]
-    if not isinstance(files, list):
-        raise ValueError("music files must be a list of songs")
-    if len(files) > MAX_TRACKS:
-        raise ValueError("at most %d songs in the jukebox" % MAX_TRACKS)
-    out, seen = [], set()
-    for t in files:
-        if not isinstance(t, dict):
-            raise ValueError("each song is {\"file\": ..., \"title\": ...}")
-        f = _music_file(t.get("file"))
-        if f in seen:
-            raise ValueError("%s is in the list twice" % f)
-        seen.add(f)
-        out.append({"file": f, "title": _text(t.get("title") or "", 80, "song title") or track_title(f)})
-    return out
 
 
 def _int(v, lo, hi, what):
@@ -220,41 +176,7 @@ def clean_config(body):
     out["blocks"] = {"presets": [_int(p, 1, 240, "preset") for p in presets], "kinds": ck}
     o = c["obsidian"]
     out["obsidian"] = {"enabled": bool(o.get("enabled")), "vault": _text(o.get("vault") or "", 120, "Obsidian vault name")}
-    m = c["music"]
-    raw = body.get("music") if isinstance(body.get("music"), dict) else {}
-    files = _tracks(m, raw)
-    f = files[0]["file"] if files else ""
-    # configs from before sources existed name only a file; they keep playing it
-    source = raw.get("source") or ("file" if f else "scape")
-    if source not in MUSIC_SOURCES:
-        raise ValueError("music source must be one of %s" % ", ".join(MUSIC_SOURCES))
-    scape = m.get("scape") or "night"
-    if scape not in SCAPES:
-        raise ValueError("soundscape must be one of %s" % ", ".join(SCAPES))
-    st = m.get("stream") if isinstance(m.get("stream"), dict) else {}
-    url = _text(st.get("url") or "", 500, "station address").strip()
-    if url and not re.match(r"^https?://[^\s]+$", url):
-        raise ValueError("a station address starts with http:// or https://")
-    if source == "radio" and not url:
-        raise ValueError("pick a station or paste its address")
-    if source == "file" and not f:
-        raise ValueError("upload a song first, or pick another music source")
-    out["music"] = {"source": source, "scape": scape, "stream": {"url": url, "name": _text(st.get("name") or "", 60, "station name")},
-                    # "file" and "title" repeat the first song, so an older edu4self still plays it
-                    "files": files, "file": f, "title": files[0]["title"] if files else _text(m.get("title") or "", 80, "track title"),
-                    "subtitle": _text(m.get("subtitle") or "", 80, "track subtitle"),
-                    # a soundscape waits for a click; older configs and real music keep their autoplay default
-                    "autoplay": bool(raw["autoplay"]) if "autoplay" in raw else source != "scape"}
     return out
-
-
-def looks_like_audio(head):
-    """The first bytes of a file a browser can play: mp3, aac, m4a, ogg/opus, wav, flac or webm."""
-    return (head[:3] == b"ID3"                                          # mp3 (or flac/aac) with a tag
-            or (len(head) > 1 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0)   # an mp3 or aac frame
-            or head[4:8] == b"ftyp"                                     # m4a, mp4
-            or head[:4] in (b"OggS", b"fLaC", b"\x1a\x45\xdf\xa3")         # ogg/oga/opus, flac, webm
-            or (head[:4] == b"RIFF" and head[8:12] == b"WAVE"))
 
 
 def merged_config(user):
@@ -1161,7 +1083,7 @@ def claude_args(prompt, resume, kind="chat"):
         tools += ["WebSearch", "WebFetch"]
     # edu_trace.py runs inside every checker, and trace/ is the learner's record: neither is Claude's to change
     locked = ["CLAUDE.md", "AGENTS.md", ".claude/**", ".mcp.json", "_system/keepsakes.json",
-              "_system/edu_trace.py", "**/trace/**", "_system/inbox.jsonl", "_system/blocks.jsonl", "_system/music/**",
+              "_system/edu_trace.py", "**/trace/**", "_system/inbox.jsonl", "_system/blocks.jsonl",
               "_system/grades.jsonl", "_system/progress.json"]
     deny = ["Bash"] + ["%s(./%s)" % (t, f) for f in locked for t in ("Edit", "Write", "MultiEdit")]
     if kind in FENCED:
@@ -1454,14 +1376,6 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/config":
             cfg, err = load_config()
             return self.send_json(200, {"config": cfg, "defaults": DEFAULT_CONFIG, "error": err})
-        if route == "/music":
-            # ?f= one of the listed songs; without it, the first
-            listed = [t["file"] for t in load_config()[0]["music"]["files"]]
-            f = urllib.parse.parse_qs(parsed.query).get("f", [listed[0] if listed else ""])[0]
-            target = self.within(MUSIC_DIR, f) if f in listed else None
-            if not target or not os.path.isfile(target):
-                return self.send_error(404)
-            return self.send_file(target)
         if route.startswith("/vault/"):
             return self.serve_vault(route[len("/vault/"):], parsed.query)
         name = route.lstrip("/")
@@ -1514,8 +1428,6 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin is not None and origin not in ALLOWED_ORIGINS:
             return self.send_json(403, {"error": "cross-origin request refused"})
-        if urllib.parse.urlsplit(self.path).path == "/api/music":
-            return self.upload_music()
         if not self.headers.get("Content-Type", "").startswith("application/json"):
             return self.send_json(415, {"error": "send application/json"})
         try:
@@ -1585,87 +1497,20 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(404, {"error": "no such endpoint"})
 
     def post_config(self, body):
-        """Save settings. {"reset": true} goes back to the defaults; "remove_music" empties the song list
-        and deletes those files (Settings only takes songs off the list and leaves the files)."""
+        """Save settings. {"reset": true} goes back to the defaults."""
         try:
             if body.get("reset"):
                 cfg = merged_config({})
-                cfg["music"] = load_config()[0]["music"]     # resetting looks shouldn't throw away a 200 MB upload
             else:
                 cfg = clean_config(body.get("config"))
         except ValueError as exc:
             return self.send_json(400, {"error": str(exc)})
-        if body.get("remove_music"):
-            for t in load_config()[0]["music"]["files"]:
-                target = self.within(MUSIC_DIR, t["file"])
-                if target and os.path.isfile(target):
-                    os.remove(target)
-            cfg["music"].update(files=[], file="", title="")
-            if cfg["music"]["source"] == "file":
-                cfg["music"]["source"] = "scape"
-        else:
-            for t in cfg["music"]["files"]:
-                if not os.path.isfile(os.path.join(MUSIC_DIR, t["file"])):
-                    return self.send_json(400, {"error": "%s isn't in _system/music/" % t["file"]})
         save_config(cfg)
         return self.send_json(200, {"ok": True, "config": cfg})
 
-    def upload_music(self):
-        """Raw audio body, file name in X-Filename. Streams to disk, then adds the song to the end of the list.
-        A name already in _system/music/ gets -2, -3, ... so no file is ever overwritten."""
-        ctype = self.headers.get("Content-Type", "")
-        name = os.path.basename(urllib.parse.unquote(self.headers.get("X-Filename", "")))
-        ext = os.path.splitext(name)[1].lower()
-        if ext not in MUSIC_EXTS or not (ctype.startswith("audio/") or ctype.startswith("video/") or ctype == "application/octet-stream"):
-            return self.send_json(415, {"error": "send an audio file (%s)" % ", ".join(sorted(MUSIC_EXTS))})
-        try:
-            length = int(self.headers.get("Content-Length", "-1"))
-        except ValueError:
-            length = -1
-        if length <= 0 or length > MAX_MUSIC:
-            return self.send_json(413, {"error": "each music file can be up to 1 GB"})
-        if len(load_config()[0]["music"]["files"]) >= MAX_TRACKS:
-            return self.send_json(409, {"error": "the jukebox holds %d songs; take one off the list first" % MAX_TRACKS})
-        stem = re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.splitext(name)[0]).strip("-.")[:80] or "track"
-        os.makedirs(MUSIC_DIR, exist_ok=True)
-        tmp = os.path.join(MUSIC_DIR, ".upload-%s" % uuid.uuid4().hex[:8])
-        left, head = length, b""
-        try:
-            with open(tmp, "wb") as fh:
-                while left > 0:
-                    chunk = self.rfile.read(min(left, 1 << 20))
-                    if not chunk:
-                        raise OSError("upload cut short")
-                    if not head:
-                        head = chunk[:16]
-                    if looks_like_audio(head):           # not audio: read the rest, keep none of it
-                        fh.write(chunk)
-                    left -= len(chunk)
-            self.body_read = True
-        except OSError as exc:
-            if os.path.exists(tmp):
-                os.remove(tmp)
-            return self.send_json(400, {"error": str(exc)})
-        if not looks_like_audio(head):
-            os.remove(tmp)
-            return self.send_json(415, {"error": "%s isn't an audio file a browser can play" % name})
-        with MUSIC_LOCK:
-            final, n = stem + ext, 2
-            while os.path.exists(os.path.join(MUSIC_DIR, final)):
-                final, n = "%s-%d%s" % (stem, n, ext), n + 1
-            os.replace(tmp, os.path.join(MUSIC_DIR, final))
-            cfg = load_config()[0]
-            track = {"file": final, "title": track_title(stem + ext)}
-            cfg["music"]["files"].append(track)
-            cfg["music"].update(file=cfg["music"]["files"][0]["file"], title=cfg["music"]["files"][0]["title"], source="file")
-            save_config(cfg)
-        return self.send_json(201, {"ok": True, "config": cfg, "track": track})
-
 
 def add_types():
-    for ctype, ext in (("text/javascript", ".js"), ("text/css", ".css"), ("audio/mp4", ".m4a"), ("audio/mpeg", ".mp3"),
-                       ("audio/ogg", ".ogg"), ("audio/ogg", ".oga"), ("audio/ogg", ".opus"), ("audio/flac", ".flac"), ("audio/aac", ".aac"),
-                       ("audio/wav", ".wav"), ("audio/webm", ".webm"),
+    for ctype, ext in (("text/javascript", ".js"), ("text/css", ".css"),
                        ("font/woff2", ".woff2"), ("image/svg+xml", ".svg"), ("text/plain", ".md")):
         mimetypes.add_type(ctype, ext)
 
