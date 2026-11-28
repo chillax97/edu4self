@@ -12,7 +12,7 @@ write the plan in `_system/state.json`, which only you write.
    what is pending (from `_system/progress.json`), linking first when `unlinked` is not empty, grading
    against the key, one grade request per attempt in `_system/grading/`, an `ack` for a note or the first
    try, the check, topic bookkeeping in the formats of [FORMATS.md](../new-topic/FORMATS.md), and the plan
-   in `state.json` (including `coach` and `coach.voices`).
+   in `state.json` (including `coach`).
    Sections 1, 3 and 7 hold every grading rule: the checklist (`points`, `errors`), the pass rule, "same
    meaning counts", the one follow-up, `unsure`, and the request's shape. Read them before the first
    grade and follow them as written; this file doesn't repeat them, so there is one version of each rule.

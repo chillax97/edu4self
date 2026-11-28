@@ -18,5 +18,4 @@ Each topic is a folder here with a `MISSION.md`, `lessons/`, `probes/`, `referen
 
 ## Your data
 Everything in `_system/` is yours and stays on this computer: `state.json` (written by Claude),
-`inbox.jsonl` and `blocks.jsonl` (written by the dashboard), `config.json` (your Settings) and
-`music/` (your jukebox track).
+`inbox.jsonl` and `blocks.jsonl` (written by the dashboard) and `config.json` (your Settings).

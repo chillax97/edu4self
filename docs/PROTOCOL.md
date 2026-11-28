@@ -18,10 +18,9 @@ A tutor without a shell can do all of it: every step below is reading and writin
 | `_system/progress.json` | the engine | levels, passes, what is due, what is pending, refused requests (section 3) |
 | `_system/inbox.jsonl` | dashboard (append-only) | the learner's submissions, notes, withdrawals, disputes and skips |
 | `_system/blocks.jsonl` | dashboard (append-only) | finished focus blocks |
-| `_system/config.json` | dashboard Settings (or the learner by hand) | name, goals, block kinds, music, bar |
-| `_system/music/` | dashboard Settings | the jukebox track |
+| `_system/config.json` | dashboard Settings (or the learner by hand) | name, goals, block kinds |
 
-The tutor never writes `grades.jsonl`, `progress.json`, `inbox.jsonl`, `blocks.jsonl` or `music/`. It may
+The tutor never writes `grades.jsonl`, `progress.json`, `inbox.jsonl` or `blocks.jsonl`. It may
 edit `config.json` only when the learner asks for a settings change, and must then run `edu4self check`.
 
 Levels, passes and what's due are computed by the engine from grades; you never write them.
@@ -224,18 +223,9 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
      retire ones the learner has answered right several times.
    - Write the `coach` note: `date`, a `headline` and a `body` addressed to the learner. The
      `headline` is the verdict in one sentence of at most 15 words. The `body` is at most 40 words in
-     2 sentences: the one thing to do differently, then what's next. It never repeats a voice. No
-     flattery, here or in the voices: say what held and what missed, if anything, plainly ("Not quite: why would
-     X happen if Y were true?" beats "Great try!").
-   - Dress it for the room: voices, jokes and any lesson styling stay in the learner's room theme (see
-     [THEMES.md](THEMES.md#the-one-rule-stay-in-the-room)); core words like "Lesson 01" stay plain.
-   - Optionally `coach.voices`: lines `{voice, text}` that the room's characters say about this
-     grading. `voice` ∈ `logic | volition | gpu | encyclopedia | physical | nostalgia | critic
-     | regular | jukebox`. Write 2 to 3 per grade (4 at most on a milestone), only for characters
-     with something to say. Each is at most 25 words and one beat: a jab, an observation or a
-     question. No explanation, and no advice the coach already gave. Make them specific to what was
-     just graded. (The checker still accepts up to 6 lines of 1–400 characters, so old notes pass,
-     and warns past 4 lines or a body past about 60 words.)
+     2 sentences: the one thing to do differently, then what's next. No flattery: say what held and
+     what missed, if anything, plainly ("Not quite: why would X happen if Y were true?" beats
+     "Great try!").
    - The long version (what was right, what was off, the evidence) goes in the request's `detail` and
      in the learning record from step 6, not in the coach note.
    - Set `updated` to the current local ISO time, e.g. from
@@ -313,7 +303,7 @@ The old grades stay in the history and count for nothing until the skills are ch
   passed at least 3 days ago (so you may write it right at grading; the page holds it back), and a task
   marked `done` without a graded submission (a reading) needs `added`, which counts from then. The page
   asks up to 3 a day before Up next, the ones not asked for the longest. After 3 or more days without a
-  block, answer or note (the away mail's rule) the card becomes the welcome back: about 5 minutes, only
+  block, answer or note, the card becomes the welcome back: about 5 minutes, only
   questions whose `from` task is done, the most recently passed first, so the first thing back is a
   win. Never ask the learner to pick a return date or promise a time, here or anywhere.
 - `linked_topics[]` (optional): read-only courses outside the vault,
@@ -367,7 +357,7 @@ The old grades stay in the history and count for nothing until the skills are ch
   a question, once (a withdrawn reply can be sent again). A `dispute` has `ref`, the id of the grade it
   disputes, and `note`. A `skip` has `skill`, a prerequisite the learner chose to go on without.
 - Deep links the tutor can hand out: `http://127.0.0.1:<port>/#submit=<task-id>`, `#note`, `#help`,
-  `#settings`, `#settings=music`. The port is in the vault's `CLAUDE.md` (default 4747).
+  `#settings`. The port is in the vault's `CLAUDE.md` (default 4747).
 
 ## 4. Rules that keep the system honest
 

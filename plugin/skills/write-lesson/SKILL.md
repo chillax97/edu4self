@@ -9,9 +9,8 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
 
 1. **Read before writing.** In the topic folder: `MISSION.md`, `NOTES.md` (how they like to be
    taught), `GLOSSARY.md`, `RESOURCES.md`, the newest `learning-records/`, `assets/`, and the last
-   lesson. In the vault: `PLAN.md` (which unit this is and what comes after) and the active room
-   (`theme` in `_system/config.json`), the topic's `graph.json` (its skills and what each requires)
-   and `_system/progress.json` (each skill's level). *Done when you can name the one idea, the skill it
+   lesson. In the vault: `PLAN.md` (which unit this is and what comes after), the topic's `graph.json`
+   (its skills and what each requires) and `_system/progress.json` (each skill's level). *Done when you can name the one idea, the skill it
    teaches, the learner's evidence that they're ready for it, and the source you'll teach it from.* A
    skill the lesson requires that is below level 2 in `progress.json` means a probe or a repair unit
    first (`write-probe` skill), not this lesson.
@@ -23,8 +22,8 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    lesson:
    - `<head>` links `../assets/lesson.css`; `quiz.js` loads at the end of `<body>`. Use the shared
      classes (`wrap`, `masthead` with `kicker`, `dek`, `meta`, `note`, `quiz`, `trace`, `formula`,
-     `hint`, `nav`) and no colours or fonts of your own: the server lays the room's `lesson.css` over
-     the page, and inline styling fights it.
+     `hint`, `nav`) and no colours or fonts of your own: the server lays `lesson.css` over the page,
+     and inline styling fights it.
    - Masthead: `Lesson NN · <topic> · milestone Mx`, the title, a one-line dek, prerequisites, a link
      to the cheat sheet and the minutes.
    - **Section 0, before you read:** one closed-book question on what's coming. A wrong guess here is
@@ -37,9 +36,8 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    - **Last section, "Exercises (submit these from the dashboard)":** "Close this page first," then
      numbered questions answered from memory: explain, apply, predict. None of them can be answered
      by copying a line of the page.
-   - Words: plain and kind, in the topic's glossary terms. A themed aside fits only the learner's
-     room and stays one line (see THEMES.md, "The one rule: stay in the room"); core words like
-     Lesson 05, Exercises and Submit answers stay plain.
+   - Words: plain and kind, in the topic's glossary terms. Core words like Lesson 05, Exercises and
+     Submit answers stay plain.
 4. **Branches**, when they apply:
    - **Exercise with a checker** (code, calculations a script can check): a folder
      `<topic>/exercises/<task-id>/` with the learner's starter file, `check.py` beginning with the

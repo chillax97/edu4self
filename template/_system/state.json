@@ -8,17 +8,7 @@
  "coach": {
   "date": "2026-01-01",
   "headline": "Welcome. Try the loop once with the example lesson.",
-  "body": "Open Lesson 01, answer the three exercises from memory, press Submit answers, then press ✦ Grade. When you're ready for a real topic, press + New topic.",
-  "voices": [
-   {
-    "voice": "logic",
-    "text": "Fifteen minutes, three questions, one submit. That's the whole loop."
-   },
-   {
-    "voice": "regular",
-    "text": "New face. The first round is on the house. The first lesson too."
-   }
-  ]
+  "body": "Open Lesson 01, answer the three exercises from memory, press Submit answers, then press ✦ Grade. When you're ready for a real topic, press + New topic."
  },
  "topics": [
   {

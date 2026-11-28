@@ -27,6 +27,6 @@ The learner wants a new topic: $ARGUMENTS
    and the queue from step 4. Levels and history come from grades, so the topic has neither. Add a
    `gate` only if the topic ends in a high-stakes attempt. Then put its units into the vault's `PLAN.md`,
    taking turns with the other topics (PROTOCOL.md, section 5).
-6. Set `updated`, write a short `coach` note about the new topic in the learner's room (THEMES.md, "The
-   one rule: stay in the room"), and run the check command from the vault's `CLAUDE.md`. It must exit 0.
+6. Set `updated`, write a short `coach` note about the new topic, and run the check command from the
+   vault's `CLAUDE.md`. It must exit 0.
 7. Tell the learner the topic is on the dashboard and what the first task is, with its `#submit=` link.
