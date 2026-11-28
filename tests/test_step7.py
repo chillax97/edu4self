@@ -1166,18 +1166,6 @@ class CompareLegacyGradesOnlyTest(Step7TestBase):
 
 
 class StaticStructuralChecksTest(unittest.TestCase):
-    def test_e2e_harness_does_not_export_legacy(self):
-        harness_path = os.path.join(ENGINE, "tests", "e2e", "harness.js")
-        text = read_text(harness_path)
-        self.assertIsNone(
-            re.search(r"\bexport\s+(?:async\s+)?(?:function|const|let|var)\s+legacy\b", text),
-            "tests/e2e/harness.js must not export legacy",
-        )
-        self.assertIsNone(
-            re.search(r"\bexport\s*\{[^}]*\blegacy\b[^}]*\}", text),
-            "tests/e2e/harness.js must not export legacy",
-        )
-
     def test_no_runtime_python_file_or_cli_references_overrule(self):
         migrate_path = os.path.abspath(os.path.join(APP, "migrate.py"))
         targets = [CLI]

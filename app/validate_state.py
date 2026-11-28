@@ -111,19 +111,6 @@ _body = (s.get("coach") or {}).get("body")
 if isinstance(_body, str) and len(_body.split()) > 60:
     notes.append("coach.body is %d words; aim for 40 or fewer, and put the detail in the grade request's detail" % len(_body.split()))
 
-VOICES = {"logic", "volition", "gpu", "encyclopedia", "physical", "nostalgia", "critic", "regular", "jukebox"}
-voices = (s.get("coach") or {}).get("voices", [])
-if not isinstance(voices, list) or len(voices) > 6:
-    err("coach.voices must be a list of at most 6 lines")
-else:
-    if len(voices) > 4:
-        notes.append("coach.voices has %d lines; 2 to 3 per grade, 4 at most on a milestone" % len(voices))
-    for v in voices:
-        if not isinstance(v, dict) or v.get("voice") not in VOICES:
-            err("coach.voices: each line needs a voice in %s" % sorted(VOICES))
-        elif not isinstance(v.get("text"), str) or not 0 < len(v["text"]) <= 400:
-            err("coach.voices: a %s line needs text of 1-400 characters" % v["voice"])
-
 recall = s.get("recall", [])
 if not isinstance(recall, list):
     err("recall must be a list of {id, q, from}")

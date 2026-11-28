@@ -466,21 +466,25 @@ class ValidatorTest(unittest.TestCase):
         t["queue"].append(dict(t["queue"][0]))
         t["queue"][1]["href"] = "/vault/how-learning-works/nope.md"
         t["queue"][2].pop("unlock")
-        self.state["coach"]["voices"] = [{"voice": "narrator", "text": "x"}]
         out = self.check(self.state).stdout
-        for msg in ("duplicate task id", "missing file", "says nothing about how it unlocks", "coach.voices"):
+        for msg in ("duplicate task id", "missing file", "says nothing about how it unlocks"):
             self.assertIn(msg, out)
 
     def test_a_long_coach_note_warns_but_passes(self):
         self.state["coach"]["body"] = "word " * 61
-        self.state["coach"]["voices"] = [{"voice": "logic", "text": "One beat."}] * 5
         r = self.check(self.state)
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("coach.body is 61 words", r.stdout)
-        self.assertIn("coach.voices has 5 lines", r.stdout)
         self.state["coach"]["body"] = "One change per run. Up next: recall check 06."
-        self.state["coach"]["voices"] = self.state["coach"]["voices"][:3]
         self.assertNotIn("note:", self.check(self.state).stdout)
+
+    def test_coach_voices_may_be_present_or_absent(self):
+        self.state["coach"]["voices"] = [{"voice": "narrator", "text": "x"}]
+        r = self.check(self.state)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("coach.voices", r.stdout)
+        self.state["coach"].pop("voices")
+        self.assertEqual(self.check(self.state).returncode, 0)
 
     def test_answer_keys_ship_with_the_example_and_a_stray_key_is_a_note(self):
         keys = os.path.join(self.vault, "_system", "keys", "how-learning-works")

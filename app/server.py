@@ -35,7 +35,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP = os.path.dirname(os.path.abspath(__file__))
-DASH = os.path.join(APP, "dashboard")
+DASH = os.path.join(APP, "static")
 sys.path.insert(0, APP)
 import activity  # noqa: E402
 import claude_cli  # noqa: E402  (app/claude_cli.py: the command that runs Claude Code)
@@ -1379,7 +1379,7 @@ class Handler(BaseHTTPRequestHandler):
         if route.startswith("/vault/"):
             return self.serve_vault(route[len("/vault/"):], parsed.query)
         name = route.lstrip("/")
-        if re.match(r"^(fonts/)?[A-Za-z0-9._-]+$", name):
+        if re.match(r"^(?:(?:fonts|assets)/)?[A-Za-z0-9._-]+$", name):
             target = self.within(DASH, name)
             if target and os.path.isfile(target):
                 return self.send_file(target)
@@ -1428,6 +1428,10 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin is not None and origin not in ALLOWED_ORIGINS:
             return self.send_json(403, {"error": "cross-origin request refused"})
+        route = urllib.parse.urlsplit(self.path).path
+        if route not in ("/api/config", "/api/claude", "/api/claude/stop", "/api/claude/reset",
+                         "/api/traces/delete", "/api/hints", "/api/inbox", "/api/withdraw", "/api/blocks"):
+            return self.send_json(404, {"error": "no such endpoint"})
         if not self.headers.get("Content-Type", "").startswith("application/json"):
             return self.send_json(415, {"error": "send application/json"})
         try:
@@ -1444,7 +1448,6 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("expected an object")
         except (ValueError, UnicodeDecodeError):
             return self.send_json(400, {"error": "invalid json"})
-        route = urllib.parse.urlsplit(self.path).path
         if route == "/api/config":
             return self.post_config(body)
         if route == "/api/claude":
