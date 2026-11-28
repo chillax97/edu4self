@@ -2,7 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, makeVault, freePort, startServer, stopServer, launch, closeBrowser, openPage, closePage, readJSON, legacy } from "./harness.js";
+import { ENGINE, makeVault, freePort, startServer, stopServer, launch, closeBrowser, openPage, closePage, readJSON } from "./harness.js";
 import { seedLongDay } from "./longday.js";
 
 const FAKE_CLAUDE = path.join(ENGINE, "tests", "fake_claude.py");
@@ -48,18 +48,13 @@ async function withFirstVisit(s, { width = 1440, height = 900 } = {}, fn) {
   finally { await closePage(page); await ctx.close(); }
 }
 
-function editState(s, fn) {
-  const p = path.join(s.v.vault, "_system", "state.json");
-  const st = legacy(readJSON(p), s.v.vault);
-  fn(st);
-  fs.writeFileSync(p, JSON.stringify(st, null, 1));
-}
-
-function clearHistory(vault) {
-  const p = path.join(vault, "_system", "state.json");
-  const st = legacy(readJSON(p), vault);
-  st.topics.forEach((t) => { t.history = []; });
-  fs.writeFileSync(p, JSON.stringify(st, null, 1));
+function addGrade(vault, { id = "g-proof1", date = "2026-02-02", title = "Passed.", detail = "x", passed = true, task = "hlw-lesson-01" } = {}) {
+  const gp = path.join(vault, "_system", "grades.jsonl");
+  const ts = `${date}T12:00:00+00:00`;
+  fs.appendFileSync(gp, JSON.stringify({
+    type: "grade", id, ts, answered: ts, topic: "how-learning-works", task, kind: "answers",
+    attempt: `att-${id}`, honor: true, title, detail, passed, questions: [],
+  }) + "\n");
 }
 
 const visible = (page, sel) => page.$$eval(sel, (els) => els.some((e) => {
@@ -166,7 +161,7 @@ test("A1.3 the right rail stays above the fold at 1440x900, first run and a long
 });
 
 test("A3.1 no history means no Updated by Claude in the top bar", async () => {
-  await withServe({ seed: clearHistory }, (s) => withPage(s, { view: "bar", width: 1440, height: 900 }, async (page) => {
+  await withServe({}, (s) => withPage(s, { view: "bar", width: 1440, height: 900 }, async (page) => {
     await page.waitForSelector("#app > :not(#loading)", { timeout: 8000 });
     const text = await page.$eval(".topbar", (e) => e.innerText);
     assert.doesNotMatch(text, /Updated by Claude/);
@@ -182,11 +177,7 @@ test("A3.1 a fresh vault's setup entry does not count as Claude's work", async (
 
 test("A3.2 a history entry brings the Updated by Claude pill", async () => {
   await withServe({ seed: (v) => {
-    clearHistory(v);
-    const p = path.join(v, "_system", "state.json");
-    const st = legacy(readJSON(p), v);
-    st.topics[0].history.push({ date: "2026-01-02", kind: "lesson", title: "Lesson 01 graded", detail: "d", evidence: true });
-    fs.writeFileSync(p, JSON.stringify(st, null, 1));
+    addGrade(v, { id: "g-a32", date: "2026-01-02", title: "Lesson 01 graded", detail: "d", passed: true });
   } }, (s) => withPage(s, { view: "bar", width: 1440, height: 900 }, async (page) => {
     await page.waitForSelector("#status", { timeout: 8000 });
     await page.waitForFunction(() => /Updated by Claude/.test(document.querySelector(".topbar").innerText), { timeout: 8000 }).catch(() => {});
@@ -250,7 +241,7 @@ test("A4.1 a Proved card closes the Claude drawer", async () => {
     await page.click("#btn-claude");
     await page.waitForSelector("#claude:not([hidden])");
     await page.waitForFunction(() => localStorage.getItem("edu.proofs.seen.v1") !== null, { timeout: 10000 });
-    editState(s, (st) => { st.topics[0].history.push({ date: "2026-02-02", kind: "lesson", title: "Passed.", detail: "x", evidence: true }); });
+    addGrade(s.v.vault, { id: "g-a41", date: "2026-02-02", title: "Passed.", detail: "x", passed: true });
     await page.waitForSelector("#blk-done:not([hidden])", { timeout: 15000 });
     assert.match(await page.$eval("#blk-done-title", (e) => e.textContent), /Proved\./);
     assert.equal(await page.$eval("#claude", (e) => e.hidden), true, "the Claude drawer is closed");
@@ -260,7 +251,7 @@ test("A4.1 a Proved card closes the Claude drawer", async () => {
 test("A4.2 a title that already ends in a full stop gets no second one", async () => {
   await withServe({}, (s) => withPage(s, { view: "bar", width: 1440, height: 900 }, async (page) => {
     await page.waitForFunction(() => localStorage.getItem("edu.proofs.seen.v1") !== null, { timeout: 10000 });
-    editState(s, (st) => { st.topics[0].history.push({ date: "2026-02-02", kind: "lesson", title: "Passed.", detail: "x", evidence: true }); });
+    addGrade(s.v.vault, { id: "g-a42", date: "2026-02-02", title: "Passed.", detail: "x", passed: true });
     await page.waitForSelector("#blk-done:not([hidden])", { timeout: 15000 });
     const body = await page.$eval("#blk-done-body", (e) => e.textContent);
     assert.match(body, /Passed\. x/);

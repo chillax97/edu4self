@@ -590,6 +590,54 @@ def ingest(vault, now, dry=False):
             return {"accepted": [], "rejected": {}, "waiting": _grading_files(vault)}
 
 
+def _handled_ids(grades):
+    handled = set()
+    for grade in grades or []:
+        if not isinstance(grade, dict):
+            continue
+        kind = grade.get("type")
+        if kind in ("grade", "ack") and isinstance(grade.get("attempt"), str):
+            handled.add(grade["attempt"])
+        elif kind == "legacy":
+            entry = grade.get("entry")
+            if isinstance(entry, dict) and isinstance(entry.get("inbox"), str):
+                handled.add(entry["inbox"])
+    return handled
+
+
+def pending(inbox, grades):
+    entries = inbox or []
+    handled = _handled_ids(grades)
+    withdrawn = {e.get("ref") for e in entries if isinstance(e, dict) and e.get("kind") == "withdraw"}
+    return [e for e in entries
+            if isinstance(e, dict)
+            and e.get("kind") not in NEVER_GRADED
+            and e.get("id") not in handled
+            and e.get("id") not in withdrawn]
+
+
+def follow_up_target(ref, topic, task, grades, inbox):
+    entries = inbox or []
+    asked = any(g.get("attempt") == ref and isinstance(g.get("follow_up"), dict)
+                for g in mastery.kept_grades(grades, topic, task))
+    if not asked:
+        asked = any(isinstance(g, dict) and g.get("type") == "legacy"
+                    and g.get("topic") in (None, topic)
+                    and isinstance(g.get("entry"), dict)
+                    and g["entry"].get("inbox") == ref
+                    and isinstance(g["entry"].get("follow_up"), dict)
+                    for g in grades or [])
+    original = next((e for e in entries if isinstance(e, dict) and e.get("id") == ref), None) if isinstance(ref, str) else None
+    if not asked or not original or original.get("kind") != "answers" or \
+            (original.get("topic"), original.get("task")) != (topic, task):
+        raise ValueError("no follow-up question was asked about that answer")
+    withdrawn = {e.get("ref") for e in entries if isinstance(e, dict) and e.get("kind") == "withdraw"}
+    if any(isinstance(e, dict) and e.get("kind") == "follow-up" and e.get("ref") == ref
+           and e.get("id") not in withdrawn for e in entries):
+        raise ValueError("that question was answered already")
+    return ref
+
+
 def _remove(path):
     try:
         os.remove(path)

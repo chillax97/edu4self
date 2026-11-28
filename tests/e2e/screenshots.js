@@ -27,15 +27,10 @@ for (let n = 14; n >= 1; n--) {
 }
 fs.writeFileSync(sys("blocks.jsonl"), blocks.map((b) => JSON.stringify(b)).join("\n") + "\n");
 
-// graded history, a second topic with a readiness gate
 const s = readJSON(sys("state.json"));
 const t = s.topics[0];
-t.queue[0].status = "done";
 t.milestones[0].steps[0] = { title: t.milestones[0].steps[0].title, done: true };
 t.milestones[0].steps[1].current = true;
-t.regions = [{ code: "A", name: "Retrieval practice", level: 2, note: "Explained storage vs retrieval strength from memory." },
-  { code: "B", name: "Spacing and review", level: 1, note: "Knows the idea; no schedule yet." }];
-t.history.unshift({ date: ymd(day(2)), kind: "lesson", title: "Lesson 01: storage vs retrieval strength, from memory", detail: "3 of 3", evidence: true });
 fs.mkdirSync(path.join(v.vault, "spanish", "lessons"), { recursive: true });
 fs.writeFileSync(path.join(v.vault, "spanish", "MISSION.md"), "# Mission: Spanish for a move to Madrid\n");
 ["0001-present-tense-cold", "0002-ordering-and-paying", "0003-numbers-by-ear"].forEach((f, i) =>
@@ -52,12 +47,27 @@ s.topics.unshift({
       submit: { type: "answers", fields: ["Story 1", "Story 2", "Which tense, and why?"] } },
     { id: "es-recall-02", kind: "checkpoint", status: "locked", label: "Recall check", title: "Ordering and paying, cold", unlock: "Opens on Friday. Ask Claude then." }
   ],
-  regions: [{ code: "A", name: "Speaking", level: 2, note: "Fluent on rehearsed topics; stalls on the past tense." },
-    { code: "B", name: "Listening", level: 3, note: "Follows slow podcasts without a transcript." }, { code: "C", name: "Writing", level: 2, note: "Short emails, a few agreement slips." }],
-  history: [{ date: ymd(day(1)), kind: "probe", title: "Ordered dinner and paid, no notes", detail: "mock role-play, 2 slips", evidence: true },
-    { date: ymd(day(4)), kind: "lesson", title: "Present tense, 40 verbs cold", detail: "38 of 40", evidence: true },
-    { date: ymd(day(9)), kind: "lesson", title: "Numbers and prices, by ear", detail: "", evidence: true }]
 });
+const demoGrades = [
+  { type: "grade", id: "g-hlw1", ts: iso(day(2)), answered: iso(day(2)), topic: t.id, task: "hlw-lesson-01", kind: "answers", attempt: "a-hlw1", honor: true,
+    title: "Lesson 01: storage vs retrieval strength, from memory", detail: "3 of 3", passed: true,
+    questions: [
+      { q: "hlw-lesson-01#1", skill: "storage-vs-retrieval", points: { "1a": true, "1b": true }, errors: [], outcome: "met" },
+      { q: "hlw-lesson-01#2", skill: "desirable-difficulty", points: { "2a": true, "2b": true }, errors: [], outcome: "met" },
+      { q: "hlw-lesson-01#3", skill: "none", points: { "3a": true, "3b": true }, errors: [], outcome: "met" },
+    ] },
+  { type: "legacy_topic", id: "legacy-spanish", ts: iso(day(1)), topic: "spanish",
+    regions: [{ code: "A", name: "Speaking", level: 2, note: "Fluent on rehearsed topics; stalls on the past tense." },
+      { code: "B", name: "Listening", level: 3, note: "Follows slow podcasts without a transcript." }, { code: "C", name: "Writing", level: 2, note: "Short emails, a few agreement slips." }],
+    done: [] },
+  { type: "grade", id: "g-es1", ts: iso(day(1)), answered: iso(day(1)), topic: "spanish", task: "es-probe-01", kind: "answers", attempt: "a-es1", honor: true,
+    title: "Ordered dinner and paid, no notes", detail: "mock role-play, 2 slips", passed: true, questions: [] },
+  { type: "grade", id: "g-es2", ts: iso(day(4)), answered: iso(day(4)), topic: "spanish", task: "es-lesson-02", kind: "answers", attempt: "a-es2", honor: true,
+    title: "Present tense, 40 verbs cold", detail: "38 of 40", passed: true, questions: [] },
+  { type: "grade", id: "g-es3", ts: iso(day(9)), answered: iso(day(9)), topic: "spanish", task: "es-lesson-01", kind: "answers", attempt: "a-es3", honor: true,
+    title: "Numbers and prices, by ear", detail: "", passed: true, questions: [] },
+];
+fs.writeFileSync(sys("grades.jsonl"), demoGrades.map((g) => JSON.stringify(g)).join("\n") + "\n");
 s.coach = { date: ymd(day(1)), headline: "Dinner ordered and paid, no notes. Two slips, both fixable.",
   body: "You used the right tense every time but once. Next up is telling stories in the past, which is where your speaking stalls.",
   voices: [{ voice: "critic", text: "\"Yo pagó.\" You paid, he paid, nobody knows who paid. Watch the endings." },

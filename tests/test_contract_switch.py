@@ -724,7 +724,7 @@ class ServerAutoMigrateTest(ContractSwitchTestBase):
         self.assertEqual(read_bytes(grades_path), grades_after_first)
         self.assertEqual(sorted(os.listdir(backup_dir)), backups_after_first)
 
-    def test_server_still_starts_on_schema1_when_migration_fails(self):
+    def test_server_reports_error_when_migration_fails(self):
         vault = self.build_schema1_fixture(name="s1-blocked")
         state_path = os.path.join(vault, "_system", "state.json")
         old_state_bytes = read_bytes(state_path)
@@ -736,7 +736,8 @@ class ServerAutoMigrateTest(ContractSwitchTestBase):
 
         self.assertEqual(code, 200, data)
         self.assertEqual(read_bytes(state_path), old_state_bytes)
-        self.assertEqual(data["state"]["schema"], 1)
+        self.assertIn("error", data)
+        self.assertNotIn("state", data)
         combined = (out + err).lower()
         self.assertTrue(
             any(word in combined for word in ("migrat", "error", "fail")),

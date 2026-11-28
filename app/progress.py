@@ -1,8 +1,13 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 import content
 import mastery
+import reminders
+
+CONFIDENCE = ("guessed", "shaky", "solid")
+RECALL_PICK = 3
+RECALL_MIN_AGE_DAYS = 3
 
 
 def _round(value: float) -> float:
@@ -171,12 +176,9 @@ def _grade_item(grade, tasks):
 
 
 def view(state, grades, projection) -> dict:
-    if state.get("schema") != 2:
-        return state
     grades = grades or []
     legacy_topic = {}
     legacy_by_topic = {}
-    handled = set()
     grade_tasks = set()
     for grade in grades:
         if not isinstance(grade, dict):
@@ -185,17 +187,9 @@ def view(state, grades, projection) -> dict:
         tid = grade.get("topic")
         if kind == "legacy":
             legacy_by_topic.setdefault(tid, []).append(grade)
-            entry = grade.get("entry")
-            if isinstance(entry, dict) and isinstance(entry.get("inbox"), str):
-                handled.add(entry["inbox"])
         elif kind == "legacy_topic":
             legacy_topic[tid] = grade
-        elif kind == "ack":
-            if isinstance(grade.get("attempt"), str):
-                handled.add(grade["attempt"])
         elif kind == "grade":
-            if isinstance(grade.get("attempt"), str):
-                handled.add(grade["attempt"])
             grade_tasks.add((tid, grade.get("task")))
 
     topics_out = []
@@ -255,6 +249,157 @@ def view(state, grades, projection) -> dict:
         topics_out.append(dict(item, history=entries, regions=regions, queue=queue))
 
     out = dict(state)
+    out.pop("processed_inbox", None)
     out["topics"] = topics_out
-    out["processed_inbox"] = sorted(attempt for attempt in handled if isinstance(attempt, str) and attempt)
+    return out
+
+
+def recall_questions(state):
+    out = state.get("recall") if isinstance(state.get("recall"), list) else []
+    return [q for q in out if isinstance(q, dict) and isinstance(q.get("id"), str) and isinstance(q.get("q"), str)]
+
+
+def _record_best(out, task, *times):
+    when = max((t for t in times if t is not None), default=None)
+    if when is not None and (task not in out or when > out[task]):
+        out[task] = when
+
+
+def _recall_passed_at(grades, entries):
+    by_id = {e["id"]: e for e in entries or [] if isinstance(e, dict) and isinstance(e.get("id"), str)}
+    out = {}
+    for grade in mastery.kept_grades(grades):
+        if grade.get("passed") is not True or not isinstance(grade.get("task"), str):
+            continue
+        attempt = by_id.get(grade.get("attempt")) if isinstance(grade.get("attempt"), str) else None
+        _record_best(
+            out,
+            grade["task"],
+            reminders.local_dt(grade.get("answered") or ""),
+            reminders.local_dt(grade.get("ts") or ""),
+            reminders.local_dt((attempt or {}).get("ts") or ""),
+        )
+    for grade in grades or []:
+        if not isinstance(grade, dict):
+            continue
+        kind = grade.get("type")
+        if kind == "legacy":
+            entry = grade.get("entry")
+            if isinstance(entry, dict) and entry.get("evidence"):
+                attempt = by_id.get(entry.get("inbox")) if isinstance(entry.get("inbox"), str) else None
+                task = (attempt or {}).get("task") or entry.get("task")
+                if isinstance(task, str):
+                    _record_best(
+                        out,
+                        task,
+                        reminders.local_dt((attempt or {}).get("ts") or ""),
+                        reminders.local_dt(entry.get("date") or ""),
+                    )
+        elif kind == "ack" and grade.get("legacy") is True:
+            attempt = by_id.get(grade.get("attempt")) if isinstance(grade.get("attempt"), str) else None
+            if attempt and isinstance(attempt.get("task"), str):
+                _record_best(out, attempt["task"], reminders.local_dt(attempt.get("ts") or ""))
+    return out
+
+
+def _done_tasks(state, grades):
+    done = {x.get("id") for t in state.get("topics") or [] if isinstance(t, dict)
+            for x in t.get("queue") or []
+            if isinstance(x, dict) and x.get("status") == "done" and isinstance(x.get("id"), str)}
+    latest = {}
+    grade_tasks = set()
+    for grade in mastery.kept_grades(grades):
+        tid, task = grade.get("topic"), grade.get("task")
+        if isinstance(task, str):
+            grade_tasks.add((tid, task))
+            prev = latest.get((tid, task))
+            if prev is None or _when(grade) >= _when(prev):
+                latest[(tid, task)] = grade
+    for (_, task), grade in latest.items():
+        if grade.get("passed") is True:
+            done.add(task)
+    for grade in grades or []:
+        if isinstance(grade, dict) and grade.get("type") == "legacy_topic":
+            tid = grade.get("topic")
+            for task in grade.get("done") or []:
+                if isinstance(task, str) and (tid, task) not in grade_tasks:
+                    done.add(task)
+    return done
+
+
+def _recall_due(q, done, passed, now):
+    if q.get("from") not in done:
+        return False
+    when = passed.get(q.get("from")) or reminders.local_dt(q.get("added") or "")
+    return when is None or now - when >= timedelta(days=RECALL_MIN_AGE_DAYS)
+
+
+def pick_recall(state, entries, blocks, grades, now):
+    entries = entries or []
+    blocks = blocks or []
+    today = now.date()
+    withdrawn = {e.get("ref") for e in entries if isinstance(e, dict) and e.get("kind") == "withdraw"}
+    sent = [e for e in entries if isinstance(e, dict) and e.get("kind") == "recall" and e.get("id") not in withdrawn]
+    asked = {}
+    for e in sent:
+        for qid in e.get("recall") or []:
+            asked[qid] = max(asked.get(qid, ""), e.get("ts") or "")
+    before = lambda items: [x for x in items if (reminders.local_dt(x.get("ts") or x.get("started") or "") or now).date() < today]
+    last = reminders.last_activity(before(blocks), before(entries))
+    comeback = reminders.away_step(last, now) is not None
+    done = _done_tasks(state, grades)
+    passed = _recall_passed_at(grades, entries)
+    qs = [q for q in recall_questions(state) if _recall_due(q, done, passed, now)]
+    if comeback:
+        qs.sort(key=lambda q: passed[q["from"]].timestamp() if q.get("from") in passed else 0, reverse=True)
+    else:
+        qs.sort(key=lambda q: asked.get(q["id"], ""))
+    return {
+        "questions": [dict({k: q.get(k) for k in ("id", "q", "from")},
+                           **({"calculator": True} if q.get("calculator") is True else {}))
+                      for q in qs[:RECALL_PICK]],
+        "comeback": comeback,
+        "days_away": (today - last.date()).days if last else None,
+        "sent_today": any((reminders.local_dt(e.get("ts") or "") or now).date() == today for e in sent),
+    }
+
+
+def calibration(inbox, grades):
+    entries = inbox or []
+    graded, asked = {}, set()
+    for grade in grades or []:
+        if not isinstance(grade, dict) or grade.get("type") != "legacy":
+            continue
+        entry = grade.get("entry")
+        if isinstance(entry, dict) and isinstance(entry.get("inbox"), str):
+            aid = entry["inbox"]
+            graded[aid] = bool(entry.get("evidence"))
+            if isinstance(entry.get("follow_up"), dict) and not entry.get("evidence"):
+                asked.add(aid)
+    for grade in mastery.kept_grades(grades):
+        aid = grade.get("attempt")
+        if isinstance(aid, str):
+            graded[aid] = grade.get("passed") is True
+            if isinstance(grade.get("follow_up"), dict) and not graded[aid]:
+                asked.add(aid)
+            else:
+                asked.discard(aid)
+    withdrawn = {e.get("ref") for e in entries if isinstance(e, dict) and e.get("kind") == "withdraw"}
+    for e in entries:
+        if isinstance(e, dict) and e.get("kind") == "follow-up" and e.get("ref") in asked \
+                and e.get("id") in graded and e.get("id") not in withdrawn:
+            graded[e["ref"]] = graded[e["ref"]] or graded[e["id"]]
+            asked.discard(e["ref"])
+    for ref in asked:
+        if not graded.get(ref):
+            graded.pop(ref, None)
+    out = {c: {"n": 0, "passed": 0} for c in CONFIDENCE}
+    for e in entries:
+        if not isinstance(e, dict):
+            continue
+        c = e.get("confidence")
+        if c in out and e.get("id") in graded:
+            out[c]["n"] += 1
+            out[c]["passed"] += int(graded[e["id"]])
+    out["rated"] = sum(out[c]["n"] for c in CONFIDENCE)
     return out

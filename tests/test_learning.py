@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(os.path.dirname(HERE), "app")
 sys.path.insert(0, APP)
 sys.path.insert(0, HERE)
+import progress  # noqa: E402
 import server  # noqa: E402
 from test_server import make_vault, read_json, write_json  # noqa: E402
 
@@ -24,9 +25,14 @@ def iso(days_ago, hour=12):
 
 
 def state(*recall):
-    return {"processed_inbox": ["s-a", "s-b", "s-c"], "recall": list(recall), "topics": [{"queue": [
+    return {"schema": 2, "recall": list(recall), "topics": [{"id": "t", "queue": [
         {"id": "a", "status": "done"}, {"id": "b", "status": "done"}, {"id": "c", "status": "done"},
         {"id": "open", "status": "todo"}]}]}
+
+
+def grade(task, attempt, answered_ts, graded_ts=None):
+    return {"type": "grade", "id": "g-" + attempt, "ts": graded_ts or answered_ts, "answered": answered_ts,
+            "topic": "t", "task": task, "attempt": attempt, "passed": True}
 
 
 def q(qid, task):
@@ -41,69 +47,71 @@ class RecallPickTest(unittest.TestCase):
         st = state(q("q1", "a"), q("q2", "b"), q("q3", "c"), q("q4", "open"))
         entries = [{"id": "r1", "ts": iso(5), "kind": "recall", "recall": ["q2"]},
                    {"id": "r2", "ts": iso(2), "kind": "recall", "recall": ["q1"]},
-                   {"id": "blk", "ts": iso(1), "kind": "note"}]                    # active yesterday: a normal day
-        p = server.pick_recall(st, entries, [], NOW)
+                   {"id": "blk", "ts": iso(1), "kind": "note"}]
+        p = progress.pick_recall(st, entries, [], [], NOW)
         self.assertFalse(p["comeback"])
-        self.assertEqual(self.ids(p), ["q3", "q2", "q1"], "never asked first (in the tutor's order), then the oldest; q4's task is not passed")
+        self.assertEqual(self.ids(p), ["q3", "q2", "q1"])
         self.assertFalse(p["sent_today"])
 
     def test_a_withdrawn_recall_does_not_count_as_asked(self):
         st = state(q("q1", "a"), q("q2", "b"))
         entries = [{"id": "r1", "ts": iso(1), "kind": "recall", "recall": ["q1"]}, {"id": "w", "ts": iso(1), "kind": "withdraw", "ref": "r1"}]
-        self.assertEqual(self.ids(server.pick_recall(st, entries, [], NOW)), ["q1", "q2"])
+        self.assertEqual(self.ids(progress.pick_recall(st, entries, [], [], NOW)), ["q1", "q2"])
 
     def test_after_three_days_away_only_passed_work_most_recently_passed_first(self):
         st = state(q("q-open", "open"), q("q-a", "a"), q("q-b", "b"), q("q-c", "c"))
         st["recall"].append(q("q-open-2", "open"))
         entries = [{"id": "s-a", "ts": iso(20), "task": "a", "kind": "answers"},
                    {"id": "s-c", "ts": iso(9), "task": "c", "kind": "answers"},
-                   {"id": "s-b", "ts": iso(4), "task": "b", "kind": "answers"},     # the last thing done: 4 days ago
+                   {"id": "s-b", "ts": iso(4), "task": "b", "kind": "answers"},
                    {"id": "r", "ts": iso(30), "kind": "recall", "recall": ["q-b"]}]
-        p = server.pick_recall(st, entries, [], NOW)
+        grades = [grade("a", "s-a", iso(20)), grade("c", "s-c", iso(9)), grade("b", "s-b", iso(4))]
+        p = progress.pick_recall(st, entries, [], grades, NOW)
         self.assertTrue(p["comeback"])
         self.assertEqual(p["days_away"], 4)
-        self.assertEqual(self.ids(p), ["q-b", "q-c", "q-a"], "not the unpassed one, newest pass first")
+        self.assertEqual(self.ids(p), ["q-b", "q-c", "q-a"])
         st["recall"] = [q("q-open", "open"), q("q-a", "a")]
-        self.assertEqual(self.ids(server.pick_recall(st, entries, [], NOW)), ["q-a"], "only passed work, even with room to spare")
+        self.assertEqual(self.ids(progress.pick_recall(st, entries, [], grades, NOW)), ["q-a"])
 
     def test_the_gap_uses_the_away_mail_rule_and_stays_the_same_all_day(self):
         st = state(q("q1", "a"))
         blocks = [{"ts": iso(2), "minutes": 25}]
-        self.assertFalse(server.pick_recall(st, [], blocks, NOW)["comeback"], "two days is not a gap")
+        self.assertFalse(progress.pick_recall(st, [], blocks, [], NOW)["comeback"])
         blocks = [{"ts": iso(3), "minutes": 25}]
-        self.assertTrue(server.pick_recall(st, [], blocks, NOW)["comeback"], "three days is, like the first away mail")
-        blocks.append({"ts": iso(0, hour=9), "minutes": 25})                       # a block this morning
-        self.assertTrue(server.pick_recall(st, [], blocks, NOW)["comeback"], "today's study doesn't flip the card mid-day")
+        self.assertTrue(progress.pick_recall(st, [], blocks, [], NOW)["comeback"])
+        blocks.append({"ts": iso(0, hour=9), "minutes": 25})
+        self.assertTrue(progress.pick_recall(st, [], blocks, [], NOW)["comeback"])
 
     def test_sent_today_and_no_questions(self):
         st = state(q("q1", "a"))
-        p = server.pick_recall(st, [{"id": "r", "ts": iso(0, hour=9), "kind": "recall", "recall": ["q1"]}], [], NOW)
+        p = progress.pick_recall(st, [{"id": "r", "ts": iso(0, hour=9), "kind": "recall", "recall": ["q1"]}], [], [], NOW)
         self.assertTrue(p["sent_today"])
-        self.assertEqual(server.pick_recall({"topics": []}, [], [], NOW)["questions"], [])
+        self.assertEqual(progress.pick_recall({"topics": []}, [], [], [], NOW)["questions"], [])
 
     def test_the_calculator_flag_reaches_the_page(self):
         st = state(q("q1", "a"), q("q2", "a"))
         st["recall"][0]["calculator"] = True
-        st["recall"][1]["calculator"] = "yes"          # not a boolean: dropped (validate_state rejects it anyway)
-        qs = server.pick_recall(st, [], [], NOW)["questions"]
+        st["recall"][1]["calculator"] = "yes"
+        qs = progress.pick_recall(st, [], [], [], NOW)["questions"]
         self.assertEqual([x.get("calculator") for x in qs], [True, None])
 
     def test_at_most_three(self):
         st = state(*[q("q%d" % i, "a") for i in range(6)])
-        self.assertEqual(len(server.pick_recall(st, [], [], NOW)["questions"]), 3)
+        self.assertEqual(len(progress.pick_recall(st, [], [], [], NOW)["questions"]), 3)
 
 
 class RecallAgeTest(unittest.TestCase):
-    """A question is shown only once its task passed RECALL_MIN_AGE_DAYS (3) ago."""
     def shown(self, passed_ago, st=None, added=None):
         st = st or state(q("q1", "a"))
         if added:
             st["recall"][0]["added"] = added
-        entries = [{"id": "s-a", "ts": (NOW - passed_ago).isoformat(timespec="seconds"), "task": "a", "kind": "answers"}] if passed_ago is not None else []
-        return [x["id"] for x in server.pick_recall(st, entries, [], NOW)["questions"]]
+        ts = (NOW - passed_ago).isoformat(timespec="seconds") if passed_ago is not None else None
+        entries = [{"id": "s-a", "ts": ts, "task": "a", "kind": "answers"}] if ts is not None else []
+        grades = [grade("a", "s-a", ts)] if ts is not None else []
+        return [x["id"] for x in progress.pick_recall(st, entries, [], grades, NOW)["questions"]]
 
     def test_the_age_is_one_named_constant_of_three_days(self):
-        self.assertEqual(server.RECALL_MIN_AGE_DAYS, 3)
+        self.assertEqual(progress.RECALL_MIN_AGE_DAYS, 3)
 
     def test_passed_today_is_hidden(self):
         self.assertEqual(self.shown(timedelta(0)), [])
@@ -116,24 +124,24 @@ class RecallAgeTest(unittest.TestCase):
 
     def test_the_grading_date_counts_when_it_is_later_than_the_submission(self):
         st = state(q("q1", "a"))
-        st["topics"][0]["history"] = [{"date": (NOW - timedelta(days=1)).date().isoformat(), "kind": "grade", "evidence": True, "inbox": "s-a"}]
         entries = [{"id": "s-a", "ts": iso(10), "task": "a", "kind": "answers"}]
-        self.assertEqual(server.pick_recall(st, entries, [], NOW)["questions"], [], "graded yesterday")
+        grades = [grade("a", "s-a", iso(10), graded_ts=iso(1))]
+        self.assertEqual(progress.pick_recall(st, entries, [], grades, NOW)["questions"], [])
 
     def test_an_unpassed_task_is_never_shown(self):
         st = state(q("q1", "open"))
-        self.assertEqual(server.pick_recall(st, [], [], NOW)["questions"], [])
+        self.assertEqual(progress.pick_recall(st, [], [], [], NOW)["questions"], [])
 
     def test_no_pass_date_falls_back_to_the_questions_added_date_else_shows(self):
-        self.assertEqual(self.shown(None, added=(NOW - timedelta(days=1)).date().isoformat()), [], "written yesterday")
+        self.assertEqual(self.shown(None, added=(NOW - timedelta(days=1)).date().isoformat()), [])
         self.assertEqual(self.shown(None, added=(NOW - timedelta(days=5)).date().isoformat()), ["q1"])
-        self.assertEqual(self.shown(None), ["q1"], "done task, nothing to date it by: shown, not hidden for good")
+        self.assertEqual(self.shown(None), ["q1"])
 
     def test_the_comeback_card_obeys_the_same_age(self):
         st = state(q("q1", "a"), q("q2", "b"))
         entries = [{"id": "s-a", "ts": iso(4), "task": "a", "kind": "answers"}, {"id": "s-b", "ts": iso(6), "task": "b", "kind": "answers"}]
-        st["topics"][0]["history"] = [{"date": (NOW - timedelta(days=1)).date().isoformat(), "kind": "grade", "evidence": True, "inbox": "s-a"}]   # a was graded yesterday
-        p = server.pick_recall(st, entries, [], NOW)
+        grades = [grade("a", "s-a", iso(4), graded_ts=iso(1)), grade("b", "s-b", iso(6))]
+        p = progress.pick_recall(st, entries, [], grades, NOW)
         self.assertTrue(p["comeback"])
         self.assertEqual([x["id"] for x in p["questions"]], ["q2"])
 

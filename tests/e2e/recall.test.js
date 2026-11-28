@@ -4,7 +4,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { makeVault, freePort, startServer, stopServer, launch, openPage, closePage, readJSON, readLines, legacy } from "./harness.js";
+import { makeVault, freePort, startServer, stopServer, launch, openPage, closePage, readJSON, readLines } from "./harness.js";
 
 let v, server, browser;
 const sys = (f) => path.join(v.vault, "_system", f);
@@ -83,14 +83,17 @@ test("a normal day: up to three questions before Up next, answered from memory i
 });
 
 test("after three days away the card is the welcome back, from passed work only", async () => {
-  // the lesson was passed (graded) eight days ago; the last block was five days ago
   const day = (n) => new Date(Date.now() - n * 864e5).toISOString().replace(/\.\d+Z$/, "Z");
   const st = readJSON(sys("state.json"));
-  st.topics[0].queue[0].status = "done";
-  st.topics[0].queue.find((t) => t.id === "hlw-probe-01").status = "todo";      // the probe is not passed
-  st.processed_inbox = ["old-sub"];
+  st.topics[0].queue[0].status = "todo";
+  st.topics[0].queue.find((t) => t.id === "hlw-probe-01").status = "todo";
   fs.writeFileSync(sys("state.json"), JSON.stringify(st));
   fs.writeFileSync(sys("inbox.jsonl"), JSON.stringify({ id: "old-sub", ts: day(8), topic: st.topics[0].id, task: "hlw-lesson-01", kind: "answers", fields: { a: "b" } }) + "\n");
+  fs.writeFileSync(sys("grades.jsonl"), JSON.stringify({
+    type: "grade", id: "g-old-sub", ts: day(8), answered: day(8), topic: st.topics[0].id,
+    task: "hlw-lesson-01", kind: "answers", attempt: "old-sub", honor: true,
+    title: "Passed", detail: "Good", passed: true, questions: [],
+  }) + "\n");
   fs.writeFileSync(sys("blocks.jsonl"), JSON.stringify({ id: "b1", ts: day(5), started: day(5), block: "lessons", minutes: 25 }) + "\n");
   const ctx = await browser.createBrowserContext();
   const page = await openPage(ctx, server.url, { view: "bar" });
@@ -127,18 +130,18 @@ test("after three days away the card is the welcome back, from passed work only"
 
 test("the progress page shows how often solid passed, once three answers are graded", async () => {
   const st = readJSON(sys("state.json"));
-  const entry = (id, c) => JSON.stringify({ id, ts: new Date().toISOString(), topic: st.topics[0].id, task: "hlw-lesson-01", kind: "answers", fields: { a: "b" }, confidence: c });
-  legacy(st, v.vault);
+  const tid = st.topics[0].id;
+  const entry = (id, c) => JSON.stringify({ id, ts: new Date().toISOString(), topic: tid, task: "hlw-lesson-01", kind: "answers", fields: { a: "b" }, confidence: c });
+  const grade = (id, attempt, date, title, passed) => JSON.stringify({
+    type: "grade", id, ts: `${date}T12:00:00+00:00`, answered: `${date}T10:00:00+00:00`,
+    topic: tid, task: "hlw-lesson-01", kind: "answers", attempt, honor: true, title, detail: "d", passed, questions: [],
+  });
   fs.writeFileSync(sys("inbox.jsonl"), [entry("g1", "solid"), entry("g2", "solid"), entry("g3", "shaky")].join("\n") + "\n");
-  st.processed_inbox = ["g1", "g2", "g3"];
-  st.topics[0].history = [{ date: "2026-11-01", kind: "lesson", title: "a", evidence: true, inbox: "g1" },
-                          { date: "2026-11-02", kind: "lesson", title: "b", evidence: false, inbox: "g2" }];
-  fs.writeFileSync(sys("state.json"), JSON.stringify(st));
+  fs.writeFileSync(sys("grades.jsonl"), [grade("gr1", "g1", "2026-11-01", "a", true), grade("gr2", "g2", "2026-11-02", "b", false)].join("\n") + "\n");
   let page = await openPage(browser, server.url, { view: "classic" });
   assert.equal(await page.$(".cal"), null, "two graded answers: not yet");
   await closePage(page);
-  st.topics[0].history.push({ date: "2026-11-03", kind: "lesson", title: "c", evidence: true, inbox: "g3" });
-  fs.writeFileSync(sys("state.json"), JSON.stringify(st));
+  fs.appendFileSync(sys("grades.jsonl"), grade("gr3", "g3", "2026-11-03", "c", true) + "\n");
   page = await openPage(browser, server.url, { view: "classic" });
   await page.waitForSelector(".cal");
   assert.match(await page.$eval(".cal", (e) => e.innerText), /You said solid 2 times, and 1 of those passed[\s\S]*Shaky[\s\S]*1 of 1 passed/);

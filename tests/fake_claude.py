@@ -2,9 +2,8 @@
 """A stand-in for the claude CLI in tests: prints stream-json like `claude -p --output-format stream-json`.
 
 It records its arguments and working folder to $FAKE_CLAUDE_LOG, and acts out a tiny part of the job:
-on a schema-2 vault it writes grade requests to _system/grading/ (an ack for the welcome card's
-"Grade only my first try", a full request for each pending answer), the way the real tutor would; on a
-schema-1 vault it keeps the old behavior and marks pending entries processed in state.json. For a gift it
+it writes grade requests to _system/grading/ (an ack for the welcome card's "Grade only my first try",
+a full request for each pending answer), the way the real tutor would. For a gift it
 writes gifts/<id>.html. FAKE_CLAUDE_SLEEP makes it slow, to test the "one run at a time" rule.
 It also answers the login check (see below).
 """
@@ -86,8 +85,8 @@ def handled_attempts(grades):
     return done
 
 
-def pending(state, inbox, grades):
-    done = set(state.get("processed_inbox", [])) | handled_attempts(grades)
+def pending(inbox, grades):
+    done = handled_attempts(grades)
     return [e for e in inbox if isinstance(e, dict) and isinstance(e.get("id"), str)
             and e.get("kind") not in ("withdraw", "dispute", "skip") and e["id"] not in done]
 
@@ -137,22 +136,13 @@ if "Grade only my first try" in prompt:
     state = read_json(path, {})
     inbox = read_jsonl(os.path.join("_system", "inbox.jsonl"))
     grades = read_jsonl(os.path.join("_system", "grades.jsonl"))
-    firsts = [e for e in pending(state, inbox, grades) if e.get("task") == "first-try"]
-    if state.get("schema") == 2:
-        for e in firsts:
-            write_request(e["id"], {"attempt": e["id"], "grader": grader(), "ack": True})
-        state["coach"]["headline"] = "First try graded by the fake tutor."
-        state["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, indent=1)
-    else:
-        for e in firsts:
-            state["topics"][0]["history"].append({"date": time.strftime("%Y-%m-%d"), "kind": "lesson", "title": "First try graded by the fake tutor.",
-                                                  "detail": "All three points.", "evidence": False, "inbox": e["id"]})
-        state["processed_inbox"] = sorted(set(state.get("processed_inbox", [])) | {e["id"] for e in firsts})
-        state["coach"]["headline"] = "First try graded by the fake tutor."
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, indent=1)
+    firsts = [e for e in pending(inbox, grades) if e.get("task") == "first-try"]
+    for e in firsts:
+        write_request(e["id"], {"attempt": e["id"], "grader": grader(), "ack": True})
+    state["coach"]["headline"] = "First try graded by the fake tutor."
+    state["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(state, fh, indent=1)
     say({"type": "assistant", "message": {"content": [{"type": "text", "text": "Graded your first try."}]}})
 elif "check my inbox" in prompt:
     path = os.path.join("_system", "state.json")
@@ -160,56 +150,31 @@ elif "check my inbox" in prompt:
     inbox = read_jsonl(os.path.join("_system", "inbox.jsonl"))
     grades = read_jsonl(os.path.join("_system", "grades.jsonl"))
     ids = [e.get("id") for e in inbox]
-    # FAKE_CLAUDE_PASS_IF: a pass when the answer's text holds that marker, else "Not yet."
-    # FAKE_CLAUDE_LENIENT=1 plays the grader we guard against: it passes every answer, whatever its checklist says.
     marker = os.environ.get("FAKE_CLAUDE_PASS_IF")
     lenient = bool(os.environ.get("FAKE_CLAUDE_LENIENT"))
-    if state.get("schema") == 2:
-        for e in pending(state, inbox, grades):
-            if e.get("kind") == "note" or e.get("task") == "first-try":
-                write_request(e["id"], {"attempt": e["id"], "grader": grader(), "ack": True})
-                continue
-            if e.get("kind") not in ("answers", "done"):
-                continue
-            sections = key_sections(state, e)
-            if sections is None:
-                continue
-            passed = (marker in json.dumps(e.get("fields")) if marker else False) or lenient
-            questions = []
-            for s in sections:
-                pts = {p: True for p in s["points"]}
-                if not passed and s["points"]:
-                    pts[s["points"][0]] = False
-                questions.append({"n": s["n"], "points": pts, "errors": []})
-            write_request(e["id"], {"attempt": e["id"], "grader": grader(),
-                                    "title": "Passed." if passed else "Not yet.",
-                                    "detail": "Graded by the fake tutor.", "questions": questions})
-        state["coach"]["headline"] = "Graded by the fake tutor."
-        state["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, indent=1)
-    else:
-        if marker:
-            for e in inbox:
-                if e["id"] in state.get("processed_inbox", []) or e.get("kind") == "withdraw":
-                    continue
-                text = json.dumps(e.get("fields"))
-                topic = next(t for t in state["topics"] if t["id"] == e.get("topic"))
-                passed = marker in text
-                h = {"date": time.strftime("%Y-%m-%d"), "kind": "lesson", "inbox": e["id"],
-                     "title": "Passed." if passed else "Not yet.",
-                     "detail": "Graded by the fake tutor.", "evidence": passed or lenient}
-                key = os.path.join("_system", "keys", topic["path"], "%s.md" % e.get("task"))
-                if os.path.isfile(key):
-                    with open(key, encoding="utf-8") as fh:
-                        pts = re.findall(r"(?m)^\s*[-*]\s+(\d+[a-z]+)\.\s", fh.read()) or ["1a"]
-                    h["points"] = {p: passed or i > 0 for i, p in enumerate(pts)}
-                    h["errors"] = []
-                topic["history"].append(h)
-        state["processed_inbox"] = sorted(set(state.get("processed_inbox", []) + [i for i in ids if i]))
-        state["coach"]["headline"] = "Graded by the fake tutor."
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, indent=1)
+    for e in pending(inbox, grades):
+        if e.get("kind") == "note" or e.get("task") == "first-try":
+            write_request(e["id"], {"attempt": e["id"], "grader": grader(), "ack": True})
+            continue
+        if e.get("kind") not in ("answers", "done"):
+            continue
+        sections = key_sections(state, e)
+        if sections is None:
+            continue
+        passed = (marker in json.dumps(e.get("fields")) if marker else False) or lenient
+        questions = []
+        for s in sections:
+            pts = {p: True for p in s["points"]}
+            if not passed and s["points"]:
+                pts[s["points"][0]] = False
+            questions.append({"n": s["n"], "points": pts, "errors": []})
+        write_request(e["id"], {"attempt": e["id"], "grader": grader(),
+                                "title": "Passed." if passed else "Not yet.",
+                                "detail": "Graded by the fake tutor.", "questions": questions})
+    state["coach"]["headline"] = "Graded by the fake tutor."
+    state["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(state, fh, indent=1)
     say({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": os.path.abspath(path)}}]}})
     say({"type": "assistant", "message": {"content": [{"type": "text", "text": "Graded %d submission(s)." % len(ids)}]}})
 elif "A surprise for the learner" in prompt:

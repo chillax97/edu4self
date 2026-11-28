@@ -2,16 +2,17 @@ import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { makeVault, freePort, startServer, stopServer, launch, closeBrowser, openPage, closePage, readJSON, legacy } from "./harness.js";
+import { makeVault, freePort, startServer, stopServer, launch, closeBrowser, openPage, closePage, readJSON } from "./harness.js";
 
 const Q = "You said plants need light. What do they make with it?";
 const TASK = "hlw-lesson-01", TOPIC = "how-learning-works";
-let v, server, browser, STATE0, INBOX, STATE;
+let v, server, browser, STATE0, INBOX, STATE, GRADES;
 
 before(async () => {
   v = makeVault("Tester");
   STATE = path.join(v.vault, "_system", "state.json");
   INBOX = path.join(v.vault, "_system", "inbox.jsonl");
+  GRADES = path.join(v.vault, "_system", "grades.jsonl");
   STATE0 = readJSON(STATE);
   server = await startServer(v, await freePort());
   browser = await launch();
@@ -21,22 +22,39 @@ after(async () => {
   await stopServer(server);
   fs.rmSync(v.dir, { recursive: true, force: true });
 });
-beforeEach(() => fs.writeFileSync(INBOX, ""));
+beforeEach(() => {
+  fs.writeFileSync(INBOX, "");
+  fs.writeFileSync(GRADES, "");
+});
 
 function graded({ task = TASK, followUp = true, more = [], only = false } = {}) {
-  const st = legacy(structuredClone(STATE0), v.vault);
-  if (only) st.topics[0].queue.forEach((x) => { if (x.id !== task) x.status = "done"; });
+  const st = structuredClone(STATE0);
   const lines = [{ id: "ans1", ts: "2026-01-02T10:00:00+00:00", topic: TOPIC, task, kind: "answers", title: "t",
     fields: { "1. Q": "light" }, note: "", honor: false, confidence: "shaky" }];
-  st.processed_inbox = ["ans1"];
-  st.topics[0].history.push({ date: "2026-01-02", kind: "lesson", title: followUp ? "Almost: one question first" : "Not yet",
-    detail: "Close.", evidence: false, inbox: "ans1", ...(followUp ? { follow_up: { q: Q, point: "1a" } } : {}) });
+  const grades = [{
+    type: "grade", id: "g-ans1", ts: "2026-01-02T10:05:00+00:00", answered: "2026-01-02T10:00:00+00:00",
+    topic: TOPIC, task, kind: "answers", attempt: "ans1", honor: false,
+    title: followUp ? "Almost: one question first" : "Not yet", detail: "Close.", passed: false,
+    questions: [], ...(followUp ? { follow_up: { q: `${task}#1`, point: "1a", text: Q } } : {}),
+  }];
+  if (only) {
+    const others = st.topics[0].queue.filter((x) => x.id !== task).map((x) => x.id);
+    grades.push({ type: "legacy_topic", id: `legacy-${TOPIC}`, ts: "2026-01-01T00:00:00+00:00", topic: TOPIC, regions: [], done: others });
+  }
   for (const m of more) {
     lines.push(m.entry);
-    if (m.grade) { st.processed_inbox.push(m.entry.id); st.topics[0].history.push(m.grade); }
+    if (m.grade) {
+      grades.push({
+        type: "grade", id: `g-${m.entry.id}`, ts: `${m.grade.date}T10:05:00+00:00`,
+        answered: m.entry.ts, topic: TOPIC, task: m.entry.task || task, kind: m.entry.kind,
+        attempt: m.entry.id, honor: false, title: m.grade.title, detail: m.grade.detail || "",
+        passed: !!m.grade.evidence, questions: [],
+      });
+    }
   }
   fs.writeFileSync(STATE, JSON.stringify(st, null, 2));
   fs.writeFileSync(INBOX, lines.map((l) => JSON.stringify(l) + "\n").join(""));
+  fs.writeFileSync(GRADES, grades.map((g) => JSON.stringify(g) + "\n").join(""));
 }
 
 const openBar = async () => {

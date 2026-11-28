@@ -772,6 +772,8 @@ class Schema2BehaviorTest(Schema2TestBase):
 
     def test_compare_legacy_prints_old_levels_and_unlinked_without_modifying_vault(self):
         vault = self.build_schema1_fixture()
+        mig = self.run_migrate(vault, now=PINNED_NOW)
+        self.assertEqual(mig.returncode, 0, mig.stdout + mig.stderr)
         snap_before = snapshot_vault(vault)
 
         res = self.run_cli("progress", "--vault", vault, "--compare-legacy", "--now", PINNED_NOW)

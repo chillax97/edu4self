@@ -189,8 +189,7 @@ def shell_quote(s):
 
 def cmd_check(args):
     vault = need_vault(resolve(args)[0])
-    a = subprocess.run([sys.executable, os.path.join(APP, "validate_state.py"), vault]
-                       + (["--overrule"] if getattr(args, "overrule", False) else []))
+    a = subprocess.run([sys.executable, os.path.join(APP, "validate_state.py"), vault])
     b = subprocess.run([sys.executable, os.path.join(APP, "check_links.py"), vault])
     c = check_config(vault)
     t = check_themes(vault)
@@ -309,14 +308,9 @@ def _old_level(region):
 
 def compare_legacy(state, grades, body):
     old = {}
-    if state.get("schema") == 2:
-        for grade in grades:
-            if isinstance(grade, dict) and grade.get("type") == "legacy_topic" and isinstance(grade.get("topic"), str):
-                old[grade["topic"]] = grade.get("regions") or []
-    else:
-        for topic in state.get("topics") or []:
-            if isinstance(topic, dict) and isinstance(topic.get("id"), str):
-                old[topic["id"]] = topic.get("regions") or []
+    for grade in grades:
+        if isinstance(grade, dict) and grade.get("type") == "legacy_topic" and isinstance(grade.get("topic"), str):
+            old[grade["topic"]] = grade.get("regions") or []
     lines = []
     for topic in state.get("topics") or []:
         if not isinstance(topic, dict):
@@ -1117,10 +1111,7 @@ def main(argv=None):
     for name, h in (("install", "start at login"), ("uninstall", "stop starting at login"), ("restart", "restart the service"),
                     ("status", "what's running"), ("check", "validate the vault"), ("doctor", "check everything"),
                     ("open", "open the dashboard")):
-        p = common(sub.add_parser(name, help=h))
-        if name == "check":
-            p.add_argument("--overrule", action="store_true",
-                           help="turn a pass the answer key's checklist doesn't allow into not passed, then check")
+        common(sub.add_parser(name, help=h))
     p = common(sub.add_parser("progress", help="compute progress from grades (read-only)"))
     p.add_argument("--topic", help="only this topic id")
     p.add_argument("--now", help="compute as of this ISO 8601 time with an offset")

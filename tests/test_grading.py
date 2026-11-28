@@ -117,19 +117,6 @@ def make_topic(topic_id, queue, recall=None):
             }
         ],
         "queue": queue,
-        "regions": [
-            {"code": "A", "name": "Core", "level": 0, "note": "Not tested."},
-            {"code": "B", "name": "Applied", "level": 0, "note": "Not tested."},
-        ],
-        "history": [
-            {
-                "date": "2026-01-01",
-                "kind": "setup",
-                "title": "Created",
-                "detail": "Ready",
-                "evidence": False,
-            }
-        ],
     }
     if recall is not None:
         topic["recall"] = recall
@@ -138,7 +125,7 @@ def make_topic(topic_id, queue, recall=None):
 
 def make_state(topics):
     return {
-        "schema": 1,
+        "schema": 2,
         "updated": "2026-06-01T09:00:00+00:00",
         "learner": "Kim",
         "pace": {"hours_per_step": 2},
@@ -150,7 +137,6 @@ def make_state(topics):
         },
         "topics": topics,
         "linked_topics": [],
-        "processed_inbox": [],
     }
 
 

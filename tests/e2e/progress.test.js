@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, PYTHON, makeVault, freePort, startServer, stopServer, launch, closeBrowser, openPage, closePage, readJSON, readLines, sleep, legacy } from "./harness.js";
+import { ENGINE, PYTHON, makeVault, freePort, startServer, stopServer, launch, closeBrowser, openPage, closePage, readJSON, readLines, sleep } from "./harness.js";
 
 const CLI = path.join(ENGINE, "edu4self");
 const TOPIC = "how-learning-works";
@@ -240,7 +240,10 @@ for (const mode of ["classic", "back"]) {
   test(`skills card (${mode}): legacy region is greyed with re-checking label and unlinked topic shows link line`, async () => {
     const v = makeVault("Tester");
     const stPath = path.join(v.vault, "_system", "state.json");
-    const st = legacy(readJSON(stPath), v.vault);
+    const st = readJSON(stPath);
+    st.schema = 1;
+    st.processed_inbox = [];
+    st.topics[0].history = [];
     st.topics[0].regions = [
       { code: "A", name: "Retrieval practice", level: 1, note: "Old estimate" },
       { code: "B", name: "Spacing and review", level: 2, note: "Old estimate" },
@@ -481,36 +484,3 @@ for (const mode of ["classic", "front"]) {
     });
   });
 }
-
-test("schema-1 vault shows none of the Step 5 elements in classic or room views", async () => {
-  const v = makeVault("Tester");
-  const stPath = path.join(v.vault, "_system", "state.json");
-  const st = legacy(readJSON(stPath), v.vault);
-  st.topics[0].regions[0].level = 2;
-  st.topics[0].history.unshift({
-    date: localDay(1).ymd,
-    kind: "lesson",
-    title: "Lesson 01 graded",
-    detail: "Passed.",
-    evidence: true,
-  });
-
-  await withServer(v, async (server) => {
-    fs.writeFileSync(stPath, JSON.stringify(st, null, 1));
-    for (const mode of ["classic", "front", "back"]) {
-      const page = await openView(server.url, mode);
-      const rootSel = mode === "back" ? ".bx-back" : "#app";
-      const text = await page.$eval(rootSel, (e) => e.innerText);
-
-      const regionBtns = await findVisibleButtons(page, rootSel, /Retrieval practice|Spacing and review/);
-      assert.equal(regionBtns.filter((b) => b.expanded !== null).length, 0, `${mode}: no region expand buttons on schema 1`);
-      assert.equal((await findVisibleButtons(page, rootSel, /^Dispute$/)).length, 0, `${mode}: no Dispute button on schema 1`);
-      assert.equal((await findVisibleButtons(page, rootSel, /^Skip /)).length, 0, `${mode}: no Skip button on schema 1`);
-      assert.doesNotMatch(text, /Needs .+ first\./);
-      assert.doesNotMatch(text, /earlier estimate, re-checking/i);
-      assert.equal(await page.$$eval(`${rootSel} .is-legacy`, (els) => els.length), 0, `${mode}: no .is-legacy on schema 1`);
-      assert.deepEqual(page.errors, []);
-      await closePage(page);
-    }
-  });
-});

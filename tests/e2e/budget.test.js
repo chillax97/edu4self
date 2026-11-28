@@ -5,7 +5,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, makeVault, freePort, startServer, stopServer, launch, openPage, closePage, readJSON, sleep, legacy } from "./harness.js";
+import { ENGINE, makeVault, freePort, startServer, stopServer, launch, openPage, closePage, readJSON, sleep } from "./harness.js";
 import { seedLongDay } from "./longday.js";
 
 const ROOMS = fs.readdirSync(path.join(ENGINE, "app", "dashboard", "themes")).sort();
@@ -29,15 +29,19 @@ function seed({ followUp }) {
     voices: [{ voice: "critic", text: "You said 'remembering' where you meant 'recalling'. Small, but it matters." },
       { voice: "logic", text: "Storage strength and retrieval strength are two different numbers." },
       { voice: "nostalgia", text: "A week ago this was a blank page." }] };
-  legacy(st, v.vault);
-  st.processed_inbox = [];
   if (followUp) {
-    st.processed_inbox.push("ans1");
-    t.history.unshift({ date: ymd(day(0)), kind: task.kind, title: "Almost: one question first", detail: "Close.", evidence: false, inbox: "ans1",
-      follow_up: { q: "You said rereading feels like knowing. Why does that feeling mislead?", point: "1" } });
-    fs.writeFileSync(sys("inbox.jsonl"), JSON.stringify({ id: "ans1", ts: day(0, 9).toISOString(), topic: t.id, task: task.id, kind: "answers", title: "t",
+    const ts = day(0, 9).toISOString();
+    fs.writeFileSync(sys("inbox.jsonl"), JSON.stringify({ id: "ans1", ts, topic: t.id, task: task.id, kind: "answers", title: "t",
       fields: { "1. Q": "a" }, note: "", honor: true, confidence: "shaky" }) + "\n");
-  } else fs.writeFileSync(sys("inbox.jsonl"), "");
+    fs.writeFileSync(sys("grades.jsonl"), JSON.stringify({
+      type: "grade", id: "g-ans1", ts, answered: ts, topic: t.id, task: task.id, kind: "answers",
+      attempt: "ans1", honor: true, title: "Almost: one question first", detail: "Close.", passed: false,
+      questions: [], follow_up: { q: `${task.id}#1`, point: "1a", text: "You said rereading feels like knowing. Why does that feeling mislead?" },
+    }) + "\n");
+  } else {
+    fs.writeFileSync(sys("inbox.jsonl"), "");
+    fs.writeFileSync(sys("grades.jsonl"), "");
+  }
   fs.writeFileSync(sys("state.json"), JSON.stringify(st));
   return task.id;
 }

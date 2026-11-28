@@ -185,18 +185,11 @@ class ServerTest(unittest.TestCase):
         with open(path, encoding="utf-8") as fh:
             before = fh.read()
         grades_before = open(grades_path, encoding="utf-8").read() if os.path.exists(grades_path) else None
-        st = json.loads(before)
-        if st.get("schema") == 2:
-            with open(grades_path, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"type": "grade", "id": "g-followup001", "ts": "2026-01-02T10:00:00",
-                                     "attempt": ref, "topic": "how-learning-works", "task": "hlw-lesson-01",
-                                     "kind": "answers", "title": "Almost: one question first", "detail": "d",
-                                     "passed": False, "follow_up": {"q": "hlw-lesson-01#1", "point": "1a", "text": q}}) + "\n")
-        else:
-            st["processed_inbox"].append(ref)
-            st["topics"][0]["history"].append({"date": "2026-01-02", "kind": "lesson", "title": "Almost: one question first",
-                                               "detail": "d", "evidence": False, "inbox": ref, "follow_up": {"q": q, "point": "1a"}})
-            write_json(path, st)
+        with open(grades_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "grade", "id": "g-followup001", "ts": "2026-01-02T10:00:00",
+                                 "attempt": ref, "topic": "how-learning-works", "task": "hlw-lesson-01",
+                                 "kind": "answers", "title": "Almost: one question first", "detail": "d",
+                                 "passed": False, "follow_up": {"q": "hlw-lesson-01#1", "point": "1a", "text": q}}) + "\n")
         try:
             for change, msg in (({"ref": "nope"}, "no follow-up question was asked about that answer"),
                                 ({"ref": None}, "no follow-up question was asked about that answer"),
@@ -237,37 +230,37 @@ class ServerTest(unittest.TestCase):
 
     def test_a_follow_up_ref_never_withdraws_the_answer_it_replies_to(self):
         entries = [{"id": "a", "kind": "answers"}, {"id": "f", "kind": "follow-up", "ref": "a"}]
-        with open(self.sys_path("inbox.jsonl"), encoding="utf-8") as fh:
-            keep = fh.read()
-        try:
-            with open(self.sys_path("inbox.jsonl"), "w", encoding="utf-8") as fh:
-                fh.write("".join(json.dumps(e) + "\n" for e in entries))
-            self.assertEqual([e["id"] for e in server.pending_entries({"processed_inbox": []})], ["a", "f"])
-        finally:
-            with open(self.sys_path("inbox.jsonl"), "w", encoding="utf-8") as fh:
-                fh.write(keep)
+        self.assertEqual([e["id"] for e in server.evidence.pending(entries, [])], ["a", "f"])
 
     def test_calibration_counts_a_pass_on_follow_up_as_a_pass(self):
-        fu = {"q": "Why?", "point": "1a"}
+        fu = {"q": "t#1", "point": "1a", "text": "Why?"}
         entries = [{"id": "a", "confidence": "solid", "kind": "answers"}, {"id": "f", "kind": "follow-up", "ref": "a"},
                    {"id": "b", "confidence": "shaky", "kind": "answers"}, {"id": "g", "kind": "follow-up", "ref": "b"},
                    {"id": "c", "confidence": "guessed", "kind": "answers"}]
-        hist = [{"inbox": "a", "evidence": False, "follow_up": fu}, {"inbox": "f", "evidence": True},
-                {"inbox": "b", "evidence": False, "follow_up": fu}, {"inbox": "g", "evidence": False},
-                {"inbox": "c", "evidence": False, "follow_up": fu}]              # c: the question isn't answered yet
-        c = server.calibration({"topics": [{"history": hist}]}, entries)
+        grades = [
+            {"type": "grade", "id": "g1", "ts": "2026-01-01T10:00:00+00:00", "topic": "t", "task": "x", "attempt": "a", "passed": False, "follow_up": fu},
+            {"type": "grade", "id": "g2", "ts": "2026-01-02T10:00:00+00:00", "topic": "t", "task": "x", "attempt": "f", "passed": True},
+            {"type": "grade", "id": "g3", "ts": "2026-01-01T10:00:00+00:00", "topic": "t", "task": "x", "attempt": "b", "passed": False, "follow_up": fu},
+            {"type": "grade", "id": "g4", "ts": "2026-01-02T10:00:00+00:00", "topic": "t", "task": "x", "attempt": "g", "passed": False},
+            {"type": "grade", "id": "g5", "ts": "2026-01-01T10:00:00+00:00", "topic": "t", "task": "x", "attempt": "c", "passed": False, "follow_up": fu},
+        ]
+        c = server.progress.calibration(entries, grades)
         self.assertEqual(c["solid"], {"n": 1, "passed": 1})
         self.assertEqual(c["shaky"], {"n": 1, "passed": 0})
-        self.assertEqual(c["guessed"], {"n": 0, "passed": 0})          # still open: not counted either way
+        self.assertEqual(c["guessed"], {"n": 0, "passed": 0})
         self.assertEqual(c["rated"], 2)
 
     def test_calibration_counts_only_graded_answers(self):
-        state = {"topics": [{"history": [
-            {"inbox": "a", "evidence": True}, {"inbox": "b", "evidence": False}, {"inbox": "c", "evidence": True},
-            {"inbox": "d", "evidence": True}, {"title": "no link", "evidence": True}]}]}
+        grades = [
+            {"type": "grade", "id": "g1", "ts": "2026-01-01T10:00:00+00:00", "topic": "t", "task": "x", "attempt": "a", "passed": True},
+            {"type": "grade", "id": "g2", "ts": "2026-01-01T10:00:00+00:00", "topic": "t", "task": "x", "attempt": "b", "passed": False},
+            {"type": "grade", "id": "g3", "ts": "2026-01-01T10:00:00+00:00", "topic": "t", "task": "x", "attempt": "c", "passed": True},
+            {"type": "grade", "id": "g4", "ts": "2026-01-01T10:00:00+00:00", "topic": "t", "task": "x", "attempt": "d", "passed": True},
+            {"type": "legacy", "id": "l1", "topic": "t", "entry": {"title": "no link", "evidence": True}},
+        ]
         entries = [{"id": "a", "confidence": "solid"}, {"id": "b", "confidence": "solid"}, {"id": "c", "confidence": "shaky"},
-                   {"id": "d"}, {"id": "e", "confidence": "solid"}]          # d: from before the question; e: not graded yet
-        c = server.calibration(state, entries)
+                   {"id": "d"}, {"id": "e", "confidence": "solid"}]
+        c = server.progress.calibration(entries, grades)
         self.assertEqual(c["rated"], 3)
         self.assertEqual(c["solid"], {"n": 2, "passed": 1})
         self.assertEqual(c["shaky"], {"n": 1, "passed": 1})
@@ -661,17 +654,6 @@ class ValidatorTest(unittest.TestCase):
         self.vault, _ = make_vault(self.tmp)
         self.state_path = os.path.join(self.vault, "_system", "state.json")
         self.state = read_json(self.state_path)
-        # These tests exercise the schema-1 checks (history, regions, the overrule) while step 6
-        # still keeps that path: write schema 1 and the fields those checks read.
-        self.state["schema"] = 1
-        self.state["processed_inbox"] = []
-        for t in self.state["topics"]:
-            graph = read_json(os.path.join(self.vault, t["path"], "graph.json"))
-            t["regions"] = [{"code": r["code"], "name": r["name"], "level": 0, "note": "Not yet tested."}
-                            for r in graph.get("regions", [])]
-            t["history"] = [{"date": "2026-01-01", "kind": "setup", "title": "Vault created",
-                             "detail": "Example topic ready", "evidence": False}]
-        write_json(self.state_path, self.state)
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -690,13 +672,12 @@ class ValidatorTest(unittest.TestCase):
 
     def test_catches_common_mistakes(self):
         t = self.state["topics"][0]
-        t["queue"].append(dict(t["queue"][0]))                    # duplicate id
-        t["queue"][1]["href"] = "/vault/how-learning-works/nope.md"  # missing file
-        t["queue"][2].pop("unlock")                               # locked without unlock
-        t["regions"][0]["level"] = 7
+        t["queue"].append(dict(t["queue"][0]))
+        t["queue"][1]["href"] = "/vault/how-learning-works/nope.md"
+        t["queue"][2].pop("unlock")
         self.state["coach"]["voices"] = [{"voice": "narrator", "text": "x"}]
         out = self.check(self.state).stdout
-        for msg in ("duplicate task id", "missing file", "says nothing about how it unlocks", "level must be 0..4", "coach.voices"):
+        for msg in ("duplicate task id", "missing file", "says nothing about how it unlocks", "coach.voices"):
             self.assertIn(msg, out)
 
     def test_a_long_coach_note_warns_but_passes(self):
@@ -709,243 +690,6 @@ class ValidatorTest(unittest.TestCase):
         self.state["coach"]["body"] = "One change per run. Up next: recall check 06."
         self.state["coach"]["voices"] = self.state["coach"]["voices"][:3]
         self.assertNotIn("note:", self.check(self.state).stdout)
-
-    def test_history_may_name_the_inbox_entry_it_grades(self):
-        h = self.state["topics"][0]["history"][0]
-        h["inbox"] = "7e6286b84a"
-        self.assertEqual(self.check(self.state).returncode, 0)
-        h["inbox"] = 12
-        r = self.check(self.state)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("inbox must be the id", r.stdout)
-
-    def test_history_may_record_a_checklist(self):
-        h = self.state["topics"][0]["history"][0]
-        h["points"] = {"1a": True, "2a": False}
-        h["errors"] = ["says rereading builds storage strength"]
-        self.assertEqual(self.check(self.state).returncode, 0)
-        h["points"] = {"1": True, "2": False}          # a key that lists no point ids: one per question
-        self.assertEqual(self.check(self.state).returncode, 0)
-        for bad in (["1a"], {"met": ["1a"]}, {"1a": "yes"}, {"1a": 1}, {}):
-            h["points"], h["errors"] = bad, []
-            r = self.check(self.state)
-            self.assertEqual(r.returncode, 1, bad)
-            self.assertIn("points", r.stdout)
-        h["points"] = {"1a": True}
-        for bad in ("none", [1], {"x": "y"}):
-            h["errors"] = bad
-            r = self.check(self.state)
-            self.assertEqual(r.returncode, 1, bad)
-            self.assertIn("errors must be a list", r.stdout)
-
-    def keyed_grade(self, **fields):
-        """A graded answer to the example's lesson (which ships with an answer key: points 1a to 3b)."""
-        entry = {"id": "ab12cd34ef", "ts": "2026-01-02T10:00:00", "topic": "how-learning-works", "task": "hlw-lesson-01",
-                 "kind": "answers", "fields": {"q": "a"}}
-        inbox = os.path.join(self.vault, "_system", "inbox.jsonl")
-        with open(inbox, encoding="utf-8") as fh:
-            seen = entry["id"] in fh.read()
-        if not seen:
-            with open(inbox, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(entry) + "\n")
-        hist = self.state["topics"][0]["history"]
-        hist[:] = [x for x in hist if x.get("inbox") != entry["id"]]      # one grade per call: the last one
-        h = {"date": "2026-01-02", "kind": "lesson", "title": "Lesson 01", "detail": "d", "inbox": entry["id"]}
-        h.update(fields)
-        hist.append(h)
-        return self.check(self.state)
-
-    def test_a_pass_on_a_keyed_answer_needs_a_full_checklist(self):
-        all_met = {"1a": True, "1b": True, "2a": True, "2b": True, "3a": True, "3b": True}
-        r = self.keyed_grade(evidence=True, points=all_met, errors=[])
-        self.assertEqual(r.returncode, 0, r.stdout)
-
-    def test_a_keyed_pass_without_a_checklist_fails_the_check(self):
-        r = self.keyed_grade(evidence=True)
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("'Lesson 01'", r.stdout)
-        self.assertIn("checklist", r.stdout)
-        r = self.keyed_grade(evidence=True, points={"1a": True, "1b": True, "2a": True, "2b": True, "3a": True, "3b": True})   # no errors list
-        self.assertEqual(r.returncode, 1, r.stdout)
-
-    def test_a_keyed_pass_with_a_missed_point_fails_the_check(self):
-        r = self.keyed_grade(evidence=True, points={"1a": True, "1b": False, "2a": True, "2b": True, "3a": True, "3b": True}, errors=[])
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("1b", r.stdout)
-
-    def test_a_keyed_pass_with_an_error_fails_the_check(self):
-        r = self.keyed_grade(evidence=True, points={"1a": True, "1b": True, "2a": True, "2b": True, "3a": True, "3b": True},
-                             errors=["says rereading builds storage strength"])
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("rereading", r.stdout)
-
-    def test_a_keyed_checklist_names_every_point_of_the_key(self):
-        r = self.keyed_grade(evidence=True, points={"1a": True, "1b": True}, errors=[])     # 2a to 3b left out
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("2a", r.stdout)
-        r = self.keyed_grade(evidence=False, points={"1a": True, "9z": False}, errors=[])
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("9z", r.stdout)
-
-    def test_a_keyed_answer_that_is_not_a_pass_may_skip_the_checklist(self):
-        self.assertEqual(self.keyed_grade(evidence=False).returncode, 0)
-        r = self.keyed_grade(evidence=False, points={"1a": True, "1b": False, "2a": True, "2b": True, "3a": True, "3b": True}, errors=["x"])
-        self.assertEqual(r.returncode, 0, r.stdout)
-
-    def overrule(self):
-        return subprocess.run([sys.executable, os.path.join(APP, "validate_state.py"), self.vault, "--overrule"],
-                              stdout=subprocess.PIPE, encoding="utf-8")
-
-    def test_overrule_turns_a_pass_the_checklist_does_not_allow_into_not_passed(self):
-        task = next(q for q in self.state["topics"][0]["queue"] if q["id"] == "hlw-lesson-01")
-        task["status"] = "done"
-        self.keyed_grade(evidence=True, points={"1a": True, "1b": False, "2a": True, "2b": True, "3a": True, "3b": True},
-                         errors=["says rereading builds storage strength"])
-        r = self.overrule()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn("OVERRULED: not passed, Lesson 01: point 1b missed, error: says rereading", r.stdout)
-        with open(self.state_path, encoding="utf-8") as fh:
-            st = json.load(fh)
-        h = [x for x in st["topics"][0]["history"] if x.get("inbox") == "ab12cd34ef"][0]
-        self.assertIs(h["evidence"], False)
-        self.assertIn("(Not passed by the check: point 1b missed", h["detail"])
-        self.assertEqual(next(q for q in st["topics"][0]["queue"] if q["id"] == "hlw-lesson-01")["status"], "todo")
-        self.assertNotIn("OVERRULED", self.overrule().stdout)       # once only: the second run finds nothing to undo
-
-    def test_overrule_undoes_a_keyed_pass_with_no_checklist(self):
-        self.keyed_grade(evidence=True)
-        r = self.overrule()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn("no checklist", r.stdout)
-
-    def test_overrule_leaves_allowed_and_unkeyed_passes_alone(self):
-        self.state["topics"][0]["history"].append({"date": "2026-01-02", "kind": "lesson", "title": "Old", "detail": "d",
-                                                   "evidence": True, "inbox": "0000000000"})      # no key
-        all_met = {"1a": True, "1b": True, "2a": True, "2b": True, "3a": True, "3b": True}
-        self.keyed_grade(evidence=True, points=all_met, errors=[])
-        with open(self.state_path, encoding="utf-8") as fh:
-            before = fh.read()
-        r = self.overrule()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertNotIn("OVERRULED", r.stdout)
-        with open(self.state_path, encoding="utf-8") as fh:
-            self.assertEqual(fh.read(), before)                    # nothing rewritten
-
-    BAD_POINTS = {"1a": True, "1b": False, "2a": True, "2b": True, "3a": True, "3b": True}
-    ALL_MET = {"1a": True, "1b": True, "2a": True, "2b": True, "3a": True, "3b": True}
-
-    def region_level(self, code="A"):
-        with open(self.state_path, encoding="utf-8") as fh:
-            st = json.load(fh)
-        return next(r["level"] for r in st["topics"][0]["regions"] if r["code"] == code)
-
-    def set_region(self, level, code="A"):
-        next(r for r in self.state["topics"][0]["regions"] if r["code"] == code)["level"] = level
-
-    def test_overrule_puts_back_the_level_the_overruled_pass_raised(self):
-        self.set_region(2)
-        self.keyed_grade(evidence=True, points=self.BAD_POINTS, errors=[], levels={"A": [1, 2]})
-        r = self.overrule()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(self.region_level(), 1)
-        self.assertIn("level A back to 1", r.stdout)
-        with open(self.state_path, encoding="utf-8") as fh:
-            h = [x for x in json.load(fh)["topics"][0]["history"] if x.get("inbox") == "ab12cd34ef"][0]
-        self.assertIs(h["evidence"], False)
-        self.assertIn("level A back to 1", h["detail"])
-
-    def test_overrule_leaves_a_level_a_later_pass_moved(self):
-        self.set_region(3)                                  # raised again since: 2 is no longer the current level
-        self.keyed_grade(evidence=True, points=self.BAD_POINTS, errors=[], levels={"A": [1, 2]})
-        r = self.overrule()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(self.region_level(), 3)
-        self.assertIn("level A left at 3", r.stdout)
-        with open(self.state_path, encoding="utf-8") as fh:
-            h = [x for x in json.load(fh)["topics"][0]["history"] if x.get("inbox") == "ab12cd34ef"][0]
-        self.assertIn("level A left at 3", h["detail"])
-
-    def test_overrule_keeps_the_level_an_allowed_pass_raised(self):
-        self.set_region(2)
-        self.keyed_grade(evidence=True, points=self.ALL_MET, errors=[], levels={"A": [1, 2]})
-        r = self.overrule()
-        self.assertNotIn("OVERRULED", r.stdout)
-        self.assertEqual(self.region_level(), 2)
-
-    def test_overrule_leaves_levels_alone_on_an_old_pass_without_levels(self):
-        self.set_region(2)
-        self.keyed_grade(evidence=True, points=self.BAD_POINTS, errors=[])
-        r = self.overrule()
-        self.assertIn("OVERRULED", r.stdout)
-        self.assertEqual(self.region_level(), 2)
-
-    def test_levels_must_name_the_topics_regions_with_levels_0_to_4(self):
-        h = self.state["topics"][0]["history"][0]
-        h["levels"] = {"A": [1, 2]}
-        self.assertEqual(self.check(self.state).returncode, 0)
-        for bad in ({"Z": [1, 2]}, {"A": [1]}, {"A": [1, 5]}, {"A": ["1", 2]}, {"A": [True, 2]}, {}, [["A", 1, 2]]):
-            h["levels"] = bad
-            r = self.check(self.state)
-            self.assertEqual(r.returncode, 1, bad)
-            self.assertIn("levels", r.stdout)
-
-    def test_check_without_overrule_never_writes(self):
-        self.keyed_grade(evidence=True, points={"1a": False, "1b": True, "2a": True, "2b": True, "3a": True, "3b": True}, errors=[])
-        with open(self.state_path, encoding="utf-8") as fh:
-            before = fh.read()
-        self.assertEqual(self.check().returncode, 1)
-        with open(self.state_path, encoding="utf-8") as fh:
-            self.assertEqual(fh.read(), before)
-
-    # A follow-up (PROTOCOL section 1): every point there, one only bare, sloppy or unclear: one question first
-    FOLLOW_UP = {"q": "You said the table keeps statistics. What does the controller use them for?", "point": "2a"}
-
-    def test_a_not_yet_may_ask_one_follow_up_question(self):
-        r = self.keyed_grade(evidence=False, points=self.ALL_MET, errors=[], follow_up=dict(self.FOLLOW_UP))
-        self.assertEqual(r.returncode, 0, r.stdout)
-        r = self.keyed_grade(evidence=False, follow_up={"q": "x" * 200, "point": "1b"})       # the longest question
-        self.assertEqual(r.returncode, 0, r.stdout)
-
-    def test_a_follow_up_is_never_a_pass(self):
-        r = self.keyed_grade(evidence=True, points=self.ALL_MET, errors=[], follow_up=dict(self.FOLLOW_UP))
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("follow_up", r.stdout)
-        self.assertIn("evidence", r.stdout)
-
-    def test_a_follow_up_has_a_short_question_and_a_point(self):
-        for bad in ("ask more", {"q": "Why?"}, {"point": "1a"}, {"q": "", "point": "1a"}, {"q": "x" * 201, "point": "1a"},
-                    {"q": "Why?", "point": ""}, {"q": "Why?", "point": 2}, {"q": 5, "point": "1a"},
-                    {"q": "Why?", "point": "1a", "more": "x"}, None):
-            r = self.keyed_grade(evidence=False, follow_up=bad)
-            self.assertEqual(r.returncode, 1, bad)
-            self.assertIn("follow_up", r.stdout)
-
-    def test_a_reply_to_a_follow_up_never_gets_a_second_one(self):
-        self.keyed_grade(evidence=False, points=self.ALL_MET, errors=[], follow_up=dict(self.FOLLOW_UP))
-        reply = {"id": "fu00000001", "ts": "2026-01-03T10:00:00", "topic": "how-learning-works", "task": "hlw-lesson-01",
-                 "kind": "follow-up", "ref": "ab12cd34ef", "fields": {self.FOLLOW_UP["q"]: "To pick routes."}}
-        with open(os.path.join(self.vault, "_system", "inbox.jsonl"), "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(reply) + "\n")
-        hist = self.state["topics"][0]["history"]
-        h = {"date": "2026-01-03", "kind": "lesson", "title": "Passed on the follow-up", "detail": "d", "inbox": reply["id"],
-             "evidence": True, "points": dict(self.ALL_MET), "errors": []}
-        hist.append(h)
-        self.assertEqual(self.check(self.state).returncode, 0)        # a pass on a follow-up: the key's checklist, as usual
-        h["points"]["2a"] = False
-        r = self.check(self.state)
-        self.assertEqual(r.returncode, 1, r.stdout)                  # graded against the same key
-        h.update(evidence=False, follow_up={"q": "And why?", "point": "2a"})
-        r = self.check(self.state)
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("one follow-up per answer", r.stdout)
-
-    def test_a_pass_without_a_key_validates_as_before(self):
-        self.state["topics"][0]["history"].append({"date": "2026-01-02", "kind": "lesson", "title": "Old", "detail": "d",
-                                                   "evidence": True, "inbox": "0000000000"})      # no such inbox entry
-        self.assertEqual(self.check(self.state).returncode, 0)
-        os.remove(os.path.join(self.vault, "_system", "keys", "how-learning-works", "hlw-lesson-01.md"))
-        r = self.keyed_grade(evidence=True)                                                  # the task has no key
-        self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_answer_keys_ship_with_the_example_and_a_stray_key_is_a_note(self):
         keys = os.path.join(self.vault, "_system", "keys", "how-learning-works")

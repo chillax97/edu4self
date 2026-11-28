@@ -682,8 +682,8 @@ def project_state(state, now):
 
 def load_view():
     state = json.loads(read_text(STATE) or "{}")
-    if state.get("schema") != 2:
-        return state
+    if not isinstance(state, dict) or state.get("schema") != 2:
+        raise ValueError("state.json is not schema 2")
     return project_state(state, datetime.now().astimezone())[0]
 
 
@@ -694,16 +694,7 @@ def load_view_safe():
         return {}
 
 
-def pending_entries(state):
-    entries = inbox_entries()
-    processed = set(state.get("processed_inbox", []))
-    withdrawn = {e.get("ref") for e in entries if e.get("kind") == "withdraw"}
-    return [e for e in entries
-            if e.get("kind") not in ("withdraw", "dispute", "skip")
-            and e.get("id") not in processed and e.get("id") not in withdrawn]
-
-
-STAMP_SKIP = {"node_modules", "venv", "__pycache__", "target"}   # big tool folders a learner's code may grow: never trace/
+STAMP_SKIP = {"node_modules", "venv", "__pycache__", "target"}
 
 
 def keys_and_graphs():
@@ -762,7 +753,7 @@ def change_stamp():
     return h.hexdigest()[:16]
 
 
-def write_progress(view, projection, report, now):
+def write_progress(projection, report, entries, grades, now):
     stamp = progress_stamp()
     try:
         stored = json.loads(read_text(PROGRESS) or "{}")
@@ -773,7 +764,7 @@ def write_progress(view, projection, report, now):
         return
     payload = dict(projection)
     payload["inputs"] = stamp
-    payload["pending"] = {"attempts": [e.get("id") for e in pending_entries(view)]}
+    payload["pending"] = {"attempts": [e.get("id") for e in evidence.pending(entries, grades)]}
     payload["rejected"] = [{"file": name, "reasons": reasons}
                            for name, reasons in sorted(report["rejected"].items())]
     tmp = PROGRESS + ".tmp"
@@ -793,12 +784,19 @@ def api_state():
         return {"error": "state.json could not be parsed: %s" % exc, "config": load_config()[0],
                 "grading": grading,
                 "server": {"now": now_iso(), "version": VERSION, "port": PORT}}
+    if not isinstance(state, dict) or state.get("schema") != 2:
+        got = state.get("schema") if isinstance(state, dict) else type(state).__name__
+        return {"error": "state.json is on schema %r; run edu4self migrate or restart the server" % (got,),
+                "config": load_config()[0],
+                "grading": grading,
+                "server": {"now": now_iso(), "version": VERSION, "port": PORT}}
     now = datetime.now().astimezone()
     derived = {"topics": {}, "linked": []}
-    if state.get("schema") == 2:
-        state, projection = project_state(state, now)
-        derived["progress"] = projection
-        write_progress(state, projection, report, now)
+    state, projection = project_state(state, now)
+    derived["progress"] = projection
+    entries = inbox_entries()
+    grades = read_jsonl(GRADES)
+    write_progress(projection, report, entries, grades, now)
     for topic in state.get("topics", []):
         derived["topics"][topic["id"]] = local_topic(topic)
     for link in state.get("linked_topics", []):
@@ -808,16 +806,15 @@ def api_state():
     except OSError:
         mtime = None
     sync_keepsakes()
-    entries = inbox_entries()
     withdrawn = {e.get("ref") for e in entries if e.get("kind") == "withdraw"}
-    derived["calibration"] = calibration(state, entries)
+    derived["calibration"] = progress.calibration(entries, grades)
     derived["stuck"] = stuck_tasks(state)
-    derived["recall"] = pick_recall(state, entries, read_jsonl(BLOCKS), now)
+    derived["recall"] = progress.pick_recall(state, entries, read_jsonl(BLOCKS), grades, now)
     cfg, cfg_err = load_config()
     return {
         "state": state,
         "derived": derived,
-        "inbox": {"pending": pending_entries(state), "all_submissions": [
+        "inbox": {"pending": evidence.pending(entries, grades), "all_submissions": [
             dict({"id": e.get("id"), "ts": e.get("ts"), "task": e.get("task"), "kind": e.get("kind")},
                  **({"ref": e.get("ref")} if e.get("kind") in ("follow-up", "dispute") else {}),
                  **({"skill": e.get("skill")} if e.get("kind") == "skip" else {}))
@@ -895,18 +892,18 @@ def clean_submission(body, state):
             raise ValueError("say how sure you are: guessed, shaky or solid")
         entry["confidence"] = body["confidence"]
     if kind == "follow-up":
-        entry["ref"] = follow_up_ref(body.get("ref"), topic, task, state)
+        entry["ref"] = evidence.follow_up_target(body.get("ref"), topic, task, read_jsonl(GRADES), inbox_entries())
         if len(clean_fields) != 1:
             raise ValueError("a follow-up reply is one answer")
     if kind == "recall":
-        known = {q["id"] for q in recall_questions(state)}
+        known = {q["id"] for q in progress.recall_questions(state)}
         ids = body.get("recall")
-        if not isinstance(ids, list) or not 1 <= len(ids) <= RECALL_PICK or len(set(ids)) != len(ids) or \
+        if not isinstance(ids, list) or not 1 <= len(ids) <= progress.RECALL_PICK or len(set(ids)) != len(ids) or \
                 not all(isinstance(i, str) and i in known for i in ids):
             raise ValueError("unknown recall questions")
         entry["recall"] = ids
-        if pick_recall(state, inbox_entries(), read_jsonl(BLOCKS), datetime.now().astimezone())["comeback"]:
-            entry["comeback"] = True          # the welcome back after a gap, so the tutor knows
+        if progress.pick_recall(state, inbox_entries(), read_jsonl(BLOCKS), read_jsonl(GRADES), datetime.now().astimezone())["comeback"]:
+            entry["comeback"] = True
     return entry
 
 
@@ -954,128 +951,6 @@ def clean_episode(kind, body, topic, task, state):
         raise ValueError("no task of this topic needs %s" % skill)
     entry["skill"] = skill
     return entry
-
-
-def follow_up_ref(ref, topic, task, state):
-    """The answer a follow-up reply answers (PROTOCOL section 1): an answer to this task whose grade asked one
-    question (history[].follow_up), not answered yet. One reply per question; a withdrawn reply doesn't count."""
-    entries = inbox_entries()
-    asked = any(isinstance(h, dict) and h.get("inbox") == ref and isinstance(h.get("follow_up"), dict)
-                for t in state.get("topics", []) for h in t.get("history", []))
-    original = next((e for e in entries if e.get("id") == ref), None) if isinstance(ref, str) else None
-    if not asked or not original or original.get("kind") != "answers" or \
-            (original.get("topic"), original.get("task")) != (topic, task):
-        raise ValueError("no follow-up question was asked about that answer")
-    withdrawn = {e.get("ref") for e in entries if e.get("kind") == "withdraw"}
-    if any(e.get("kind") == "follow-up" and e.get("ref") == ref and e.get("id") not in withdrawn for e in entries):
-        raise ValueError("that question was answered already")
-    return ref
-
-
-# ---------------------------------------------------------------- the recall warm-up
-# The tutor writes short questions into state.json (recall: [{id, q, from}]) from work the learner passed.
-# The page asks a few each day, from memory. After 3 or more days away it becomes the welcome back:
-# only questions on passed work, the most recently passed first, so the first thing back is a win.
-RECALL_PICK = 3
-RECALL_MIN_AGE_DAYS = 3        # a question is shown only once its task passed this long ago (the page promises "in a few days")
-
-
-def recall_questions(state):
-    out = state.get("recall") if isinstance(state.get("recall"), list) else []
-    return [q for q in out if isinstance(q, dict) and isinstance(q.get("id"), str) and isinstance(q.get("q"), str)]
-
-
-def recall_passed_at(state, entries):
-    """{task id: when it passed} for every task we can date. When = its latest processed submission, or
-    the date of the graded history entry that names that submission if that is later (grading can come
-    days after the learner sent it). A task with no such submission is simply missing here."""
-    processed = set(state.get("processed_inbox", []))
-    graded = {}
-    for t in state.get("topics", []):
-        for h in t.get("history", []):
-            if isinstance(h, dict) and isinstance(h.get("inbox"), str) and h.get("evidence") and h.get("date"):
-                graded[h["inbox"]] = h["date"]
-    out = {}
-    for e in entries:
-        if e.get("id") not in processed or not e.get("task"):
-            continue
-        when = max([x for x in (reminders.local_dt(e.get("ts") or ""), reminders.local_dt(graded.get(e.get("id")) or "")) if x], default=None)
-        if when and (e["task"] not in out or when > out[e["task"]]):
-            out[e["task"]] = when
-    return out
-
-
-def recall_due(q, state, passed, now):
-    """May this question be shown today? Only when its task is done and passed at least RECALL_MIN_AGE_DAYS
-    ago. Date of the pass: `passed` (recall_passed_at); if the task has none, the question's own optional
-    `added` date (YYYY-MM-DD, the day the tutor wrote it); if neither, the task is done but undatable
-    (an old vault), so it is shown rather than hidden for good."""
-    done = {x.get("id") for t in state.get("topics", []) for x in t.get("queue", []) if x.get("status") == "done"}
-    if q.get("from") not in done:
-        return False
-    when = passed.get(q.get("from")) or reminders.local_dt(q.get("added") or "")
-    return when is None or now - when >= timedelta(days=RECALL_MIN_AGE_DAYS)
-
-
-def pick_recall(state, entries, blocks, now):
-    """{questions, comeback, sent_today}: what the warm-up card asks today.
-
-    Only questions whose task passed at least RECALL_MIN_AGE_DAYS ago are ever shown (recall_due).
-    A normal day asks the questions not asked for the longest (never asked first, then the oldest).
-    After a gap (the away mail's rule: 3+ days since the last block, answer or note, counted before
-    today so the card stays the same all day) it asks only questions whose task is done, most recently
-    passed first. Passed = the task's status is done; when = its last graded submission."""
-    today = now.date()
-    withdrawn = {e.get("ref") for e in entries if e.get("kind") == "withdraw"}
-    sent = [e for e in entries if e.get("kind") == "recall" and e.get("id") not in withdrawn]
-    asked = {}
-    for e in sent:
-        for qid in e.get("recall") or []:
-            asked[qid] = max(asked.get(qid, ""), e.get("ts") or "")
-    before = lambda items: [x for x in items if (reminders.local_dt(x.get("ts") or x.get("started") or "") or now).date() < today]
-    last = reminders.last_activity(before(blocks), before(entries))
-    comeback = reminders.away_step(last, now) is not None
-    passed = recall_passed_at(state, entries)
-    qs = [q for q in recall_questions(state) if recall_due(q, state, passed, now)]
-    if comeback:
-        qs.sort(key=lambda q: passed[q["from"]].timestamp() if q.get("from") in passed else 0, reverse=True)
-    else:
-        qs.sort(key=lambda q: asked.get(q["id"], ""))       # stable: ties keep the tutor's order
-    return {"questions": [dict({k: q.get(k) for k in ("id", "q", "from")}, **({"calculator": True} if q.get("calculator") is True else {}))
-                          for q in qs[:RECALL_PICK]],
-            "comeback": comeback, "days_away": (today - last.date()).days if last else None,
-            "sent_today": any((reminders.local_dt(e.get("ts") or "") or now).date() == today for e in sent)}
-
-
-def calibration(state, entries):
-    """How sure the learner said they were, against how it went. A graded answer is one a history entry
-    names in its `inbox` field; it passed when that entry is evidence."""
-    graded, asked = {}, set()
-    for t in state.get("topics", []):
-        for h in t.get("history", []):
-            if isinstance(h, dict) and isinstance(h.get("inbox"), str):
-                graded[h["inbox"]] = bool(h.get("evidence"))
-                if isinstance(h.get("follow_up"), dict) and not h.get("evidence"):
-                    asked.add(h["inbox"])
-    # An answer whose grade asked a follow-up question goes by how the reply was graded: a pass on follow-up is a
-    # pass. Until the reply is graded, it is still open and counts neither way.
-    withdrawn = {e.get("ref") for e in entries if e.get("kind") == "withdraw"}
-    for e in entries:
-        if e.get("kind") == "follow-up" and e.get("ref") in asked and e.get("id") in graded \
-                and e.get("id") not in withdrawn:
-            graded[e["ref"]] = graded[e["ref"]] or graded[e["id"]]
-            asked.discard(e["ref"])
-    for ref in asked:
-        if not graded.get(ref):
-            graded.pop(ref, None)
-    out = {c: {"n": 0, "passed": 0} for c in CONFIDENCE}
-    for e in entries:
-        c = e.get("confidence")
-        if c in out and e.get("id") in graded:
-            out[c]["n"] += 1
-            out[c]["passed"] += graded[e["id"]]
-    out["rated"] = sum(out[c]["n"] for c in CONFIDENCE)
-    return out
 
 
 def clean_block(body):
@@ -1432,7 +1307,7 @@ def claude_start(body):
             prompt, resume = GRADE_PROMPT, None
             claude_event("you", "Grade my inbox")
         elif kind == "first":
-            if not any(e.get("task") == "first-try" for e in pending_entries(load_view_safe())):
+            if not any(e.get("task") == "first-try" for e in evidence.pending(inbox_entries(), read_jsonl(GRADES))):
                 return 409, {"error": "there's no first try waiting to be graded"}
             prompt, resume = FIRST_PROMPT, None
             claude_event("you", "Grade my first try")
@@ -1496,18 +1371,11 @@ def claude_watch(proc, kind):
             LOGIN["at"] = 0.0              # a failed run may mean the login ran out: ask again on the next poll
             why = (result or {}).get("result") or err.strip().splitlines()[-1:] or ["exited with %d" % code]
             claude_event("error", "Claude stopped with a problem: %s" % (why if isinstance(why, str) else why[0]))
-    # --overrule: a pass the answer key's checklist doesn't allow is turned into not passed before the check,
-    # because a run started here has no shell and can't run the check itself (PROTOCOL section 3)
     evidence.ingest(ROOT, datetime.now().astimezone())
     check_cmd = [sys.executable, os.path.join(ENGINE, "edu4self"), "check", "--vault", ROOT]
-    if read_state_safe().get("schema") != 2:
-        check_cmd.append("--overrule")
     check = subprocess.run(check_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     with CLAUDE_LOCK:
         lines = [l for l in check.stdout.strip().splitlines() if l.strip()]
-        for l in lines:
-            if l.startswith("OVERRULED: "):
-                claude_event("check", "Not passed: " + l[len("OVERRULED: not passed, "):])
         claude_event("check", ("Check OK" if check.returncode == 0 else "Check FAILED: " + " / ".join(lines[-3:])))
         RUN.update(proc=None, busy=False)
     maybe_gift()   # a gift that waited for Claude to be free
@@ -1594,7 +1462,7 @@ def reminder_tick(now=None):
         if due:
             key, step, last = due
             items = (keepsakes.load(KEEPSAKES) or {"items": []})["items"]
-            pending = {e.get("task") for e in pending_entries(state)}
+            pending = {e.get("task") for e in evidence.pending(inbox_entries(), read_jsonl(GRADES))}
             title, body = reminders.away(state, blocks, items, cfg, step, last, pending, PORT)
             mail(title, body, sent)
             sent["away"].append(key)       # once per step, even if the mail failed: the error shows in Settings
@@ -1670,12 +1538,8 @@ def maybe_gift():
     tid, meta = active_theme()
     what = ("met their goal for the week of %s" % item["date"] if item["kind"] == "week"
             else "finished die #%d (another 10 focused hours)" % item["n"])
-    if read_state_safe().get("schema") == 2:
-        proven = ('read _system/progress.json and the "type": "grade" lines with "passed": true in '
-                  '_system/grades.jsonl, and the topics\' learning records.')
-    else:
-        proven = ('read _system/state.json (history entries with "evidence": true, the topics and their skills) '
-                  'and the topics\' learning records.')
+    proven = ('read _system/progress.json and the "type": "grade" lines with "passed": true in '
+              '_system/grades.jsonl, and the topics\' learning records.')
     prompt = GIFT_PROMPT.format(what=what, room=meta.get("name", "their room"), trophy=item["name"], id=item["id"],
                                 proven=proven)
     with CLAUDE_LOCK:
@@ -2062,7 +1926,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(201, {"ok": True, "id": entry["id"], "ts": entry["ts"]})
         if route == "/api/withdraw":
             ref = body.get("id")
-            if ref not in {e.get("id") for e in pending_entries(state)}:
+            if ref not in {e.get("id") for e in evidence.pending(inbox_entries(), read_jsonl(GRADES))}:
                 return self.send_json(404, {"error": "no pending submission with that id"})
             append_inbox({"id": uuid.uuid4().hex[:10], "ts": now_iso(), "kind": "withdraw", "ref": ref})
             return self.send_json(200, {"ok": True})
@@ -2183,7 +2047,7 @@ def migrate_before_serving():
         migrate.run(ROOT, datetime.now().astimezone())
     except Exception as exc:
         if sys.stderr is not None:
-            sys.stderr.write("migration to schema 2 failed, serving the vault as it is: %s\n" % exc)
+            sys.stderr.write("migration to schema 2 failed: %s\n" % exc)
 
 
 def make_server(vault, port):

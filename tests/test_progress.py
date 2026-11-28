@@ -105,26 +105,12 @@ def make_topic(topic_id, queue, regions=None):
             }
         ],
         "queue": queue,
-        "regions": regions
-        or [
-            {"code": "A", "name": "Core", "level": 0, "note": "Not tested."},
-            {"code": "B", "name": "Applied", "level": 0, "note": "Not tested."},
-        ],
-        "history": [
-            {
-                "date": "2026-01-01",
-                "kind": "setup",
-                "title": "Created",
-                "detail": "Ready",
-                "evidence": False,
-            }
-        ],
     }
 
 
 def make_state(topics):
     return {
-        "schema": 1,
+        "schema": 2,
         "updated": "2026-06-01T09:00:00+00:00",
         "learner": "Kim",
         "pace": {"hours_per_step": 2},
@@ -136,7 +122,6 @@ def make_state(topics):
         },
         "topics": topics,
         "linked_topics": [],
-        "processed_inbox": [],
     }
 
 

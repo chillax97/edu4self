@@ -43,13 +43,18 @@ class McpTest(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix="edu4self-mcp-")
         cls.vault, _ = make_vault(cls.tmp)
         st = read_json(os.path.join(cls.vault, "_system", "state.json"))
-        st["schema"] = 1
-        st["processed_inbox"] = []
         t = st["topics"][0]
         t["queue"][0]["rules"] = "Closed book. No AI."
-        t["history"] = [{"date": "2026-11-01", "kind": "lesson", "title": "Lesson 01: proved it", "evidence": True}]
         with open(os.path.join(cls.vault, "_system", "state.json"), "w", encoding="utf-8") as fh:
             json.dump(st, fh)
+        with open(os.path.join(cls.vault, "_system", "grades.jsonl"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "type": "grade", "id": "g-mcp00001", "ts": "2026-11-01T12:00:00+00:00",
+                "answered": "2026-11-01T10:00:00+00:00", "topic": t["id"], "task": "hlw-lesson-00",
+                "kind": "answers", "attempt": "a-mcp001", "honor": True,
+                "title": "Lesson 01: proved it", "detail": "All points met.", "passed": True,
+                "questions": [],
+            }) + "\n")
         cls.topic = t["id"]
         cls.port = free_port()
         cls.httpd = server.make_server(cls.vault, cls.port)

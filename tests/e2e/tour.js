@@ -244,19 +244,25 @@ const graded = page.evaluate(() => window.__tour.term("~/learn — claude", [
   const s = readJSON(sys("state.json"));
   const sub = readLines(sys("inbox.jsonl")).find((e) => e.task === "hlw-lesson-01");
   const t = s.topics[0];
-  const lesson = t.queue.find((q) => q.id === "hlw-lesson-01");
-  lesson.status = "done";
   t.milestones[0].steps[0] = { title: t.milestones[0].steps[0].title, done: true };
   t.milestones[0].steps[1].current = true;
-  t.regions = [{ code: "A", name: "Retrieval practice", level: 2, note: "Explained storage vs retrieval strength from memory." }];
-  t.history = [{ date: new Date().toISOString().slice(0, 10), kind: "lesson", title: "Lesson 01: storage vs retrieval strength, from memory", detail: "3 of 3", evidence: true }, ...(t.history || [])];
-  s.processed_inbox = [...(s.processed_inbox || []), sub.id];
+  const nowIso = new Date().toISOString();
+  fs.appendFileSync(sys("grades.jsonl"), JSON.stringify({
+    type: "grade", id: "g-tour01", ts: nowIso, answered: sub.ts || nowIso,
+    topic: t.id, task: "hlw-lesson-01", kind: "answers", attempt: sub.id, honor: true,
+    title: "Lesson 01: storage vs retrieval strength, from memory", detail: "3 of 3", passed: true,
+    questions: [
+      { q: "hlw-lesson-01#1", skill: "storage-vs-retrieval", points: { "1a": true, "1b": true }, errors: [], outcome: "met" },
+      { q: "hlw-lesson-01#2", skill: "desirable-difficulty", points: { "2a": true, "2b": true }, errors: [], outcome: "met" },
+      { q: "hlw-lesson-01#3", skill: "none", points: { "3a": true, "3b": true }, errors: [], outcome: "met" },
+    ],
+  }) + "\n");
   s.coach = { date: new Date().toISOString().slice(0, 10), headline: "Three for three, from memory. That's the loop.",
     body: "Your plan for the week is specific enough to check. Next: a short probe about how you study now.",
     voices: [{ voice: "logic", text: "Storage vs retrieval, explained cold. That's the one idea everything else hangs on." },
       { voice: "volition", text: "Ten flashcards a night. Small enough to actually do. Do it." },
       { voice: "regular", text: "First lesson down. Bartender owes you a water." }] };
-  s.updated = new Date().toISOString();
+  s.updated = nowIso;
   fs.writeFileSync(sys("state.json"), JSON.stringify(s, null, 1));
 }
 await graded;
