@@ -38,6 +38,7 @@ import activity  # noqa: E402
 import content
 import edu_trace  # noqa: E402  (app/edu_trace.py: what a checker run saves for the tutor)
 import evidence
+import grader
 import keepsakes
 import llm
 import mastery
@@ -1194,7 +1195,8 @@ class Handler(BaseHTTPRequestHandler):
         route = urllib.parse.urlsplit(self.path).path
         if route not in ("/api/config", "/api/claude", "/api/claude/stop", "/api/claude/reset",
                          "/api/author", "/api/author/stop", "/api/author/reset",
-                         "/api/traces/delete", "/api/hints", "/api/inbox", "/api/withdraw", "/api/blocks"):
+                         "/api/traces/delete", "/api/hints", "/api/inbox", "/api/withdraw", "/api/blocks",
+                         "/api/grade", "/api/socratic"):
             return self.send_json(404, {"error": "no such endpoint"})
         if not self.headers.get("Content-Type", "").startswith("application/json"):
             return self.send_json(415, {"error": "send application/json"})
@@ -1221,6 +1223,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, llm.author_stop())
         if route in ("/api/claude/reset", "/api/author/reset"):
             return self.send_json(200, llm.author_reset())
+        if route == "/api/grade":
+            return self.post_grade(body)
+        if route == "/api/socratic":
+            return self.post_socratic(body)
         try:
             state = load_view()
         except ValueError:
@@ -1274,6 +1280,30 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": str(exc)})
         save_config(cfg)
         return self.send_json(200, {"ok": True, "config": cfg})
+
+    def post_grade(self, body):
+        try:
+            res = grader.grade_attempt(ROOT, body.get("attempt"), load_config()[0],
+                                       datetime.now().astimezone())
+        except grader.GraderError as exc:
+            payload = {"error": str(exc)}
+            if exc.reasons:
+                payload["reasons"] = exc.reasons
+            return self.send_json(exc.code, payload)
+        try:
+            api_state()
+        except (OSError, ValueError):
+            pass
+        return self.send_json(200, {"ok": True, "grade": res["grade"], "progress": res["progress"]})
+
+    def post_socratic(self, body):
+        try:
+            res = grader.socratic_turn(ROOT, body.get("attempt"), body.get("message"),
+                                       body.get("history") if "history" in body else [],
+                                       load_config()[0])
+        except grader.GraderError as exc:
+            return self.send_json(exc.code, {"error": str(exc)})
+        return self.send_json(200, {"ok": True, "probe": res["probe"], "turn": res["turn"], "done": res["done"]})
 
 
 def add_types():

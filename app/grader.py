@@ -1,0 +1,510 @@
+import json
+import os
+import uuid
+from datetime import datetime
+
+import content
+import evidence
+import llm
+import mastery
+import progress
+
+SOCRATIC_SCHEMA = {
+    "type": "object",
+    "properties": {"probe": {"type": "string"}, "done": {"type": "boolean"}},
+    "required": ["probe", "done"],
+    "additionalProperties": False,
+}
+
+
+class GraderError(Exception):
+    def __init__(self, code, message, reasons=None):
+        super().__init__(message)
+        self.code = code
+        self.reasons = list(reasons or [])
+
+
+def _read_jsonl(path):
+    entries = []
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entries.append(json.loads(line))
+                except ValueError:
+                    continue
+    except OSError:
+        return []
+    return entries
+
+
+def _read_state(vault):
+    try:
+        with open(os.path.join(vault, "_system", "state.json"), encoding="utf-8") as fh:
+            state = json.load(fh)
+    except (OSError, ValueError):
+        state = {}
+    return state if isinstance(state, dict) else {}
+
+
+def _find_entry(inbox, attempt_id):
+    if not isinstance(attempt_id, str):
+        return None
+    for entry in inbox or []:
+        if isinstance(entry, dict) and entry.get("id") == attempt_id:
+            return entry
+    return None
+
+
+def _find_task(state, task_id):
+    for item in state.get("topics") or []:
+        if not isinstance(item, dict):
+            continue
+        for task in item.get("queue") or []:
+            if isinstance(task, dict) and task.get("id") == task_id:
+                return task
+    return None
+
+
+def _topic_path(state, topic):
+    for item in state.get("topics") or []:
+        if isinstance(item, dict) and item.get("id") == topic:
+            path = item.get("path")
+            if isinstance(path, str):
+                return path
+            break
+    return topic if isinstance(topic, str) else ""
+
+
+def _split_key(key):
+    if not isinstance(key, str) or "#" not in key:
+        return None, None
+    task, _, number = key.rpartition("#")
+    try:
+        return task, int(number)
+    except ValueError:
+        return None, None
+
+
+def _section(sections, n):
+    for section in sections or []:
+        if section.n == n:
+            return section
+    return None
+
+
+def _read_key_text(vault, topic_path, task_id):
+    if not isinstance(task_id, str) or not task_id:
+        return None
+    if not isinstance(topic_path, str):
+        topic_path = ""
+    path = os.path.join(vault, "_system", "keys", topic_path, task_id + ".md")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _read_trace_summary(vault, task):
+    rel = task.get("exercise") if isinstance(task, dict) else None
+    if not isinstance(rel, str) or not rel:
+        return ""
+    root = os.path.realpath(vault)
+    folder = os.path.realpath(os.path.join(root, rel))
+    if not folder.startswith(root + os.sep):
+        return ""
+    tdir = os.path.join(folder, "trace")
+    if not os.path.isdir(tdir):
+        return ""
+    lines = []
+    names = [name for name in sorted(os.listdir(tdir)) if name.endswith(".json")][-8:]
+    for name in names:
+        try:
+            with open(os.path.join(tdir, name), encoding="utf-8") as fh:
+                rec = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict):
+            continue
+        kind = rec.get("kind")
+        if kind == "run":
+            code = rec.get("exit")
+            lines.append("Run %s." % ("passed" if isinstance(code, int) and code == 0 else "failed"))
+        elif kind == "hint":
+            title = rec.get("title")
+            if isinstance(title, str) and title:
+                lines.append("Hint %s opened: %s." % (rec.get("hint"), title[:120]))
+            else:
+                lines.append("Hint %s opened." % rec.get("hint"))
+    return "\n".join(lines)[:2000]
+
+
+def _fast_model(cfg, provider):
+    llm_cfg = cfg.get("llm") if isinstance(cfg, dict) else None
+    fast = llm_cfg.get("fast_model") if isinstance(llm_cfg, dict) else ""
+    fast = fast if isinstance(fast, str) else ""
+    if provider == "claude" and not fast:
+        fast = "haiku"
+    return fast
+
+
+def _when(grade):
+    for field in ("answered", "ts"):
+        try:
+            return mastery.parse_iso(grade.get(field)).timestamp()
+        except (TypeError, ValueError):
+            continue
+    return 0.0
+
+
+def _latest_attempt_grade(grades, attempt):
+    found = [g for g in grades or []
+             if isinstance(g, dict) and g.get("type") == "grade" and g.get("attempt") == attempt]
+    if not found:
+        return None
+    return max(enumerate(found), key=lambda pair: (_when(pair[1]), pair[0]))[1]
+
+
+def _split_completion(result, provider, model):
+    if isinstance(result, tuple) and len(result) == 2:
+        data, supplied = result
+    else:
+        data, supplied = result, None
+    if not isinstance(supplied, dict):
+        supplied = {}
+    agent = supplied.get("agent") if isinstance(supplied.get("agent"), str) and supplied.get("agent") else (provider or "edu4self")
+    used = supplied.get("model") if isinstance(supplied.get("model"), str) and supplied.get("model") else (model or agent)
+    session = supplied.get("session") if isinstance(supplied.get("session"), str) and supplied.get("session") else "grade-" + uuid.uuid4().hex[:8]
+    return data, {"agent": agent, "model": used, "session": session}
+
+
+def _question_item_schema(qid_key, qid_value, point_ids):
+    qid_type = "string" if qid_key == "recall" else "integer"
+    qid_schema = {"type": qid_type}
+    if qid_value is not None:
+        qid_schema["enum"] = [qid_value]
+    return {
+        "type": "object",
+        "properties": {
+            qid_key: qid_schema,
+            "points": {
+                "type": "object",
+                "properties": {pid: {"type": "boolean"} for pid in point_ids},
+                "required": list(point_ids),
+                "additionalProperties": False,
+            },
+            "errors": {"type": "array", "items": {"type": "string"}},
+            "unsure": {"type": "boolean"},
+        },
+        "required": [qid_key, "points", "errors", "unsure"],
+        "additionalProperties": False,
+    }
+
+
+def _grade_schema(kind, sections, recall_items=None):
+    if kind == "recall":
+        items_list = [
+            _question_item_schema("recall", item.get("recall"), item.get("points") or [])
+            for item in (recall_items or [])
+            if isinstance(item, dict) and isinstance(item.get("recall"), str)
+        ]
+        fallback = _question_item_schema("recall", None, [])
+    else:
+        items_list = [
+            _question_item_schema("n", section.n, getattr(section, "points", ()) or ())
+            for section in (sections or [])
+        ]
+        fallback = _question_item_schema("n", None, [])
+    if not items_list:
+        item_schema = fallback
+    elif len(items_list) == 1:
+        item_schema = items_list[0]
+    else:
+        item_schema = {"anyOf": items_list}
+    if kind == "answers":
+        follow_up = {"anyOf": [
+            {"type": "null"},
+            {"type": "object",
+             "properties": {"n": {"type": "integer"}, "point": {"type": "string"}, "q": {"type": "string"}},
+             "required": ["n", "point", "q"],
+             "additionalProperties": False},
+        ]}
+    else:
+        follow_up = {"type": "null"}
+    return {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string"},
+            "detail": {"type": "string"},
+            "questions": {"type": "array", "items": item_schema},
+            "follow_up": follow_up,
+        },
+        "required": ["title", "detail", "questions", "follow_up"],
+        "additionalProperties": False,
+    }
+
+
+def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_reasons=None):
+    kind = entry.get("kind")
+    fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
+    label = "Learner's reply" if kind == "follow-up" else "Learner's answers"
+    parts = [
+        "You are the edu4self tutor grading one attempt. Grade strictly against the Required points of the answer key.",
+        "Kind: %s" % kind,
+        "Task: %s (topic %s)" % (entry.get("task"), entry.get("topic")),
+    ]
+    if fields:
+        parts.append(label + ":")
+        parts.extend("- %s: %s" % (key, value) for key, value in fields.items())
+    else:
+        parts.append(label + ": (none)")
+    if trace_text:
+        parts.append("Work record:")
+        parts.append(trace_text)
+    if isinstance(original_ctx, dict):
+        original = original_ctx.get("attempt") if isinstance(original_ctx.get("attempt"), dict) else {}
+        grade = original_ctx.get("grade") if isinstance(original_ctx.get("grade"), dict) else {}
+        question = original_ctx.get("question") if isinstance(original_ctx.get("question"), dict) else {}
+        parts.append("This is a follow-up reply. Grade it together with the original answer.")
+        parts.append("Original answer:")
+        original_fields = original.get("fields") if isinstance(original.get("fields"), dict) else {}
+        if original_fields:
+            parts.extend("- %s: %s" % (key, value) for key, value in original_fields.items())
+        else:
+            parts.append("(none)")
+        parts.append("Original checklist:")
+        for item in grade.get("questions") or []:
+            if isinstance(item, dict):
+                parts.append("- %s: points %s, errors %s" % (
+                    item.get("q"), json.dumps(item.get("points") or {}, ensure_ascii=False),
+                    json.dumps(item.get("errors") or [], ensure_ascii=False)))
+        section = original_ctx.get("section")
+        number = section.n if section is not None else question.get("q")
+        parts.append('Follow-up question (section %s, point %s): "%s"' % (
+            number, question.get("point"), question.get("text")))
+    parts.append("Answer key (private: grade against its Required points, never quote it):")
+    parts.append(key_text or "(no answer key text available)")
+    parts.append("Rules:")
+    parts.append("- Judge every section by its Required points; same meaning in the learner's own words counts.")
+    parts.append('- Put every required point id in "points" as true when met and false when not; never add or drop ids.')
+    parts.append('- Put every factual error, wrong claim or missing correction in "errors" as a short string; use [] when none.')
+    parts.append('- Set "unsure": true ONLY when no required point is missing and no error exists, but one required point is bare, sloppy or unclear. Only an answers attempt may do this.')
+    parts.append('- When "unsure" is true, add "follow_up": {"n": <section number>, "point": "<point id>", "q": "<one targeted question, at most 200 characters>"}. Otherwise set "follow_up": null.')
+    parts.append("- A missing required point, a skipped part or any error is a plain not-yet: unsure false.")
+    parts.append("- A follow-up reply, a recall attempt and a done attempt never ask a follow-up.")
+    parts.append('- Never include "passed", "outcome", "skill" or "level" anywhere.')
+    if kind == "recall":
+        parts.append('Return one question item per recall id, using "recall": <id> instead of "n".')
+    elif kind == "follow-up":
+        parts.append("Return exactly one question item for the follow-up section.")
+    else:
+        parts.append("Return one question item per section of the answer key, in section order.")
+    parts.append('Return ONLY a JSON object with "title" (short), "detail" (short feedback), "questions" and "follow_up".')
+    if retry_reasons:
+        parts.append("Your previous JSON was rejected for these reasons — fix them and return ONLY valid JSON:\n- "
+                     + "\n- ".join(str(reason) for reason in retry_reasons))
+    return "\n".join(parts)
+
+
+def _build_socratic_prompt(entry, message, history, grade, key_text):
+    parts = [
+        "You are a Socratic tutor inside edu4self. Ask ONE concise guiding question that helps the learner find a missed or unclear point for themselves.",
+        "Do not quote, restate or reveal the answer key, and do not give the answer.",
+        "Task: %s (topic %s)" % (entry.get("task"), entry.get("topic")),
+    ]
+    fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
+    if fields:
+        parts.append("Learner's answer:")
+        parts.extend("- %s: %s" % (key, value) for key, value in fields.items())
+    missed = []
+    if isinstance(grade, dict):
+        for item in grade.get("questions") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("outcome") != "met":
+                missed.append("%s was %s" % (item.get("q"), item.get("outcome")))
+            for error in item.get("errors") or []:
+                missed.append("error on %s: %s" % (item.get("q"), error))
+    if missed:
+        parts.append("Missed or unclear points:")
+        parts.extend("- " + line for line in missed)
+    if key_text:
+        parts.append("Answer key (private, for your judgment only):")
+        parts.append(key_text)
+    if history:
+        parts.append("Earlier turns:")
+        for turn in history:
+            parts.append("%s: %s" % (turn.get("role"), turn.get("text")))
+    parts.append("Learner's message: %s" % message)
+    parts.append('Reply with ONLY JSON: {"probe": "<one short guiding question>", "done": false}. Set "done" true only when the learner is ready to finish; the engine also ends after the second turn.')
+    return "\n".join(parts)
+
+
+def _recall_context(vault, state, tc, entry, topic_path):
+    known = {q.get("id"): q for q in progress.recall_questions(state)}
+    keys = tc.keys if tc is not None else {}
+    items = []
+    texts = []
+    seen = set()
+    for rid in entry.get("recall") or []:
+        source = known.get(rid) if isinstance(rid, str) else None
+        if not isinstance(source, dict):
+            continue
+        task, number = _split_key(source.get("key"))
+        if task is None:
+            continue
+        section = _section(keys.get(task), number)
+        items.append({"recall": rid, "points": list(section.points) if section is not None else []})
+        if task not in seen:
+            seen.add(task)
+            text = _read_key_text(vault, topic_path, task)
+            if text:
+                texts.append(text)
+    return items, "\n\n".join(texts)
+
+
+def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
+    if not isinstance(attempt_id, str) or not attempt_id.strip():
+        raise GraderError(400, "missing or invalid attempt")
+    now = now or datetime.now().astimezone()
+    cfg = cfg if isinstance(cfg, dict) else {}
+    state = _read_state(vault)
+    inbox = _read_jsonl(os.path.join(vault, "_system", "inbox.jsonl"))
+    grades = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
+    try:
+        content_map = content.load_content(vault, state)
+    except content.ContentError:
+        content_map = {}
+    entry = _find_entry(inbox, attempt_id)
+    if entry is None:
+        raise GraderError(404, "attempt not found")
+    if any(isinstance(e, dict) and e.get("kind") == "withdraw" and e.get("ref") == attempt_id for e in inbox):
+        raise GraderError(409, "attempt was withdrawn")
+    kind = entry.get("kind")
+    if kind in evidence.NEVER_GRADED:
+        raise GraderError(409, "entry is not gradable")
+    if attempt_id in evidence._handled_ids(grades) or any(
+            isinstance(g, dict) and g.get("attempt") == attempt_id for g in grades):
+        raise GraderError(409, "attempt already graded")
+    provider = llm.resolve_provider(cfg, env=env)
+    if complete is None and provider is None:
+        raise GraderError(503, "no LLM provider is ready")
+    model = _fast_model(cfg, provider)
+    if kind == "note" or entry.get("task") == "first-try":
+        grader = {"agent": provider or "edu4self", "model": model or provider or "rule",
+                  "session": "grade-" + uuid.uuid4().hex[:8]}
+        event, reasons = evidence.record_grade(
+            vault, {"attempt": attempt_id, "grader": grader, "ack": True}, now)
+        if reasons:
+            raise GraderError(422, "grade rejected", reasons)
+        projection = progress.project(state, content_map, inbox, grades + [event], now)
+        return {"grade": event, "progress": projection}
+
+    topic = entry.get("topic")
+    topic_path = _topic_path(state, topic)
+    tc = content_map.get(topic)
+    if tc is None:
+        tc = content_map.get(topic_path)
+    task = entry.get("task") if isinstance(entry.get("task"), str) else ""
+    task_obj = _find_task(state, task)
+    trace_text = _read_trace_summary(vault, task_obj)
+    original_ctx = None
+    if kind == "follow-up":
+        original = _find_entry(inbox, entry.get("ref"))
+        original_grade = _latest_attempt_grade(grades, entry.get("ref"))
+        question = original_grade.get("follow_up") if isinstance(original_grade, dict) else None
+        if not isinstance(original, dict) or not isinstance(question, dict):
+            raise GraderError(409, "entry is not gradable")
+        key_task, number = _split_key(question.get("q"))
+        keys = tc.keys if tc is not None else {}
+        section = _section(keys.get(key_task), number)
+        original_ctx = {"attempt": original, "grade": original_grade, "question": question, "section": section}
+        sections = [section] if section is not None else []
+        key_text = _read_key_text(vault, topic_path, key_task) if key_task else None
+    elif kind == "recall":
+        recall_items, key_text = _recall_context(vault, state, tc, entry, topic_path)
+        sections = []
+    else:
+        keys = tc.keys if tc is not None else {}
+        sections = list(keys.get(task, []))
+        key_text = _read_key_text(vault, topic_path, task)
+    schema = _grade_schema(kind, sections, recall_items if kind == "recall" else None)
+    complete_fn = complete or (lambda prompt, body: llm.complete_json(provider, prompt, body, model=model, env=env))
+    last_reasons = []
+    for attempt in range(2):
+        prompt = _build_grade_prompt(entry, key_text, trace_text, original_ctx=original_ctx,
+                                     retry_reasons=last_reasons if attempt else None)
+        try:
+            result = complete_fn(prompt, schema)
+        except llm.LlmError as exc:
+            last_reasons = [str(exc)]
+            continue
+        data, grader = _split_completion(result, provider, model)
+        request = dict(data) if isinstance(data, dict) else {}
+        request["attempt"] = attempt_id
+        request["grader"] = grader
+        if request.get("follow_up") is None and kind != "answers":
+            request.pop("follow_up", None)
+        event, reasons = evidence.record_grade(vault, request, now)
+        if not reasons:
+            updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
+            projection = progress.project(state, content_map, inbox, updated, now)
+            return {"grade": event, "progress": projection}
+        last_reasons = reasons
+    raise GraderError(422, "grade rejected", last_reasons)
+
+
+def socratic_turn(vault, attempt_id, message, history, cfg, complete=None, env=None):
+    if not isinstance(attempt_id, str) or not attempt_id.strip():
+        raise GraderError(400, "missing or invalid attempt")
+    state = _read_state(vault)
+    inbox = _read_jsonl(os.path.join(vault, "_system", "inbox.jsonl"))
+    entry = _find_entry(inbox, attempt_id)
+    if entry is None:
+        raise GraderError(404, "attempt not found")
+    if not isinstance(message, str) or not message.strip() or len(message) > 4000:
+        raise GraderError(400, "message must be 1-4000 characters")
+    if not isinstance(history, list) or not all(
+            isinstance(turn, dict) and isinstance(turn.get("role"), str) and isinstance(turn.get("text"), str)
+            for turn in history):
+        raise GraderError(400, "history must be a list of turns with role and text")
+    prior = sum(1 for turn in history if turn.get("role") in ("learner", "user"))
+    if prior >= 2:
+        raise GraderError(400, "maximum 2 Socratic turns per attempt")
+    turn = prior + 1
+    cfg = cfg if isinstance(cfg, dict) else {}
+    provider = llm.resolve_provider(cfg, env=env)
+    if complete is None and provider is None:
+        raise GraderError(503, "no LLM provider is ready")
+    model = _fast_model(cfg, provider)
+    grades = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
+    grade = _latest_attempt_grade(grades, attempt_id)
+    topic = entry.get("topic")
+    topic_path = _topic_path(state, topic)
+    task = entry.get("task") if isinstance(entry.get("task"), str) else ""
+    key_text = _read_key_text(vault, topic_path, task) or ""
+    prompt = _build_socratic_prompt(entry, message, history, grade, key_text)
+    complete_fn = complete or (lambda body, schema: llm.complete_json(provider, body, schema, model=model, env=env))
+    data = None
+    last_reasons = []
+    for attempt in range(2):
+        try:
+            result = complete_fn(prompt, SOCRATIC_SCHEMA)
+        except llm.LlmError as exc:
+            last_reasons = [str(exc)]
+            continue
+        value, _ = _split_completion(result, provider, model)
+        probe = value.get("probe") if isinstance(value, dict) else None
+        if isinstance(probe, str) and probe.strip():
+            data = value
+            break
+        last_reasons = ["probe must be a non-empty string"]
+    if data is None:
+        raise GraderError(422, "socratic question rejected", last_reasons)
+    probe = data["probe"].strip()
+    done = bool(data.get("done")) or turn >= 2
+    return {"probe": probe, "turn": turn, "done": done}
