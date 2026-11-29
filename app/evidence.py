@@ -590,6 +590,30 @@ def ingest(vault, now, dry=False):
             return {"accepted": [], "rejected": {}, "waiting": _grading_files(vault)}
 
 
+def record_grade(vault, request, now, filename=None):
+    if filename is None:
+        if isinstance(request, dict) and isinstance(request.get("attempt"), str):
+            filename = request["attempt"] + (".regrade.json" if isinstance(request.get("regrade_of"), str) else ".json")
+        else:
+            filename = ""
+    try:
+        sha = hashlib.sha1(json.dumps(request, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    except (TypeError, ValueError):
+        sha = ""
+    with INGEST_LOCK:
+        try:
+            with grades_lock(vault):
+                state, content_map, inbox, grades = _load(vault)
+                event, reasons = judge(request, filename, sha, inbox, state, content_map, grades, now)
+                if reasons:
+                    return None, reasons
+                _append(os.path.join(vault, "_system", "grades.jsonl"),
+                        json.dumps(event, ensure_ascii=False) + "\n")
+                return event, []
+        except LockTimeout:
+            return None, ["another process is writing grades; try again"]
+
+
 def _handled_ids(grades):
     handled = set()
     for grade in grades or []:

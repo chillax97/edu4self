@@ -5,10 +5,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.dirname(HERE)
 CLI = os.path.join(ENGINE, "edu4self")
+APP = os.path.join(ENGINE, "app")
+sys.path.insert(0, APP)
+import content
+import progress
 
 
 def write_text(path, text):
@@ -1033,6 +1038,90 @@ class ProgressCliTest(unittest.TestCase):
         self.run_progress(vault, now="2026-06-05T12:00:00+00:00")
         after = snapshot_vault(vault)
         self.assertEqual(before, after)
+
+
+class PickRecallDueTest(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 6, 10, 12, 0).astimezone()
+        self.state = {
+            "schema": 2,
+            "recall": [
+                {"id": "q-alpha", "q": "Alpha?", "from": "sp-01", "key": "sp-01#1"},
+                {"id": "q-beta", "q": "Beta?", "from": "sp-02", "key": "sp-02#1"},
+                {"id": "q-loose", "q": "Loose?", "from": "sp-01"},
+            ],
+            "topics": [
+                {
+                    "id": "spanish",
+                    "queue": [
+                        {"id": "sp-01", "status": "done"},
+                        {"id": "sp-02", "status": "done"},
+                    ],
+                }
+            ],
+        }
+        self.content_map = {
+            "spanish": content.TopicContent(
+                None,
+                {
+                    "sp-01": [content.KeySection(1, "skill-alpha", 1, ())],
+                    "sp-02": [content.KeySection(1, "skill-beta", 1, ())],
+                },
+            )
+        }
+        self.projection = {
+            "recall_due": [
+                {"topic": "spanish", "skill": "skill-alpha", "due": "2026-06-04"},
+                {"topic": "spanish", "skill": "skill-beta", "due": "2026-06-02"},
+            ]
+        }
+
+    def picked(self, entries=None):
+        return progress.pick_recall(
+            self.state,
+            entries or [],
+            [],
+            [],
+            self.now,
+            projection=self.projection,
+            content_map=self.content_map,
+        )
+
+    def test_most_overdue_recall_due_skills_come_first(self):
+        result = self.picked()
+        self.assertFalse(result["comeback"])
+        self.assertEqual([x["id"] for x in result["questions"]], ["q-beta", "q-alpha", "q-loose"])
+        by_id = {x["id"]: x for x in result["questions"]}
+        self.assertEqual(
+            by_id["q-beta"],
+            {"id": "q-beta", "q": "Beta?", "from": "sp-02", "skill": "skill-beta", "due": "2026-06-02"},
+        )
+        self.assertEqual(
+            by_id["q-alpha"],
+            {"id": "q-alpha", "q": "Alpha?", "from": "sp-01", "skill": "skill-alpha", "due": "2026-06-04"},
+        )
+        self.assertEqual(by_id["q-loose"], {"id": "q-loose", "q": "Loose?", "from": "sp-01"})
+
+    def test_due_skill_bypasses_age_while_other_questions_keep_asked_order(self):
+        self.projection = {"recall_due": [{"topic": "spanish", "skill": "skill-alpha", "due": "2026-06-04"}]}
+        self.state["recall"][0]["added"] = "2026-06-09"
+        entries = [{"id": "r1", "ts": "2026-06-09T10:00:00+00:00", "kind": "recall", "recall": ["q-loose"]}]
+        result = self.picked(entries)
+        self.assertEqual([x["id"] for x in result["questions"]], ["q-alpha", "q-beta", "q-loose"])
+        by_id = {x["id"]: x for x in result["questions"]}
+        self.assertEqual(by_id["q-beta"], {"id": "q-beta", "q": "Beta?", "from": "sp-02", "skill": "skill-beta"})
+        self.assertEqual(by_id["q-loose"], {"id": "q-loose", "q": "Loose?", "from": "sp-01"})
+
+    def test_without_projection_questions_stay_least_recently_asked(self):
+        entries = [
+            {"id": "r1", "ts": "2026-06-08T10:00:00+00:00", "kind": "recall", "recall": ["q-alpha"]},
+            {"id": "r2", "ts": "2026-06-09T10:00:00+00:00", "kind": "recall", "recall": ["q-loose"]},
+        ]
+        result = progress.pick_recall(self.state, entries, [], [], self.now)
+        self.assertEqual([x["id"] for x in result["questions"]], ["q-beta", "q-alpha", "q-loose"])
+        for item in result["questions"]:
+            self.assertNotIn("skill", item)
+            self.assertNotIn("due", item)
 
 
 if __name__ == "__main__":

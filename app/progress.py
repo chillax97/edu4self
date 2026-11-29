@@ -327,14 +327,44 @@ def _done_tasks(state, grades):
     return done
 
 
-def _recall_due(q, done, passed, now):
-    if q.get("from") not in done:
+def _recall_due(q, done, passed, now, due_skill=False, key_task=None):
+    source = q.get("from") if isinstance(q.get("from"), str) else key_task
+    if source not in done:
         return False
+    if due_skill:
+        return True
     when = passed.get(q.get("from")) or activity.local_dt(q.get("added") or "")
     return when is None or now - when >= timedelta(days=RECALL_MIN_AGE_DAYS)
 
 
-def pick_recall(state, entries, blocks, grades, now):
+def _recall_skill(q, state, content_map):
+    key = q.get("key")
+    if not isinstance(key, str):
+        return None, None
+    task, _, number = key.rpartition("#")
+    if not task or not number.isdigit():
+        return None, None
+    n = int(number)
+    for item in state.get("topics") or []:
+        if not isinstance(item, dict):
+            continue
+        tasks = {t.get("id") for t in item.get("queue") or [] if isinstance(t, dict)}
+        if task not in tasks:
+            continue
+        for tid in (item.get("id"), item.get("path")):
+            if not isinstance(tid, str):
+                continue
+            tc = content_map.get(tid)
+            if tc is None:
+                continue
+            for section in tc.keys.get(task) or []:
+                if section.n == n:
+                    return tid, section.skill
+        return None, None
+    return None, None
+
+
+def pick_recall(state, entries, blocks, grades, now, projection=None, content_map=None):
     entries = entries or []
     blocks = blocks or []
     today = now.date()
@@ -349,15 +379,44 @@ def pick_recall(state, entries, blocks, grades, now):
     comeback = activity.away_step(last, now) is not None
     done = _done_tasks(state, grades)
     passed = _recall_passed_at(grades, entries)
-    qs = [q for q in recall_questions(state) if _recall_due(q, done, passed, now)]
+    due_map = None
+    resolved = {}
+    if isinstance(projection, dict) and content_map is not None and not comeback:
+        due_map = {(row["topic"], row["skill"]): (row["due"], idx)
+                   for idx, row in enumerate(projection.get("recall_due") or [])
+                   if isinstance(row, dict)}
+        for q in recall_questions(state):
+            resolved[q.get("id")] = _recall_skill(q, state, content_map)
+    qs = []
+    for q in recall_questions(state):
+        pair = resolved.get(q.get("id"))
+        due_skill = due_map is not None and pair is not None and pair[1] is not None and pair in due_map
+        key_task = None
+        if due_skill:
+            key = q.get("key") if isinstance(q.get("key"), str) else ""
+            key_task = key.rpartition("#")[0] or None
+        if _recall_due(q, done, passed, now, due_skill, key_task):
+            qs.append(q)
     if comeback:
         qs.sort(key=lambda q: passed[q["from"]].timestamp() if q.get("from") in passed else 0, reverse=True)
+    elif due_map is not None:
+        qs.sort(key=lambda q: (0 if resolved.get(q.get("id")) in due_map else 1,
+                               due_map.get(resolved.get(q.get("id")), ("9999-99-99", 999999)),
+                               asked.get(q.get("id"), "")))
     else:
         qs.sort(key=lambda q: asked.get(q["id"], ""))
+    picked = []
+    for q in qs[:RECALL_PICK]:
+        item = dict({k: q.get(k) for k in ("id", "q", "from")},
+                    **({"calculator": True} if q.get("calculator") is True else {}))
+        pair = resolved.get(q.get("id"))
+        if due_map is not None and pair is not None and pair[1] is not None:
+            item["skill"] = pair[1]
+            if pair in due_map:
+                item["due"] = due_map[pair][0]
+        picked.append(item)
     return {
-        "questions": [dict({k: q.get(k) for k in ("id", "q", "from")},
-                           **({"calculator": True} if q.get("calculator") is True else {}))
-                      for q in qs[:RECALL_PICK]],
+        "questions": picked,
         "comeback": comeback,
         "days_away": (today - last.date()).days if last else None,
         "sent_today": any((activity.local_dt(e.get("ts") or "") or now).date() == today for e in sent),

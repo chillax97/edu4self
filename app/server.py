@@ -652,7 +652,12 @@ def api_state():
     withdrawn = {e.get("ref") for e in entries if e.get("kind") == "withdraw"}
     derived["calibration"] = progress.calibration(entries, grades)
     derived["stuck"] = stuck_tasks(state)
-    derived["recall"] = progress.pick_recall(state, entries, read_jsonl(BLOCKS), grades, now)
+    try:
+        loaded = content.load_content(ROOT, state)
+    except content.ContentError:
+        loaded = {}
+    derived["recall"] = progress.pick_recall(state, entries, read_jsonl(BLOCKS), grades, now,
+                                             projection=projection, content_map=loaded)
     cfg, cfg_err = load_config()
     return {
         "state": state,

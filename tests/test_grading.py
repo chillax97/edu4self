@@ -10,10 +10,14 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.dirname(HERE)
 CLI = os.path.join(ENGINE, "edu4self")
+APP = os.path.join(ENGINE, "app")
+sys.path.insert(0, APP)
+import evidence
 GRADE_ID_RE = re.compile(r"^g-[0-9a-f]{10}$")
 
 
@@ -1011,6 +1015,106 @@ class GradingCliTest(VaultTestBase):
         self.assertTrue(os.path.isfile(req_path))
         self.assertTrue(os.path.isfile(bad_path))
         self.assertFalse(os.path.exists(os.path.join(vault, "_system", "grades.jsonl")))
+
+
+class RecordGradeTest(VaultTestBase):
+    def now(self):
+        return datetime(2026, 6, 1, 12, 0).astimezone()
+
+    def met_questions(self):
+        return [
+            {"n": 1, "points": {"1a": True, "1b": True}, "errors": []},
+            {"n": 2, "points": {"2a": True}, "errors": []},
+        ]
+
+    def test_record_grade_accepts_a_valid_request_and_writes_grades_jsonl(self):
+        vault = self.build_vault(inbox=[make_inbox_entry("a1", task="sp-01")])
+        req = make_request(
+            "a1",
+            questions=self.met_questions(),
+            title="All clear",
+            detail="Every point covered.",
+            record="learning-records/0001.md",
+        )
+        event, reasons = evidence.record_grade(vault, req, self.now())
+
+        self.assertEqual(reasons, [])
+        self.assertIsNotNone(event)
+        self.assertEqual(event["type"], "grade")
+        self.assertRegex(event["id"], GRADE_ID_RE)
+        self.assertEqual(event["request"], "a1.json")
+        self.assertEqual(
+            event["request_sha"],
+            hashlib.sha1(json.dumps(req, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest(),
+        )
+        self.assertEqual(event["attempt"], "a1")
+        self.assertEqual(event["topic"], "spanish")
+        self.assertEqual(event["task"], "sp-01")
+        self.assertIs(event["passed"], True)
+        self.assertEqual(event["record"], "learning-records/0001.md")
+
+        grades_path = os.path.join(vault, "_system", "grades.jsonl")
+        raw = read_bytes(grades_path)
+        self.assertTrue(raw.endswith(b"\n"))
+        self.assertEqual(read_jsonl(grades_path), [event])
+
+    def test_record_grade_defaults_to_the_regrade_filename(self):
+        vault = self.build_vault(inbox=[make_inbox_entry("a1", task="sp-01", ts="2026-06-01T10:00:00+00:00")])
+        missed = [
+            {"n": 1, "points": {"1a": True, "1b": False}, "errors": []},
+            {"n": 2, "points": {"2a": True}, "errors": []},
+        ]
+        first, reasons = evidence.record_grade(vault, make_request("a1", questions=missed, session="run-1"), self.now())
+        self.assertEqual(reasons, [])
+
+        inbox = read_jsonl(os.path.join(vault, "_system", "inbox.jsonl"))
+        inbox.append(
+            {
+                "id": "d1",
+                "ts": "2026-06-01T10:30:00+00:00",
+                "topic": "spanish",
+                "task": "sp-01",
+                "kind": "dispute",
+                "ref": first["id"],
+                "note": "Point 1b was there.",
+                "fields": {},
+                "title": "",
+                "honor": False,
+            }
+        )
+        write_jsonl(os.path.join(vault, "_system", "inbox.jsonl"), inbox)
+
+        second, reasons2 = evidence.record_grade(
+            vault,
+            make_request("a1", questions=self.met_questions(), session="run-2", regrade_of=first["id"]),
+            self.now(),
+        )
+        self.assertEqual(reasons2, [])
+        self.assertEqual(second["request"], "a1.regrade.json")
+        self.assertEqual(second["regrade_of"], first["id"])
+        self.assertIs(second["passed"], True)
+        self.assertEqual(len(read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))), 2)
+
+    def test_record_grade_rejects_invalid_requests_without_writing(self):
+        vault = self.build_vault(inbox=[make_inbox_entry("a1", task="sp-01")])
+        grades_path = os.path.join(vault, "_system", "grades.jsonl")
+        cases = [
+            "not an object",
+            make_request("unknown-attempt", questions=self.met_questions()),
+            make_request(
+                "a1",
+                questions=[
+                    {"n": 1, "points": {"1a": True}, "errors": []},
+                    {"n": 2, "points": {"2a": True}, "errors": []},
+                ],
+            ),
+        ]
+        for payload in cases:
+            with self.subTest(payload=payload if isinstance(payload, str) else payload.get("attempt")):
+                event, reasons = evidence.record_grade(vault, payload, self.now())
+                self.assertIsNone(event)
+                self.assertTrue(reasons)
+                self.assertFalse(os.path.exists(grades_path))
 
 
 class GradingServerTest(VaultTestBase):
