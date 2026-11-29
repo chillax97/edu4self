@@ -1116,6 +1116,82 @@ class RecordGradeTest(VaultTestBase):
                 self.assertTrue(reasons)
                 self.assertFalse(os.path.exists(grades_path))
 
+    def test_honor_only_marks_assisted_probes_and_checkpoints(self):
+        recall = [
+            {
+                "id": "rq-1",
+                "q": "Recall alpha",
+                "skill": "skill-alpha",
+                "key": "sp-01#1",
+            }
+        ]
+        inbox = [
+            make_inbox_entry("a-lesson", task="sp-01", honor=False),
+            make_inbox_entry("a-probe-assisted", task="sp-probe", honor=False),
+            make_inbox_entry("a-cp-honored", task="sp-cp", honor=True),
+            make_inbox_entry("a-recall", task="recall", kind="recall", honor=False, recall=["rq-1"]),
+        ]
+        vault = self.build_vault(inbox=inbox, recall=recall)
+        with open(os.path.join(vault, "_system", "state.json"), encoding="utf-8") as fh:
+            state = json.load(fh)
+        state["topics"][0]["queue"].extend(
+            [
+                make_task("spanish", "sp-probe", kind="probe", num_fields=1),
+                make_task("spanish", "sp-cp", kind="checkpoint", num_fields=1),
+            ]
+        )
+        write_json(os.path.join(vault, "_system", "state.json"), state)
+        write_task_page(vault, "spanish", "sp-probe")
+        write_task_page(vault, "spanish", "sp-cp")
+        write_text(
+            os.path.join(vault, "_system", "keys", "spanish", "sp-probe.md"),
+            make_key("sp-probe", [("skill-alpha", ["1a"])]),
+        )
+        write_text(
+            os.path.join(vault, "_system", "keys", "spanish", "sp-cp.md"),
+            make_key("sp-cp", [("skill-beta", ["1a"])]),
+        )
+        now = self.now()
+
+        ev_lesson, r1 = evidence.record_grade(
+            vault, make_request("a-lesson", questions=self.met_questions()), now
+        )
+        self.assertEqual(r1, [])
+        self.assertIs(ev_lesson["honor"], True)
+
+        ev_probe, r2 = evidence.record_grade(
+            vault,
+            make_request("a-probe-assisted", questions=[{"n": 1, "points": {"1a": False}, "errors": ["wrong"]}]),
+            now,
+        )
+        self.assertEqual(r2, [])
+        self.assertIs(ev_probe["honor"], False)
+
+        ev_cp, r3 = evidence.record_grade(
+            vault,
+            make_request("a-cp-honored", questions=[{"n": 1, "points": {"1a": True}, "errors": []}]),
+            now,
+        )
+        self.assertEqual(r3, [])
+        self.assertIs(ev_cp["honor"], True)
+
+        ev_recall, r4 = evidence.record_grade(
+            vault,
+            make_request("a-recall", questions=[{"recall": "rq-1", "points": {"1a": True, "1b": True}, "errors": []}]),
+            now,
+        )
+        self.assertEqual(r4, [])
+        self.assertIs(ev_recall["honor"], True)
+
+        prog = self.run_progress(vault, now="2026-06-01T15:00:00+00:00")
+        skills = prog["topics"]["spanish"]["skills"]
+        self.assertEqual(skills["skill-alpha"]["level"], 2)
+        self.assertEqual(skills["skill-alpha"]["met"], 2)
+        self.assertEqual(skills["skill-alpha"]["missed"], 0)
+        self.assertEqual(skills["skill-beta"]["level"], 2)
+        self.assertEqual(skills["skill-beta"]["met"], 1)
+        self.assertEqual(skills["skill-beta"]["missed"], 0)
+
 
 class GradingServerTest(VaultTestBase):
     def setUp(self):

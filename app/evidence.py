@@ -14,6 +14,7 @@ LOCK_WAIT = 5.0
 FORBIDDEN = ("outcome", "passed", "skill", "level")
 GRADABLE = ("answers", "done", "recall", "follow-up")
 NEVER_GRADED = ("dispute", "skip", "withdraw")
+HONOR_TASK_KINDS = ("probe", "checkpoint")
 
 
 class LockTimeout(Exception):
@@ -326,6 +327,29 @@ def _follow_up_questions(questions, entry, tc, grades, reasons):
     return [question], original.get("id"), passed
 
 
+def _task_kind(state, topic, task):
+    for item in (state or {}).get("topics") or []:
+        if isinstance(item, dict) and item.get("id") == topic:
+            for queued in item.get("queue") or []:
+                if isinstance(queued, dict) and queued.get("id") == task:
+                    return queued.get("kind")
+    return None
+
+
+def _effective_honor(entry, state, topic, task, kind, grades):
+    if kind == "recall":
+        return True
+    if kind == "follow-up":
+        ref = entry.get("ref")
+        original = _latest_grade(_attempt_grades(grades, ref)) if isinstance(ref, str) else None
+        if original is not None and "honor" in original:
+            return original.get("honor") is not False
+        return True
+    if _task_kind(state, topic, task) in HONOR_TASK_KINDS:
+        return entry.get("honor") is True
+    return True
+
+
 def _ack_event(request, filename, request_sha, attempt, now):
     return {"type": "ack", "id": "a-" + uuid.uuid4().hex[:10], "ts": now.isoformat(timespec="seconds"),
             "request": filename, "request_sha": request_sha, "attempt": attempt,
@@ -465,7 +489,8 @@ def judge(request, filename, request_sha, inbox, state, content_map, grades, now
     event = {"type": "grade", "id": "g-" + uuid.uuid4().hex[:10],
              "ts": now.isoformat(timespec="seconds"), "request": filename,
              "request_sha": request_sha, "attempt": attempt, "answered": entry.get("ts"),
-             "topic": topic, "task": task, "kind": kind, "honor": entry.get("honor") is True,
+             "topic": topic, "task": task, "kind": kind,
+             "honor": _effective_honor(entry, state, topic, task, kind, grades),
              "grader": request["grader"], "title": request["title"], "detail": request["detail"]}
     if request.get("record") is not None:
         event["record"] = request["record"]
