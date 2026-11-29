@@ -466,7 +466,7 @@ async function waitForSkillsLeveled(page) {
       if ((await node.count()) === 0) return false;
       levels.push((await node.textContent()) || '');
     }
-    return levels.every((text) => /L[2-4]|Level\s*[2-4]/i.test(text));
+    return levels.every((text) => /L2\b|Level\s*2\b/i.test(text));
   }, 30000, 300, 'the three unit skills to reach level 2');
 }
 
@@ -498,8 +498,25 @@ async function test1UnitLoop(browser, root, env) {
     await waitForText(grade, /pass/i, 60000, 'grade result to pass');
     await shot(page, 'session.png');
     await page.getByTestId('nav-map').click();
+    await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
+    await page.getByTestId('milestone-lane-M1').waitFor({ state: 'visible', timeout: 20000 });
     await page.getByTestId('skill-dag').waitFor({ state: 'visible', timeout: 20000 });
+    for (const id of ['storage-vs-retrieval-strength', 'rereading-familiarity', 'plan-retrieval-practice']) {
+      await page.getByTestId('skill-node-' + id).waitFor({ state: 'visible', timeout: 20000 });
+    }
     await waitForSkillsLeveled(page);
+    const toggle = page.getByTestId('toggle-all-connections');
+    await toggle.waitFor({ state: 'visible', timeout: 10000 });
+    await toggle.click();
+    await page.getByTestId('skill-dag').waitFor({ state: 'hidden', timeout: 10000 });
+    await toggle.click();
+    await page.getByTestId('skill-dag').waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByTestId('skill-node-storage-vs-retrieval-strength').click();
+    await page.getByTestId('skill-inspector').waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByTestId('skill-action-open').waitFor({ state: 'visible', timeout: 10000 });
+    const action = (await page.getByTestId('skill-action-open').textContent()) || '';
+    assert.match(action, /open|verify cold|review/i, 'the skill action must name a real linked task: ' + action);
+    assert.equal(await page.getByTestId('write-skill-unit-btn').count(), 0, 'a skill with a linked task must not fall back to write-unit');
     await shot(page, 'skill-map-linked.png');
     assertNoErrors(watch, 'after session and skill map');
   });
@@ -627,7 +644,18 @@ async function test4LegacyVaultAndMobile(browser, root, env) {
     await page.getByTestId('closed-book-banner').waitFor({ state: 'visible', timeout: 15000 });
 
     await page.getByTestId('nav-map').click();
-    await page.getByTestId('unlinked-journey').waitFor({ state: 'visible', timeout: 20000 });
+    await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
+    const m1 = page.getByTestId('milestone-lane-M1');
+    const p1 = page.getByTestId('milestone-lane-P1');
+    const m2 = page.getByTestId('milestone-lane-M2');
+    for (const lane of [m1, p1, m2]) {
+      await lane.waitFor({ state: 'visible', timeout: 20000 });
+    }
+    assert.match((await m1.textContent()) || '', /6\s*\/\s*11/, 'M1 must show 6 / 11');
+    assert.match((await p1.textContent()) || '', /4\s*\/\s*9/, 'P1 must show 4 / 9');
+    const m2Text = (await m2.textContent()) || '';
+    assert.match(m2Text, /Decoder \+ KV cache from a blank file on a real small model/, 'the locked milestone must show its goal');
+    assert.match(m2Text, /locked/i, 'M2 must render as locked');
     await page.getByTestId('build-skill-map-btn').waitFor({ state: 'visible', timeout: 20000 });
     await shot(page, 'skill-map-unlinked.png');
 
@@ -643,6 +671,27 @@ async function test4LegacyVaultAndMobile(browser, root, env) {
     assert.ok(sessionWidth <= 395, 'horizontal overflow on the session view at 390px: ' + sessionWidth);
     await shot(page, 'mobile-session.png');
     assertNoErrors(watch, 'legacy interactions and mobile');
+
+    await page.setViewportSize(VIEWPORT);
+    fs.writeFileSync(path.join(vault, 'inference-engineering', 'graph.json'), JSON.stringify({
+      schema: 1,
+      topic: 'inference-engineering',
+      version: 1,
+      regions: [{ code: 'CORE', name: 'Core' }],
+      skills: [
+        { id: 'synthetic-skill-one', name: 'Synthetic Skill One', region: 'CORE', can: 'Explain one idea', requires: [] },
+        { id: 'synthetic-skill-two', name: 'Synthetic Skill Two', region: 'CORE', can: 'Explain two ideas', requires: ['synthetic-skill-one'] },
+      ],
+    }, null, 2));
+    await page.reload({ waitUntil: 'load' });
+    await delay(1500);
+    await page.getByTestId('nav-map').click();
+    await page.getByTestId('unlinked-graph-notice').waitFor({ state: 'visible', timeout: 20000 });
+    await page.getByTestId('link-skills-btn').waitFor({ state: 'visible', timeout: 20000 });
+    assert.equal(await page.getByTestId('skill-dag').count(), 0, 'an unlinked graph must not render a misleading skill DAG');
+    await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
+    await page.getByTestId('milestone-lane-M1').waitFor({ state: 'visible', timeout: 20000 });
+
     assert.equal(fs.statSync(sourceState).mtimeMs, sourceMtime, 'the source vault copy must not be mutated');
   } finally {
     if (context) await context.close();
