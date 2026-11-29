@@ -772,6 +772,62 @@ class DerivedGraphsTest(HttpCase):
         self.assertIsInstance(skill.get("requires"), list)
         self.assertIs(skill.get("retired"), False)
 
+    def test_skill_tasks_link_template_lesson(self):
+        code, data, _ = self.request("GET", "/api/state")
+        self.assertEqual(code, 200, data)
+        graph = self.json_body(data)["derived"]["graphs"]["how-learning-works"]
+        self.assertEqual(graph.get("skill_tasks"), {
+            "storage-vs-retrieval-strength": ["hlw-lesson-01"],
+            "rereading-familiarity": ["hlw-lesson-01"],
+            "plan-retrieval-practice": ["hlw-lesson-01"],
+        })
+        self.assertGreaterEqual(graph.get("linked_task_count"), 1)
+
+    def test_graph_without_links_is_zero_and_noted(self):
+        topic_dir = os.path.join(self.vault, "orphan-topic")
+        write_text(os.path.join(topic_dir, "reading.md"), "# Reading\n")
+        write_json(os.path.join(topic_dir, "graph.json"), {
+            "schema": 1,
+            "topic": "orphan-topic",
+            "version": 1,
+            "regions": [{"code": "A", "name": "Orphan region"}],
+            "skills": [{"id": "orphan-skill", "name": "Orphan skill", "region": "A",
+                        "can": "Nothing yet.", "requires": []}],
+        })
+
+        def add(state):
+            state["topics"].append({
+                "id": "orphan-topic",
+                "title": "Orphan",
+                "tagline": "Graph without links.",
+                "path": "orphan-topic",
+                "color": "#334455",
+                "phase": "Example",
+                "block": "lessons",
+                "milestones": [],
+                "queue": [{
+                    "id": "orphan-reading-01",
+                    "kind": "reading",
+                    "status": "todo",
+                    "label": "Reading",
+                    "title": "An orphan reading",
+                    "href": "/vault/orphan-topic/reading.md",
+                }],
+            })
+
+        self.mutate_state(add)
+        code, data, _ = self.request("GET", "/api/state")
+        self.assertEqual(code, 200, data)
+        graph = self.json_body(data)["derived"]["graphs"]["orphan-topic"]
+        self.assertEqual(graph.get("linked_task_count"), 0)
+        self.assertEqual(graph.get("skill_tasks"), {})
+        result = subprocess.run(
+            [sys.executable, VALIDATE, self.vault], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("graph.json exists but 0 of 1 tasks link to its skills", result.stdout)
+
     def test_unlinked_topic_is_absent_and_reported(self):
         os.makedirs(os.path.join(self.vault, "isolated-topic"), exist_ok=True)
 

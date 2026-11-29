@@ -705,14 +705,54 @@ def api_state():
         loaded = content.load_content(ROOT, state)
     except content.ContentError:
         loaded = {}
+    queues = {}
+    for topic in state.get("topics", []):
+        tid = topic.get("id") if isinstance(topic.get("id"), str) else topic.get("path")
+        if isinstance(tid, str):
+            queues[tid] = topic.get("queue") or []
     for tid, tc in loaded.items():
         if tc.graph is None:
             continue
+        active = {s.id for s in tc.graph.skills if not s.retired}
+        skill_tasks = {}
+        linked = set()
+        for task in queues.get(tid, []):
+            if not isinstance(task, dict) or not isinstance(task.get("id"), str):
+                continue
+            task_id = task["id"]
+            task_skill_ids = []
+            for skill_id in content.task_skills(tc, task_id):
+                if skill_id in active and skill_id not in task_skill_ids:
+                    task_skill_ids.append(skill_id)
+            unit_rel = task.get("unit")
+            if isinstance(unit_rel, str):
+                try:
+                    unit = content.load_unit(ROOT, unit_rel)
+                except (content.ContentError, OSError):
+                    unit = {}
+                unit_skills = unit.get("skills")
+                if isinstance(unit_skills, list):
+                    for skill_id in unit_skills:
+                        if isinstance(skill_id, str) and skill_id in active \
+                                and skill_id not in task_skill_ids:
+                            task_skill_ids.append(skill_id)
+                single_skill = unit.get("skill")
+                if isinstance(single_skill, str) and single_skill in active \
+                        and single_skill not in task_skill_ids:
+                    task_skill_ids.append(single_skill)
+            for skill_id in task_skill_ids:
+                ids = skill_tasks.setdefault(skill_id, [])
+                if task_id not in ids:
+                    ids.append(task_id)
+            if task_skill_ids:
+                linked.add(task_id)
         derived["graphs"][tid] = {
             "regions": [{"code": r.code, "name": r.name} for r in tc.graph.regions],
             "skills": {s.id: {"id": s.id, "name": s.name, "can": s.can, "region": s.region,
                               "requires": list(s.requires), "retired": s.retired}
                        for s in tc.graph.skills},
+            "skill_tasks": skill_tasks,
+            "linked_task_count": len(linked),
         }
     derived["recall"] = progress.pick_recall(state, entries, read_jsonl(BLOCKS), grades, now,
                                              projection=projection, content_map=loaded)

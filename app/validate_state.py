@@ -157,8 +157,41 @@ for link in s.get("linked_topics", []):
     if not os.path.isdir(link.get("root", "")):
         err("linked topic root missing: %s" % link.get("root"))
 
-for _p in content.problems(ROOT, s)[1]:
+_loaded, _found = content.problems(ROOT, s)
+for _p in _found:
     err(_p)
+
+for _topic in s.get("topics", []):
+    _tid = _topic.get("id") if isinstance(_topic.get("id"), str) else _topic.get("path")
+    _queue = _topic.get("queue") or []
+    _tc = _loaded.get(_tid)
+    if _tc is None or _tc.graph is None or not _queue:
+        continue
+    _active = {_s.id for _s in _tc.graph.skills if not _s.retired}
+    _linked = 0
+    for _task in _queue:
+        if not isinstance(_task, dict) or not isinstance(_task.get("id"), str):
+            continue
+        _task_id = _task["id"]
+        _skill_ids = [x for x in content.task_skills(_tc, _task_id) if x in _active]
+        _unit_rel = _task.get("unit")
+        if isinstance(_unit_rel, str):
+            try:
+                _unit = content.load_unit(ROOT, _unit_rel)
+            except (content.ContentError, OSError):
+                _unit = {}
+            _unit_skills = _unit.get("skills")
+            if isinstance(_unit_skills, list):
+                _skill_ids.extend(x for x in _unit_skills
+                                  if isinstance(x, str) and x in _active)
+            _single_skill = _unit.get("skill")
+            if isinstance(_single_skill, str) and _single_skill in _active:
+                _skill_ids.append(_single_skill)
+        if _skill_ids:
+            _linked += 1
+    if _linked == 0:
+        notes.append("topic %s: graph.json exists but 0 of %d tasks link to its skills; "
+                     "add Skill: lines to answer keys" % (_tid, len(_queue)))
 
 for n in notes:
     print("  note:", n)
