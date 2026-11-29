@@ -7,9 +7,17 @@ import {
   NODE_WIDTH,
   PADDING,
   layoutSkillDag,
+  resolveSkillAction,
 } from "./layoutGraph";
 import type { DagLayout, DagNode } from "./layoutGraph";
-import type { FadedCheck, GraphData, GraphSkill, SkillProgress } from "./types";
+import type {
+  FadedCheck,
+  GraphData,
+  GraphSkill,
+  QueueTask,
+  SkillProgress,
+  TaskStatus,
+} from "./types";
 
 function progress(overrides: Partial<SkillProgress> = {}): SkillProgress {
   return {
@@ -44,6 +52,10 @@ function node(layout: DagLayout, id: string): DagNode {
   const found = layout.nodes.find((item) => item.id === id);
   if (found === undefined) throw new Error(`missing node ${id}`);
   return found;
+}
+
+function task(id: string, status: TaskStatus, title = `Task ${id}`): QueueTask {
+  return { id, kind: "lesson", status, title };
 }
 
 describe("safeEvalFormula", () => {
@@ -453,7 +465,7 @@ describe("layoutSkillDag", () => {
     expect(layout.width).toBe(NODE_WIDTH * 3 + NODE_GAP * 2 + PADDING * 2);
     expect(layout.height).toBe(NODE_HEIGHT * 6 + LAYER_GAP * 5 + PADDING * 2);
 
-    const states = { done: 0, due: 0, ready: 0, locked: 0 };
+    const states = { done: 0, covered: 0, due: 0, ready: 0, locked: 0 };
     for (const item of layout.nodes) {
       states[item.state] += 1;
       expect(item.x).toBeGreaterThanOrEqual(0);
@@ -462,6 +474,7 @@ describe("layoutSkillDag", () => {
       expect(item.y + item.height).toBeLessThanOrEqual(layout.height);
     }
     expect(states.done).toBe(3);
+    expect(states.covered).toBe(0);
     expect(states.ready).toBe(3);
     expect(states.locked).toBe(12);
     expect(states.due).toBe(0);
@@ -469,5 +482,187 @@ describe("layoutSkillDag", () => {
     expect(node(layout, "a-5").layer).toBe(5);
     expect(node(layout, "b-5").layer).toBe(5);
     expect(node(layout, "c-5").layer).toBe(5);
+  });
+});
+
+describe("layoutSkillDag covered state", () => {
+  const today = "2026-11-29";
+
+  it("marks covered skills and satisfies their direct dependents", () => {
+    const g = graph([skill("root"), skill("a", ["root"]), skill("b", ["a"])]);
+    const layout = layoutSkillDag(g, {}, new Set(), today, new Set(["root"]));
+
+    expect(node(layout, "root").state).toBe("covered");
+    expect(node(layout, "a").state).toBe("ready");
+    expect(node(layout, "b").state).toBe("locked");
+    expect(layout.edges[0]?.active).toBe(true);
+    expect(layout.edges[1]?.active).toBe(false);
+  });
+
+  it("keeps a covered chain satisfied downstream", () => {
+    const g = graph([skill("root"), skill("a", ["root"]), skill("b", ["a"])]);
+    const layout = layoutSkillDag(g, {}, new Set(), today, new Set(["root", "a"]));
+
+    expect(node(layout, "root").state).toBe("covered");
+    expect(node(layout, "a").state).toBe("covered");
+    expect(node(layout, "b").state).toBe("ready");
+    expect(layout.edges[1]?.active).toBe(true);
+  });
+
+  it("gives due and done precedence over covered", () => {
+    const g = graph([skill("root"), skill("a", ["root"])]);
+    const due = layoutSkillDag(g, {}, new Set(["root"]), today, new Set(["root"]));
+    expect(node(due, "root").state).toBe("due");
+
+    const done = layoutSkillDag(
+      g,
+      { root: progress({ level: 2 }) },
+      new Set(),
+      today,
+      new Set(["root"]),
+    );
+    expect(node(done, "root").state).toBe("done");
+  });
+
+  it("defaults to an empty covered set", () => {
+    const g = graph([skill("root"), skill("a", ["root"])]);
+    const layout = layoutSkillDag(g, {}, new Set(), today);
+    expect(node(layout, "root").state).toBe("ready");
+    expect(node(layout, "a").state).toBe("locked");
+  });
+});
+
+describe("resolveSkillAction", () => {
+  const g = graph([skill("root"), skill("a", ["root"]), skill("x", ["ghost", "root"])]);
+
+  it("opens a linked todo task", () => {
+    const queue = [task("t1", "todo", "Read the shapes lesson")];
+    expect(
+      resolveSkillAction({
+        skill: skill("a"),
+        state: "ready",
+        linkedTaskIds: ["t1"],
+        queue,
+        graph: g,
+      }),
+    ).toEqual({
+      kind: "open-task",
+      taskId: "t1",
+      taskTitle: "Read the shapes lesson",
+      taskStatus: "todo",
+      verb: "Open",
+    });
+  });
+
+  it("asks to verify cold when covered with a linked done task", () => {
+    const queue = [task("t1", "done", "Cold checkpoint")];
+    expect(
+      resolveSkillAction({
+        skill: skill("a"),
+        state: "covered",
+        linkedTaskIds: ["t1"],
+        queue,
+        graph: g,
+      }),
+    ).toEqual({
+      kind: "open-task",
+      taskId: "t1",
+      taskTitle: "Cold checkpoint",
+      taskStatus: "done",
+      verb: "Verify cold",
+    });
+  });
+
+  it("asks to review a done skill with a linked done task", () => {
+    const queue = [task("t1", "done", "Probe 0001")];
+    expect(
+      resolveSkillAction({
+        skill: skill("a"),
+        state: "done",
+        linkedTaskIds: ["t1"],
+        queue,
+        graph: g,
+      }),
+    ).toEqual({
+      kind: "open-task",
+      taskId: "t1",
+      taskTitle: "Probe 0001",
+      taskStatus: "done",
+      verb: "Review",
+    });
+  });
+
+  it("never falls back to an unrelated todo task", () => {
+    const queue = [task("other", "todo", "Unrelated task")];
+    expect(
+      resolveSkillAction({
+        skill: skill("a"),
+        state: "ready",
+        linkedTaskIds: [],
+        queue,
+        graph: g,
+      }),
+    ).toEqual({ kind: "write-unit", skillId: "a", skillName: "Skill a" });
+
+    expect(
+      resolveSkillAction({
+        skill: skill("a"),
+        state: "ready",
+        linkedTaskIds: ["missing"],
+        queue,
+        graph: g,
+      }),
+    ).toEqual({ kind: "write-unit", skillId: "a", skillName: "Skill a" });
+  });
+
+  it("names blockers when locked with no linked todo or done task", () => {
+    const queue = [task("other", "todo", "Unrelated task")];
+    expect(
+      resolveSkillAction({
+        skill: skill("x", ["ghost", "root"]),
+        state: "locked",
+        linkedTaskIds: [],
+        queue,
+        graph: g,
+      }),
+    ).toEqual({ kind: "locked", blockers: ["ghost", "Skill root"] });
+  });
+
+  it("opens a linked todo task even when locked", () => {
+    const queue = [task("t1", "todo", "Unlock the gate")];
+    expect(
+      resolveSkillAction({
+        skill: skill("x", ["root"]),
+        state: "locked",
+        linkedTaskIds: ["t1"],
+        queue,
+        graph: g,
+      }),
+    ).toEqual({
+      kind: "open-task",
+      taskId: "t1",
+      taskTitle: "Unlock the gate",
+      taskStatus: "todo",
+      verb: "Open",
+    });
+  });
+
+  it("prefers a linked todo over a linked done task", () => {
+    const queue = [task("done-task", "done", "Finished"), task("todo-task", "todo", "Next")];
+    expect(
+      resolveSkillAction({
+        skill: skill("a"),
+        state: "covered",
+        linkedTaskIds: ["done-task", "todo-task"],
+        queue,
+        graph: g,
+      }),
+    ).toEqual({
+      kind: "open-task",
+      taskId: "todo-task",
+      taskTitle: "Next",
+      taskStatus: "todo",
+      verb: "Open",
+    });
   });
 });

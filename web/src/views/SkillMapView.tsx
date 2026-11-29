@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
 import { postInbox } from "../api";
-import { layoutSkillDag } from "../layoutGraph";
-import type { DagNode } from "../layoutGraph";
+import { layoutSkillDag, resolveSkillAction } from "../layoutGraph";
+import type { DagNode, SkillVisualState } from "../layoutGraph";
 import type {
   AuthorStart,
+  Gate,
   GraphData,
-  SkillProgress,
+  GraphSkill,
+  Milestone,
+  QueueTask,
   StatePayload,
   TaskStatus,
   Topic,
@@ -24,10 +27,11 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong.";
 }
 
-function statusPill(status: TaskStatus): string {
+function statusPill(status: TaskStatus | Milestone["status"]): string {
   switch (status) {
     case "done":
       return "pill-done";
+    case "active":
     case "todo":
       return "pill-active";
     case "locked":
@@ -48,282 +52,251 @@ function truncate(text: string, max: number): string {
 
 function masteryBadge(node: DagNode): string {
   if (node.progress !== null && node.progress.skipped) return "Skipped";
+  if (node.state === "covered") return "Covered";
   if (node.state === "due") return "Due";
   if (node.progress !== null) return `L${Math.max(0, Math.min(4, node.progress.level))}`;
   if (node.state === "ready") return "Ready";
   return "L0";
 }
 
+function skillStateLabel(node: DagNode): string {
+  switch (node.state) {
+    case "done": {
+      if (node.progress !== null && node.progress.skipped) return "Proven";
+      return `Proven L${Math.max(0, Math.min(4, node.progress?.level ?? 0))}`;
+    }
+    case "covered":
+      return "Covered";
+    case "due":
+      return "Due";
+    case "ready":
+      return "Ready";
+    case "locked":
+      return "Locked";
+    default:
+      return "";
+  }
+}
+
+const LEGEND_STATES: { state: SkillVisualState; label: string }[] = [
+  { state: "done", label: "proven" },
+  { state: "covered", label: "covered" },
+  { state: "due", label: "due" },
+  { state: "ready", label: "ready" },
+  { state: "locked", label: "locked" },
+];
+
 function Legend() {
   return (
     <div className="legend">
-      {(["done", "due", "ready", "locked"] as const).map((state) => (
-        <span key={state} className="legend-item">
-          <span className="legend-swatch" data-state={state} />
-          {state}
+      {LEGEND_STATES.map((entry) => (
+        <span key={entry.state} className="legend-item">
+          <span className="legend-swatch" data-state={entry.state} />
+          {entry.label}
         </span>
       ))}
     </div>
   );
 }
 
-function LinkedMap({
-  data,
-  topic,
-  graph,
-  onSelectTask,
-  onRefresh,
-}: {
-  data: StatePayload;
-  topic: Topic;
-  graph: GraphData;
-  onSelectTask: (taskId: string) => void;
-  onRefresh: () => void;
-}) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [skipBusy, setSkipBusy] = useState(false);
-  const [skipError, setSkipError] = useState<string | null>(null);
-
-  const layout = useMemo(() => {
-    const skills: Record<string, SkillProgress> = data.derived.progress.topics[topic.id]?.skills ?? {};
-    const due = new Set(
-      data.derived.progress.recall_due
-        .filter((row) => row.topic === topic.id)
-        .map((row) => row.skill),
-    );
-    return layoutSkillDag(graph, skills, due);
-  }, [data, graph, topic.id]);
-
-  const nodes = layout.nodes;
-  const selectedNode =
-    nodes.find((node) => node.id === selectedId) ??
-    nodes.find((node) => node.state === "due") ??
-    nodes.find((node) => node.state === "ready") ??
-    nodes[0] ??
-    null;
-
-  const counts = useMemo(
-    () => ({
-      done: nodes.filter((node) => node.state === "done").length,
-      ready: nodes.filter((node) => node.state === "ready").length,
-      due: nodes.filter((node) => node.state === "due").length,
-      total: nodes.length,
-    }),
-    [nodes],
-  );
-
-  const practiceTask = useMemo(() => {
-    if (selectedNode === null) return null;
-    const projection = data.derived.progress.topics[topic.id];
-    if (projection !== undefined) {
-      const needed = Object.keys(projection.tasks).find((taskId) =>
-        projection.tasks[taskId]?.needs.includes(selectedNode.id),
-      );
-      if (needed !== undefined) {
-        const found = topic.queue.find((task) => task.id === needed);
-        if (found !== undefined) return found;
-      }
-    }
-    const direct = topic.queue.find(
-      (task) => task.id === selectedNode.id || task.unit === selectedNode.id,
-    );
-    if (direct !== undefined) return direct;
-    const name = selectedNode.skill.name.toLowerCase();
-    const byName = topic.queue.find((task) => task.title.toLowerCase().includes(name));
-    if (byName !== undefined) return byName;
-    return topic.queue.find((task) => task.status === "todo") ?? topic.queue[0] ?? null;
-  }, [data, topic, selectedNode]);
-
-  async function skipSkill() {
-    if (selectedNode === null) return;
-    setSkipBusy(true);
-    setSkipError(null);
-    try {
-      await postInbox({
-        topic: topic.id,
-        task: "skip",
-        kind: "skip",
-        skill: selectedNode.id,
-      });
-      onRefresh();
-    } catch (err) {
-      setSkipError(errorText(err));
-    } finally {
-      setSkipBusy(false);
-    }
-  }
-
-  const progress = selectedNode?.progress ?? null;
-  const prerequisites =
-    selectedNode === null
-      ? []
-      : selectedNode.skill.requires.map((required) => {
-          const skill = graph.skills[required];
-          return skill !== undefined ? skill.name : required;
-        });
-  const unlocks =
-    selectedNode === null
-      ? []
-      : nodes
-          .filter((node) => node.skill.requires.includes(selectedNode.id))
-          .map((node) => node.skill.name);
-  const width = Math.max(layout.width, 1);
-  const height = Math.max(layout.height, 1);
-
+function GateBanner({ gate }: { gate: Gate }) {
   return (
-    <div className="skill-map">
-      <div className="skill-map-main">
-        <div className="card">
-          <div className="card-body stack">
-            <div className="row">
-              <span className="pill pill-done">{counts.done} proven</span>
-              <span className="pill pill-ready">{counts.ready} ready</span>
-              <span className="pill pill-due">{counts.due} due</span>
-              <span className="pill">{counts.total} total</span>
-            </div>
-            <Legend />
-          </div>
-        </div>
-        <div className="skill-map-canvas">
-          {nodes.length === 0 ? (
-            <p className="muted">This graph has no active skills yet.</p>
-          ) : null}
-          <svg
-            className="skill-dag"
-            data-testid="skill-dag"
-            viewBox={`0 0 ${width} ${height}`}
-            width={width}
-            height={height}
-            role="img"
-            aria-label={`Skill map for ${topic.title}`}
-          >
-            {layout.edges.map((edge) => (
-              <path
-                key={`${edge.from}-${edge.to}`}
-                className="dag-edge"
-                data-active={edge.active ? "true" : "false"}
-                d={edge.path}
-              />
-            ))}
-            {nodes.map((node) => (
-              <g
-                key={node.id}
-                className="dag-node"
-                data-state={node.state}
-                data-testid={`skill-node-${node.id}`}
-                role="button"
-                tabIndex={0}
-                aria-label={node.skill.name}
-                onClick={() => setSelectedId(node.id)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setSelectedId(node.id);
-                  }
-                }}
-              >
-                <rect x={node.x} y={node.y} width={node.width} height={node.height} rx={10} />
-                <text className="dag-node-title" x={node.x + 14} y={node.y + 28}>
-                  {truncate(node.skill.name, 26)}
-                </text>
-                <text className="dag-node-meta" x={node.x + 14} y={node.y + 50}>
-                  {truncate(regionName(graph, node.skill.region), 24)}
-                </text>
-                <text
-                  className="dag-node-meta"
-                  x={node.x + node.width - 14}
-                  y={node.y + 28}
-                  textAnchor="end"
-                >
-                  {masteryBadge(node)}
-                </text>
-              </g>
-            ))}
-          </svg>
-        </div>
+    <div className="gate-banner" data-testid="gate-banner" data-level={gate.level}>
+      <span className="pill gate-pill">{gate.level}</span>
+      <div className="gate-copy">
+        {gate.label !== undefined && <span className="gate-label">{gate.label}</span>}
+        {gate.why !== undefined && <span className="gate-why">{gate.why}</span>}
       </div>
-      <aside className="skill-inspector" data-testid="skill-inspector">
-        {selectedNode === null ? (
-          <p className="muted">Select a skill to inspect it.</p>
-        ) : (
-          <div className="stack">
-            <span className="step-kicker">{regionName(graph, selectedNode.skill.region)}</span>
-            <h2>{selectedNode.skill.name}</h2>
-            <p className="muted">{selectedNode.skill.can}</p>
-            <div className="inspector-section">
-              <div className="row">
-                <span className="pill">Level {progress?.level ?? 0} / 4</span>
-                <span className="pill">
-                  Estimate {Math.round((progress?.estimate ?? 0) * 100)}%
-                </span>
-              </div>
-              <span className="muted">
-                Stability {Math.round(progress?.stability_days ?? 0)} days · Due{" "}
-                {progress?.due ?? "not scheduled"}
-              </span>
-              <span className="muted">
-                {progress === null
-                  ? "No attempts yet"
-                  : `${progress.met} met · ${progress.missed} missed`}
-              </span>
-            </div>
-            <div className="inspector-section">
-              <span className="field-label">Prerequisites</span>
-              {prerequisites.length === 0 ? (
-                <span className="muted">None</span>
-              ) : (
-                <div className="row">
-                  {prerequisites.map((name) => (
-                    <span key={name} className="pill">
-                      {name}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="inspector-section">
-              <span className="field-label">Unlocks</span>
-              {unlocks.length === 0 ? (
-                <span className="muted">Nothing directly</span>
-              ) : (
-                <div className="row">
-                  {unlocks.map((name) => (
-                    <span key={name} className="pill">
-                      {name}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="row">
-              <button
-                className="btn btn-primary"
-                type="button"
-                disabled={practiceTask === null}
-                onClick={() => {
-                  if (practiceTask !== null) onSelectTask(practiceTask.id);
-                }}
-              >
-                Practice
-              </button>
-              <button
-                className="btn btn-sm"
-                type="button"
-                disabled={skipBusy}
-                onClick={() => void skipSkill()}
-              >
-                {skipBusy ? "Skipping…" : "Skip"}
-              </button>
-            </div>
-            {skipError !== null && <p className="pill pill-error">{skipError}</p>}
-          </div>
-        )}
-      </aside>
     </div>
   );
 }
 
-function UnlinkedMap({
+function buildSkillMapPrompt(topic: Topic): string {
+  return `Build a skill map (graph.json) for topic "${topic.title}" (${topic.id}). Derive skills from the existing milestones and lessons first, tag the matching files in _system/keys/ with "Skill:" lines so every task that teaches a skill links to it, then run edu4self check.`;
+}
+
+function linkSkillsPrompt(topic: Topic, skillCount: number): string {
+  return `Link the ${skillCount} skills in the graph for topic "${topic.title}" (${topic.id}) to its lessons. Map each skill from the existing milestones and lessons, add "Skill:" lines to the matching files in _system/keys/, then run edu4self check.`;
+}
+
+function writeUnitPrompt(topic: Topic, skill: GraphSkill): string {
+  return `Write a lesson unit for the skill "${skill.name}" (${skill.id}) in topic "${topic.title}" (${topic.id}). Teach exactly what its can-do statement promises: ${skill.can}. Link the lesson to the skill and run edu4self check when done.`;
+}
+
+function MilestoneLane({
+  milestone,
+  expanded,
+  onToggle,
+  continueTask,
+  onSelectTask,
+}: {
+  milestone: Milestone;
+  expanded: boolean;
+  onToggle: (milestoneId: string) => void;
+  continueTask: QueueTask | null;
+  onSelectTask: (taskId: string) => void;
+}) {
+  const doneSteps = milestone.steps.filter((step) => step.done === true).length;
+  const totalSteps = milestone.steps.length;
+  const stepsId = `milestone-steps-${milestone.id}`;
+  return (
+    <article
+      className="milestone-lane"
+      data-testid={`milestone-lane-${milestone.id}`}
+      data-status={milestone.status}
+    >
+      <div className="milestone-lane-head">
+        <span className="milestone-code">{milestone.id}</span>
+        <div className="milestone-lane-main">
+          <div className="milestone-lane-title">
+            <h3 className="milestone-title">{milestone.title}</h3>
+            <span className={`pill ${statusPill(milestone.status)}`}>{milestone.status}</span>
+            {milestone.estimate !== undefined && (
+              <span className="pill milestone-estimate">{milestone.estimate}</span>
+            )}
+          </div>
+          <p className="milestone-goal">{milestone.goal}</p>
+        </div>
+        <div className="milestone-lane-side">
+          <span className="milestone-count">
+            {doneSteps} / {totalSteps}
+          </span>
+          <button
+            className="btn btn-sm"
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={stepsId}
+            onClick={() => onToggle(milestone.id)}
+          >
+            {expanded ? "Hide steps" : "Show steps"}
+          </button>
+        </div>
+      </div>
+      {expanded && (
+        <div className="milestone-steps" id={stepsId}>
+          {totalSteps === 0 ? (
+            <p className="muted milestone-empty">
+              Steps will appear as you finish the milestones before this one.
+            </p>
+          ) : (
+            <ol className="milestone-step-list">
+              {milestone.steps.map((step, index) => {
+                const state = step.done === true ? "done" : step.current === true ? "current" : "upcoming";
+                return (
+                  <li
+                    className="milestone-step"
+                    data-state={state}
+                    key={`${milestone.id}-${index}`}
+                  >
+                    <span className="milestone-step-icon" aria-hidden="true">
+                      {state === "done" ? "✓" : state === "current" ? "●" : "○"}
+                    </span>
+                    <span className="milestone-step-title">{step.title}</span>
+                    {state === "current" && (
+                      <span className="pill pill-active milestone-here">You are here</span>
+                    )}
+                    {state === "current" && (
+                      <button
+                        className="btn btn-primary btn-sm"
+                        type="button"
+                        disabled={continueTask === null}
+                        onClick={() => {
+                          if (continueTask !== null) onSelectTask(continueTask.id);
+                        }}
+                      >
+                        Continue
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function MilestonePath({
+  topic,
+  onSelectTask,
+}: {
+  topic: Topic;
+  onSelectTask: (taskId: string) => void;
+}) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    for (const milestone of topic.milestones) {
+      initial[milestone.id] = milestone.status === "active";
+    }
+    return initial;
+  });
+
+  const totalSteps = topic.milestones.reduce((sum, milestone) => sum + milestone.steps.length, 0);
+  const doneSteps = topic.milestones.reduce(
+    (sum, milestone) => sum + milestone.steps.filter((step) => step.done === true).length,
+    0,
+  );
+  const doneMilestones = topic.milestones.filter((milestone) => milestone.status === "done").length;
+  const totalTasks = topic.queue.length;
+  const doneTasks = topic.queue.filter((task) => task.status === "done").length;
+  const percent = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
+  const continueTask = topic.queue.find((task) => task.status === "todo") ?? null;
+
+  const toggle = (milestoneId: string) => {
+    setExpanded((current) => ({ ...current, [milestoneId]: !(current[milestoneId] ?? false) }));
+  };
+
+  return (
+    <section className="milestone-path" data-testid="milestone-path">
+      <div className="card journey-progress">
+        <div className="card-body stack">
+          <div className="journey-progress-head">
+            <div>
+              <span className="step-kicker">Journey progress</span>
+              <h2>
+                {doneSteps} of {totalSteps} steps done
+              </h2>
+            </div>
+            <div className="row">
+              <span className="pill pill-done">
+                {doneMilestones} / {topic.milestones.length} milestones
+              </span>
+              <span className="pill">
+                {doneTasks} of {totalTasks} tasks done
+              </span>
+            </div>
+          </div>
+          <div
+            className="progress-bar"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={Math.max(totalSteps, 1)}
+            aria-valuenow={doneSteps}
+            aria-label="Journey progress"
+          >
+            <div className="progress-bar-fill" style={{ width: `${percent}%` }} />
+          </div>
+        </div>
+      </div>
+      <div className="milestone-lanes">
+        {topic.milestones.map((milestone) => (
+          <MilestoneLane
+            key={milestone.id}
+            milestone={milestone}
+            expanded={expanded[milestone.id] ?? false}
+            onToggle={toggle}
+            continueTask={continueTask}
+            onSelectTask={onSelectTask}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function QueueJourney({
   topic,
   onSelectTask,
   onOpenAuthor,
@@ -346,7 +319,7 @@ function UnlinkedMap({
           className="btn btn-primary"
           type="button"
           data-testid="build-skill-map-btn"
-          onClick={() => onOpenAuthor("chat", `Build the skill map (graph.json) for topic ${topic.id}.`)}
+          onClick={() => onOpenAuthor("chat", buildSkillMapPrompt(topic))}
         >
           Build skill map
         </button>
@@ -372,22 +345,513 @@ function UnlinkedMap({
                     {task.effort !== undefined ? ` · ${task.effort}` : ""}
                   </div>
                 </div>
-                <button
-                  className="btn btn-sm"
-                  type="button"
-                  onClick={() => onSelectTask(task.id)}
-                >
+                <button className="btn btn-sm" type="button" onClick={() => onSelectTask(task.id)}>
                   {task.status === "todo" ? "Start" : "Open"}
                 </button>
               </div>
             ))}
           </div>
         )}
-        <p className="muted">
-          This topic is not mapped yet, so the journey is the queue itself. Build a skill map to
-          unlock the milestone tree.
-        </p>
       </div>
+    </div>
+  );
+}
+
+function BuildSkillMapCard({
+  topic,
+  onOpenAuthor,
+}: {
+  topic: Topic;
+  onOpenAuthor: (kind: AuthorStart["kind"], text?: string) => void;
+}) {
+  return (
+    <div className="card" data-testid="build-skill-map">
+      <div className="card-body build-skill-card">
+        <div className="build-skill-copy">
+          <span className="card-title">Build a skill map</span>
+          <p className="muted">
+            Turn the milestones and lessons you already have into measured skills. The tutor derives
+            skills from your milestones, tags the existing lessons, and runs the checks.
+          </p>
+        </div>
+        <button
+          className="btn btn-primary"
+          type="button"
+          data-testid="build-skill-map-btn"
+          onClick={() => onOpenAuthor("chat", buildSkillMapPrompt(topic))}
+        >
+          Build skill map
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function UnlinkedGraphNotice({
+  topic,
+  graph,
+  onOpenAuthor,
+}: {
+  topic: Topic;
+  graph: GraphData;
+  onOpenAuthor: (kind: AuthorStart["kind"], text?: string) => void;
+}) {
+  const skillCount = Object.values(graph.skills).filter((skill) => !skill.retired).length;
+  return (
+    <div className="card unlinked-graph-notice" data-testid="unlinked-graph-notice">
+      <div className="card-body build-skill-card">
+        <div className="build-skill-copy">
+          <span className="card-title">
+            Skill map exists ({skillCount} skills) but isn&apos;t linked to your lessons yet.
+          </span>
+          <p className="muted">
+            The milestone path above shows real progress. Link the skills so the measurement layer
+            can track what you have actually learned.
+          </p>
+        </div>
+        <button
+          className="btn btn-primary"
+          type="button"
+          data-testid="link-skills-btn"
+          onClick={() => onOpenAuthor("chat", linkSkillsPrompt(topic, skillCount))}
+        >
+          Link skills to lessons
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LinkedJourney({
+  data,
+  topic,
+  graph,
+  coveredSkillIds,
+  onSelectTask,
+  onRefresh,
+  onOpenAuthor,
+}: {
+  data: StatePayload;
+  topic: Topic;
+  graph: GraphData;
+  coveredSkillIds: ReadonlySet<string>;
+  onSelectTask: (taskId: string) => void;
+  onRefresh: () => void;
+  onOpenAuthor: (kind: AuthorStart["kind"], text?: string) => void;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [skipBusy, setSkipBusy] = useState(false);
+  const [skipError, setSkipError] = useState<string | null>(null);
+
+  const todayIso =
+    data.server.now.length >= 10 ? data.server.now.slice(0, 10) : new Date().toISOString().slice(0, 10);
+
+  const layout = useMemo(() => {
+    const skills = data.derived.progress.topics[topic.id]?.skills ?? {};
+    const due = new Set(
+      data.derived.progress.recall_due
+        .filter((row) => row.topic === topic.id)
+        .map((row) => row.skill),
+    );
+    return layoutSkillDag(graph, skills, due, todayIso, coveredSkillIds);
+  }, [data, graph, topic.id, todayIso, coveredSkillIds]);
+
+  const nodes = layout.nodes;
+  const [showConnections, setShowConnections] = useState(nodes.length <= 8);
+  const selectedNode =
+    nodes.find((node) => node.id === selectedId) ??
+    nodes.find((node) => node.state === "due") ??
+    nodes.find((node) => node.state === "ready") ??
+    nodes.find((node) => node.state === "covered") ??
+    nodes[0] ??
+    null;
+  const focusId = selectedNode?.id ?? null;
+
+  const counts = useMemo(
+    () => ({
+      done: nodes.filter((node) => node.state === "done").length,
+      covered: nodes.filter((node) => node.state === "covered").length,
+      ready: nodes.filter((node) => node.state === "ready").length,
+      due: nodes.filter((node) => node.state === "due").length,
+      total: nodes.length,
+    }),
+    [nodes],
+  );
+
+  const groups = useMemo(() => {
+    const grouped = new Map<string, DagNode[]>();
+    for (const node of nodes) {
+      const existing = grouped.get(node.skill.region);
+      if (existing === undefined) {
+        grouped.set(node.skill.region, [node]);
+      } else {
+        existing.push(node);
+      }
+    }
+    const ordered = graph.regions
+      .map((region) => region.code)
+      .filter((code) => grouped.has(code));
+    const extra = [...grouped.keys()].filter((code) => !ordered.includes(code));
+    return [...ordered, ...extra].map((code) => ({
+      code,
+      name: regionName(graph, code),
+      nodes: grouped.get(code) ?? [],
+    }));
+  }, [nodes, graph]);
+
+  const projection = data.derived.progress.topics[topic.id];
+  const skipReferenced =
+    selectedNode !== null &&
+    projection !== undefined &&
+    Object.values(projection.tasks).some((task) => task.needs.includes(selectedNode.id));
+
+  const prerequisites = selectedNode === null ? [] : selectedNode.skill.requires;
+  const unlocks =
+    selectedNode === null
+      ? []
+      : nodes.filter((node) => node.skill.requires.includes(selectedNode.id)).map((node) => node.id);
+
+  const action =
+    selectedNode === null
+      ? null
+      : resolveSkillAction({
+          skill: selectedNode.skill,
+          state: selectedNode.state,
+          linkedTaskIds: graph.skill_tasks?.[selectedNode.id] ?? [],
+          queue: topic.queue,
+          graph,
+        });
+
+  async function skipSkill() {
+    if (selectedNode === null) return;
+    setSkipBusy(true);
+    setSkipError(null);
+    try {
+      await postInbox({
+        topic: topic.id,
+        task: "skip",
+        kind: "skip",
+        skill: selectedNode.id,
+      });
+      onRefresh();
+    } catch (err) {
+      setSkipError(errorText(err));
+    } finally {
+      setSkipBusy(false);
+    }
+  }
+
+  const progress = selectedNode?.progress ?? null;
+  const width = Math.max(layout.width, 1);
+  const height = Math.max(layout.height, 1);
+
+  return (
+    <div className="skill-map">
+      <div className="skill-map-main">
+        {topic.milestones.length > 0 && (
+          <MilestonePath topic={topic} onSelectTask={onSelectTask} />
+        )}
+        <div className="card">
+          <div className="card-body stack">
+            <div className="row">
+              <span className="pill pill-done">{counts.done} proven</span>
+              <span className="pill pill-covered">{counts.covered} covered</span>
+              <span className="pill pill-ready">{counts.ready} ready</span>
+              <span className="pill pill-due">{counts.due} due</span>
+              <span className="pill">{counts.total} total</span>
+            </div>
+            <Legend />
+          </div>
+        </div>
+        <div className="skill-regions">
+          {groups.map((group) => (
+            <div className="skill-region" key={group.code}>
+              <span className="skill-region-name">{group.name}</span>
+              <div className="skill-chip-row">
+                {group.nodes.map((node) => (
+                  <button
+                    key={node.id}
+                    className="skill-chip"
+                    type="button"
+                    data-state={node.state}
+                    data-selected={focusId === node.id}
+                    data-testid={`skill-chip-${node.id}`}
+                    onClick={() => setSelectedId(node.id)}
+                  >
+                    <span className="skill-chip-dot" aria-hidden="true" />
+                    <span className="skill-chip-name">{node.skill.name}</span>
+                    <span className="skill-chip-state">{skillStateLabel(node)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="skill-connections">
+          <div className="row skill-connections-head">
+            <button
+              className="btn btn-sm"
+              type="button"
+              data-testid="toggle-all-connections"
+              aria-expanded={showConnections}
+              onClick={() => setShowConnections((current) => !current)}
+            >
+              {showConnections ? "Hide all connections" : "Show all connections"}
+            </button>
+            <span className="muted">{nodes.length} skills in this graph</span>
+          </div>
+          {showConnections && (
+            <div className="skill-map-canvas">
+              {nodes.length === 0 ? (
+                <p className="muted">This graph has no active skills yet.</p>
+              ) : null}
+              <svg
+                className="skill-dag"
+                data-testid="skill-dag"
+                viewBox={`0 0 ${width} ${height}`}
+                width={width}
+                height={height}
+                role="img"
+                aria-label={`Skill map for ${topic.title}`}
+              >
+                {layout.edges.map((edge) => {
+                  const related =
+                    focusId !== null && (edge.from === focusId || edge.to === focusId);
+                  return (
+                    <path
+                      key={`${edge.from}-${edge.to}`}
+                      className="dag-edge"
+                      data-active={edge.active ? "true" : "false"}
+                      data-related={related ? "true" : "false"}
+                      data-dimmed={focusId !== null && !related ? "true" : "false"}
+                      d={edge.path}
+                    />
+                  );
+                })}
+                {nodes.map((node) => (
+                  <g
+                    key={node.id}
+                    className="dag-node"
+                    data-state={node.state}
+                    data-selected={focusId === node.id}
+                    data-testid={`skill-node-${node.id}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={node.skill.name}
+                    onClick={() => setSelectedId(node.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSelectedId(node.id);
+                      }
+                    }}
+                  >
+                    <rect x={node.x} y={node.y} width={node.width} height={node.height} rx={10} />
+                    <text className="dag-node-title" x={node.x + 14} y={node.y + 28}>
+                      {truncate(node.skill.name, 26)}
+                    </text>
+                    <text className="dag-node-meta" x={node.x + 14} y={node.y + 50}>
+                      {truncate(regionName(graph, node.skill.region), 24)}
+                    </text>
+                    <text
+                      className="dag-node-meta"
+                      x={node.x + node.width - 14}
+                      y={node.y + 28}
+                      textAnchor="end"
+                    >
+                      {masteryBadge(node)}
+                    </text>
+                  </g>
+                ))}
+              </svg>
+            </div>
+          )}
+        </div>
+      </div>
+      <aside className="skill-inspector" data-testid="skill-inspector">
+        {selectedNode === null ? (
+          <p className="muted">Select a skill to inspect it.</p>
+        ) : (
+          <div className="stack">
+            <span className="step-kicker">{regionName(graph, selectedNode.skill.region)}</span>
+            <h2>{selectedNode.skill.name}</h2>
+            <p className="muted">{selectedNode.skill.can}</p>
+            <div className="inspector-section">
+              {selectedNode.state === "covered" ? (
+                <span className="covered-badge">
+                  Covered — done in history, not yet verified cold
+                </span>
+              ) : (
+                <>
+                  <div className="row">
+                    <span className="pill">Level {progress?.level ?? 0} / 4</span>
+                    <span className="pill">
+                      Estimate {Math.round((progress?.estimate ?? 0) * 100)}%
+                    </span>
+                  </div>
+                  <span className="muted">
+                    Stability {Math.round(progress?.stability_days ?? 0)} days · Due{" "}
+                    {progress?.due ?? "not scheduled"}
+                  </span>
+                  <span className="muted">
+                    {progress === null
+                      ? "No attempts yet"
+                      : `${progress.met} met · ${progress.missed} missed`}
+                  </span>
+                </>
+              )}
+            </div>
+            <div className="inspector-section">
+              <span className="field-label">Prerequisites</span>
+              {prerequisites.length === 0 ? (
+                <span className="muted">None</span>
+              ) : (
+                <div className="row">
+                  {prerequisites.map((required) => {
+                    const name = graph.skills[required]?.name ?? required;
+                    const target = nodes.find((node) => node.id === required);
+                    return target === undefined ? (
+                      <span key={required} className="pill">
+                        {name}
+                      </span>
+                    ) : (
+                      <button
+                        key={required}
+                        className="pill link-pill"
+                        type="button"
+                        onClick={() => setSelectedId(required)}
+                      >
+                        {name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <div className="inspector-section">
+              <span className="field-label">Unlocks</span>
+              {unlocks.length === 0 ? (
+                <span className="muted">Nothing directly</span>
+              ) : (
+                <div className="row">
+                  {unlocks.map((id) => {
+                    const name = graph.skills[id]?.name ?? id;
+                    return (
+                      <button
+                        key={id}
+                        className="pill link-pill"
+                        type="button"
+                        onClick={() => setSelectedId(id)}
+                      >
+                        {name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <div className="inspector-section">
+              <span className="field-label">Next step</span>
+              {action !== null && action.kind === "open-task" && (
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  data-testid="skill-action-open"
+                  onClick={() => onSelectTask(action.taskId)}
+                >
+                  {action.verb}: {action.taskTitle}
+                </button>
+              )}
+              {action !== null && action.kind === "write-unit" && (
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  data-testid="write-skill-unit-btn"
+                  onClick={() => onOpenAuthor("chat", writeUnitPrompt(topic, selectedNode.skill))}
+                >
+                  Write lesson for this skill
+                </button>
+              )}
+              {action !== null && action.kind === "locked" && (
+                <p className="muted skill-locked-note">
+                  Finish first: {action.blockers.join(", ")}
+                </p>
+              )}
+            </div>
+            {skipReferenced && (
+              <div className="row">
+                <button
+                  className="btn btn-sm"
+                  type="button"
+                  disabled={skipBusy}
+                  onClick={() => void skipSkill()}
+                >
+                  {skipBusy ? "Skipping…" : "Skip"}
+                </button>
+              </div>
+            )}
+            {skipError !== null && <p className="pill pill-error">{skipError}</p>}
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+function TopicJourney({
+  data,
+  topic,
+  graph,
+  onSelectTask,
+  onRefresh,
+  onOpenAuthor,
+}: {
+  data: StatePayload;
+  topic: Topic;
+  graph: GraphData | undefined;
+  onSelectTask: (taskId: string) => void;
+  onRefresh: () => void;
+  onOpenAuthor: (kind: AuthorStart["kind"], text?: string) => void;
+}) {
+  const coveredSkillIds = useMemo(() => {
+    const covered = new Set<string>();
+    if (graph === undefined) return covered;
+    const doneTaskIds = new Set(
+      topic.queue.filter((task) => task.status === "done").map((task) => task.id),
+    );
+    for (const [skillId, taskIds] of Object.entries(graph.skill_tasks ?? {})) {
+      if (taskIds.some((taskId) => doneTaskIds.has(taskId))) covered.add(skillId);
+    }
+    return covered;
+  }, [graph, topic.queue]);
+
+  if (graph !== undefined && (graph.linked_task_count ?? 0) > 0) {
+    return (
+      <LinkedJourney
+        key={topic.id}
+        data={data}
+        topic={topic}
+        graph={graph}
+        coveredSkillIds={coveredSkillIds}
+        onSelectTask={onSelectTask}
+        onRefresh={onRefresh}
+        onOpenAuthor={onOpenAuthor}
+      />
+    );
+  }
+
+  return (
+    <div className="stack">
+      {topic.milestones.length > 0 ? (
+        <MilestonePath topic={topic} onSelectTask={onSelectTask} />
+      ) : (
+        <QueueJourney topic={topic} onSelectTask={onSelectTask} onOpenAuthor={onOpenAuthor} />
+      )}
+      {graph !== undefined && topic.queue.length > 0 ? (
+        <UnlinkedGraphNotice topic={topic} graph={graph} onOpenAuthor={onOpenAuthor} />
+      ) : topic.milestones.length > 0 ? (
+        <BuildSkillMapCard topic={topic} onOpenAuthor={onOpenAuthor} />
+      ) : null}
     </div>
   );
 }
@@ -408,8 +872,8 @@ export function SkillMapView({
     <div className="stack">
       <div className="page-header">
         <div>
-          <h1>Skill map</h1>
-          <p className="page-subtitle">Proven skills, what is ready, and what comes next.</p>
+          <h1>Journey</h1>
+          <p className="page-subtitle">Where you are, what&apos;s done, and what&apos;s ahead.</p>
         </div>
       </div>
       {topics.length === 0 ? (
@@ -432,24 +896,20 @@ export function SkillMapView({
               </button>
             ))}
           </div>
-          {selected !== null &&
-            (graph !== undefined ? (
-              <LinkedMap
+          {selected !== null && (
+            <>
+              {selected.gate !== undefined && <GateBanner gate={selected.gate} />}
+              <TopicJourney
                 key={selected.id}
                 data={data}
                 topic={selected}
                 graph={graph}
                 onSelectTask={onSelectTask}
                 onRefresh={onRefresh}
-              />
-            ) : (
-              <UnlinkedMap
-                key={selected.id}
-                topic={selected}
-                onSelectTask={onSelectTask}
                 onOpenAuthor={onOpenAuthor}
               />
-            ))}
+            </>
+          )}
         </>
       )}
     </div>

@@ -1,6 +1,6 @@
-import type { GraphData, GraphSkill, SkillProgress } from "./types";
+import type { GraphData, GraphSkill, QueueTask, SkillProgress, TaskStatus } from "./types";
 
-export type SkillVisualState = "done" | "due" | "ready" | "locked";
+export type SkillVisualState = "done" | "covered" | "due" | "ready" | "locked";
 
 export interface DagNode {
   id: string;
@@ -34,11 +34,14 @@ export const NODE_GAP = 28;
 export const LAYER_GAP = 76;
 export const PADDING = 24;
 
+const NO_COVERED_SKILLS: ReadonlySet<string> = new Set();
+
 export function layoutSkillDag(
   graph: GraphData,
   skillsProgress: Record<string, SkillProgress>,
   recallDueIds: ReadonlySet<string>,
   todayIso: string = new Date().toISOString().slice(0, 10),
+  coveredSkillIds: ReadonlySet<string> = NO_COVERED_SKILLS,
 ): DagLayout {
   const ids = Object.keys(graph.skills).filter((id) => {
     const skill = graph.skills[id];
@@ -80,16 +83,19 @@ export function layoutSkillDag(
     const progress = progressFor(id);
     return progress !== null && (progress.level >= 2 || progress.skipped);
   };
+  const isCovered = (id: string): boolean => coveredSkillIds.has(id);
+  const satisfies = (id: string): boolean => isDue(id) || isDone(id) || isCovered(id);
   const classify = (id: string): SkillVisualState => {
     if (isDue(id)) return "due";
     if (isDone(id)) return "done";
+    if (isCovered(id)) return "covered";
     const skill = graph.skills[id];
     if (skill === undefined) return "locked";
     const open = skill.requires.some((required) => {
       if (required === id) return false;
       const parent = graph.skills[required];
       if (parent === undefined || parent.retired) return false;
-      return !isDue(required) && !isDone(required);
+      return !satisfies(required);
     });
     return open ? "locked" : "ready";
   };
@@ -160,10 +166,68 @@ export function layoutSkillDag(
         from: required,
         to: node.id,
         path: `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`,
-        active: from.state === "done" || from.state === "due",
+        active: from.state === "done" || from.state === "due" || from.state === "covered",
       });
     }
   }
 
   return { width, height, nodes, edges };
+}
+
+export type SkillAction =
+  | {
+      kind: "open-task";
+      taskId: string;
+      taskTitle: string;
+      taskStatus: TaskStatus;
+      verb: "Open" | "Verify cold" | "Review";
+    }
+  | { kind: "write-unit"; skillId: string; skillName: string }
+  | { kind: "locked"; blockers: string[] };
+
+export function resolveSkillAction(params: {
+  skill: GraphSkill;
+  state: SkillVisualState;
+  linkedTaskIds: readonly string[];
+  queue: readonly QueueTask[];
+  graph: GraphData;
+}): SkillAction {
+  const linked = new Set(params.linkedTaskIds);
+  const linkedTasks = params.queue.filter((task) => linked.has(task.id));
+  const todo = linkedTasks.find((task) => task.status === "todo");
+  const done = linkedTasks.find((task) => task.status === "done");
+  if (params.state === "locked" && todo === undefined && done === undefined) {
+    const blockers = params.skill.requires.map(
+      (required) => params.graph.skills[required]?.name ?? required,
+    );
+    return { kind: "locked", blockers };
+  }
+  if (todo !== undefined) {
+    return {
+      kind: "open-task",
+      taskId: todo.id,
+      taskTitle: todo.title,
+      taskStatus: "todo",
+      verb: "Open",
+    };
+  }
+  if (params.state === "covered" && done !== undefined) {
+    return {
+      kind: "open-task",
+      taskId: done.id,
+      taskTitle: done.title,
+      taskStatus: "done",
+      verb: "Verify cold",
+    };
+  }
+  if (done !== undefined) {
+    return {
+      kind: "open-task",
+      taskId: done.id,
+      taskTitle: done.title,
+      taskStatus: "done",
+      verb: "Review",
+    };
+  }
+  return { kind: "write-unit", skillId: params.skill.id, skillName: params.skill.name };
 }

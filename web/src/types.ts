@@ -297,6 +297,8 @@ export interface GraphSkill {
 export interface GraphData {
   regions: GraphRegion[];
   skills: Record<string, GraphSkill>;
+  skill_tasks?: Record<string, string[]>;
+  linked_task_count?: number;
 }
 
 export interface SkillProgress {
