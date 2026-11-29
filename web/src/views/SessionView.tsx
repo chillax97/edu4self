@@ -1,0 +1,1467 @@
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import {
+  getAttempts,
+  getHints,
+  getUnit,
+  postGrade,
+  postHint,
+  postInbox,
+  postSocratic,
+} from "../api";
+import { checkFaded, evalCalcExpr } from "../checks";
+import { layoutSkillDag } from "../layoutGraph";
+import { FormulaExplorer } from "../components/FormulaExplorer";
+import { Markdown } from "../components/Markdown";
+import type {
+  AttemptsResponse,
+  CalcEntry,
+  CodeTraceStep,
+  Confidence,
+  ExplainVisual,
+  GradeRecord,
+  HintsResponse,
+  ProduceQuestion,
+  RecallQuestion,
+  SkillProgress,
+  SocraticTurn,
+  StatePayload,
+  SubmitSpec,
+  TaskKind,
+  Topic,
+  UnitResponse,
+  UnitStep,
+} from "../types";
+
+export interface SessionViewProps {
+  data: StatePayload;
+  activeTopicId: string | null;
+  activeTaskId: string | null;
+  onSelectTask: (taskId: string) => void;
+  onRefresh: () => void;
+}
+
+type SessionMode = "recall" | "unit" | "wrapup";
+
+const CONFIDENCE_OPTIONS: Array<{ value: Confidence; label: string }> = [
+  { value: "guessed", label: "Guessed" },
+  { value: "shaky", label: "Shaky" },
+  { value: "solid", label: "Solid" },
+];
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : "Something went wrong.";
+}
+
+function stepLabel(kind: UnitStep["kind"]): string {
+  switch (kind) {
+    case "predict":
+      return "Predict";
+    case "explain":
+      return "Explain";
+    case "worked":
+      return "Worked";
+    case "faded":
+      return "Faded";
+    case "produce":
+      return "Produce";
+    default:
+      return "Step";
+  }
+}
+
+function pickRecallTopic(data: StatePayload, questions: RecallQuestion[], active: Topic | null): string {
+  const topics = data.state.topics;
+  for (const question of questions) {
+    const owner = topics.find(
+      (topic) =>
+        data.derived.graphs[topic.id] !== undefined &&
+        topic.queue.some((task) => task.id === question.from),
+    );
+    if (owner !== undefined) return owner.id;
+  }
+  const linked = topics.find((topic) => data.derived.graphs[topic.id] !== undefined);
+  if (linked !== undefined) return linked.id;
+  if (active !== null) return active.id;
+  return topics[0]?.id ?? "general";
+}
+
+function sanitizeSvg(raw: string): string {
+  if (typeof DOMParser === "undefined" || raw.trim().length === 0) return "";
+  const doc = new DOMParser().parseFromString(raw, "image/svg+xml");
+  const root = doc.documentElement;
+  if (root.nodeName.toLowerCase() !== "svg") return "";
+  const blocked = new Set(["script", "foreignobject", "iframe", "object", "embed"]);
+  const scrub = (element: Element): void => {
+    for (const attribute of Array.from(element.attributes)) {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.trim().toLowerCase();
+      if (name.startsWith("on")) {
+        element.removeAttribute(attribute.name);
+      } else if ((name === "href" || name === "xlink:href") && value.startsWith("javascript:")) {
+        element.removeAttribute(attribute.name);
+      }
+    }
+    for (const child of Array.from(element.children)) {
+      if (blocked.has(child.tagName.toLowerCase())) {
+        child.remove();
+        continue;
+      }
+      scrub(child);
+    }
+  };
+  scrub(root);
+  return root.outerHTML;
+}
+
+function SanitizedSvg({ svg, caption }: { svg: string; caption?: string }) {
+  const clean = useMemo(() => sanitizeSvg(svg), [svg]);
+  if (clean.length === 0) return <p className="muted">This diagram could not be displayed.</p>;
+  return (
+    <figure className="skill-map-canvas">
+      <div dangerouslySetInnerHTML={{ __html: clean }} />
+      {caption !== undefined && caption.length > 0 && (
+        <figcaption className="muted">{caption}</figcaption>
+      )}
+    </figure>
+  );
+}
+
+function CodeTrace({
+  code,
+  steps,
+  language,
+  caption,
+}: {
+  code: string;
+  steps: CodeTraceStep[];
+  language?: string;
+  caption?: string;
+}) {
+  const [index, setIndex] = useState(0);
+  const current = steps[index] ?? null;
+  const lines = code.split("\n");
+  return (
+    <div className="stack">
+      {caption !== undefined && caption.length > 0 && <p className="muted">{caption}</p>}
+      <div className="step-body">
+        <pre>
+          <code>
+            {lines.map((line, lineIndex) => (
+              <span
+                key={lineIndex}
+                style={{
+                  display: "block",
+                  background:
+                    current !== null && current.line === lineIndex + 1
+                      ? "var(--cobalt-soft)"
+                      : undefined,
+                }}
+              >
+                {line.length > 0 ? line : " "}
+              </span>
+            ))}
+          </code>
+        </pre>
+      </div>
+      <div className="row">
+        <span className="pill">{language ?? "trace"}</span>
+        <span className="muted">
+          Step {steps.length === 0 ? 0 : index + 1} of {steps.length}
+        </span>
+        <span className="spacer" />
+        <button
+          className="btn btn-sm"
+          type="button"
+          disabled={index <= 0}
+          onClick={() => setIndex((value) => Math.max(0, value - 1))}
+        >
+          Previous
+        </button>
+        <button
+          className="btn btn-sm"
+          type="button"
+          disabled={index >= steps.length - 1}
+          onClick={() => setIndex((value) => Math.min(Math.max(0, steps.length - 1), value + 1))}
+        >
+          Next
+        </button>
+      </div>
+      {current !== null && (
+        <div className="given-list">
+          <span>{current.note}</span>
+          {current.state !== undefined && (
+            <pre>{JSON.stringify(current.state, null, 2)}</pre>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function renderVisual(visual: ExplainVisual): ReactNode {
+  switch (visual.kind) {
+    case "formula-explorer":
+      return (
+        <FormulaExplorer
+          formula={visual.formula}
+          params={visual.params}
+          unit={visual.unit}
+          caption={visual.caption}
+        />
+      );
+    case "diagram-svg":
+      return <SanitizedSvg svg={visual.svg} caption={visual.caption} />;
+    case "code-trace":
+      return (
+        <CodeTrace
+          code={visual.code}
+          steps={visual.steps}
+          language={visual.language}
+          caption={visual.caption}
+        />
+      );
+    default:
+      return null;
+  }
+}
+
+function VerdictBanner({ grade }: { grade: GradeRecord }) {
+  const tone = grade.passed ? "passed" : grade.follow_up !== undefined ? "follow-up" : "failed";
+  const label = grade.passed ? "Passed" : grade.follow_up !== undefined ? "One quick follow-up" : "Not yet";
+  return (
+    <div className="verdict" data-tone={tone}>
+      <strong>{label}</strong>
+      <span>{grade.title}</span>
+    </div>
+  );
+}
+
+function GradeChecklist({ grade }: { grade: GradeRecord }) {
+  if (grade.questions.length === 0) return null;
+  return (
+    <ul className="checklist">
+      {grade.questions.map((question, index) => {
+        const points = Object.entries(question.points);
+        const label =
+          question.recall !== undefined && question.recall !== null
+            ? question.recall
+            : question.q !== undefined
+              ? `Question ${question.q}`
+              : `Item ${index + 1}`;
+        return (
+          <li key={`${label}-${index}`} className="checklist-item" data-outcome={question.outcome}>
+            <span className="checklist-mark">
+              {question.outcome === "met" ? "✓" : question.outcome === "missed" ? "✗" : "?"}
+            </span>
+            <div>
+              <div>
+                <strong>{label}</strong>
+              </div>
+              {points.length > 0 && (
+                <ul className="checklist">
+                  {points.map(([point, met]) => (
+                    <li
+                      key={point}
+                      className="checklist-item"
+                      data-outcome={met ? "met" : "missed"}
+                    >
+                      <span className="checklist-mark">{met ? "✓" : "✗"}</span>
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {question.errors.length > 0 && (
+                <div className="muted">{question.errors.join(" · ")}</div>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function buildAnswerFields(labels: string[], answers: string[]): Record<string, string> {
+  const fields: Record<string, string> = {};
+  labels.forEach((label, index) => {
+    const base = label.trim().length > 0 ? label.trim() : `Answer ${index + 1}`;
+    let key = base;
+    let suffix = 2;
+    while (Object.prototype.hasOwnProperty.call(fields, key)) {
+      key = `${base} (${suffix})`;
+      suffix += 1;
+    }
+    fields[key] = answers[index] ?? "";
+  });
+  return fields;
+}
+
+function ExercisePanel({ task }: { task: string }) {
+  const [attempts, setAttempts] = useState<AttemptsResponse | null>(null);
+  const [hints, setHints] = useState<HintsResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [nextAttempts, nextHints] = await Promise.all([getAttempts(task), getHints(task)]);
+      setAttempts(nextAttempts);
+      setHints(nextHints);
+      setError(null);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, [task]);
+
+  useEffect(() => {
+    let live = true;
+    Promise.all([getAttempts(task), getHints(task)])
+      .then(([nextAttempts, nextHints]) => {
+        if (!live) return;
+        setAttempts(nextAttempts);
+        setHints(nextHints);
+        setError(null);
+      })
+      .catch((err) => {
+        if (live) setError(errorText(err));
+      });
+    return () => {
+      live = false;
+    };
+  }, [task]);
+
+  async function openHint() {
+    const next = attempts?.next_hint?.n ?? (hints?.hints.length ?? 0) + 1;
+    setBusy(true);
+    try {
+      await postHint(task, next);
+      await load();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const events = (attempts?.events ?? []).slice(-6);
+  const openHints = hints?.hints ?? [];
+
+  return (
+    <div className="card">
+      <div className="card-header">
+        <span className="card-title">Exercise attempts & hints</span>
+        {attempts?.stuck === true && <span className="pill pill-warning">Stuck</span>}
+      </div>
+      <div className="card-body stack">
+        {error !== null && <p className="pill pill-error">{error}</p>}
+        <div className="row">
+          <span className="pill">
+            {attempts === null ? "Loading…" : `${attempts.fails_in_a_row} fails in a row`}
+          </span>
+          <span className="spacer" />
+          <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void openHint()}>
+            {busy ? "Opening…" : "Open next hint"}
+          </button>
+        </div>
+        <ul className="checklist">
+          {events.map((event, index) => (
+            <li
+              key={`event-${index}`}
+              className="checklist-item"
+              data-outcome={event.kind === "run" ? (event.passed ? "met" : "missed") : "unsure"}
+            >
+              <span className="checklist-mark">
+                {event.kind === "run" ? (event.passed ? "✓" : "✗") : "?"}
+              </span>
+              <span>
+                {event.kind === "run"
+                  ? event.passed
+                    ? "Passed a run"
+                    : "Run did not pass"
+                  : event.title}
+              </span>
+            </li>
+          ))}
+          {openHints.map((hint) => (
+            <li key={`hint-${hint.n}`} className="checklist-item">
+              <span className="checklist-mark">{hint.n}</span>
+              <span>{hint.title}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+interface ProduceFormProps {
+  topic: string;
+  task: string;
+  kind: TaskKind;
+  title: string;
+  intro?: string;
+  labels: string[];
+  calculator: boolean;
+  exercise: string | null;
+  submissionKind: "answers" | "done";
+  onRefresh: () => void;
+}
+
+function ProduceForm({
+  topic,
+  task,
+  kind,
+  title,
+  intro,
+  labels,
+  calculator,
+  exercise,
+  submissionKind,
+  onRefresh,
+}: ProduceFormProps) {
+  const [answers, setAnswers] = useState<string[]>(() => labels.map(() => ""));
+  const [confidence, setConfidence] = useState<Confidence>("shaky");
+  const [honor, setHonor] = useState(false);
+  const [calcExpr, setCalcExpr] = useState("");
+  const [calc, setCalc] = useState<CalcEntry[]>([]);
+  const [grading, setGrading] = useState(false);
+  const [attemptId, setAttemptId] = useState<string | null>(null);
+  const [grade, setGrade] = useState<GradeRecord | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [followReply, setFollowReply] = useState("");
+  const [followBusy, setFollowBusy] = useState(false);
+  const [followError, setFollowError] = useState<string | null>(null);
+  const [socraticInput, setSocraticInput] = useState("");
+  const [socraticHistory, setSocraticHistory] = useState<SocraticTurn[]>([]);
+  const [socraticBusy, setSocraticBusy] = useState(false);
+  const [socraticError, setSocraticError] = useState<string | null>(null);
+
+  const showHonor = kind === "probe" || kind === "checkpoint";
+  const learnerTurns = socraticHistory.filter((turn) => turn.role === "learner").length;
+
+  function setAnswer(index: number, value: string) {
+    setAnswers((current) => {
+      const next = [...current];
+      next[index] = value;
+      return next;
+    });
+  }
+
+  function applyCalc() {
+    if (calcExpr.trim().length === 0) return;
+    const result = evalCalcExpr(calcExpr);
+    if (result === null) {
+      setError("That expression could not be evaluated.");
+      return;
+    }
+    setCalc((current) => [...current, { expr: calcExpr, result }]);
+    setCalcExpr("");
+    setError(null);
+  }
+
+  async function gradeAttempt(id: string) {
+    const response = await postGrade(id);
+    if (response.grade.type === "grade") {
+      setGrade(response.grade);
+      setPending(false);
+    } else {
+      setPending(true);
+    }
+    onRefresh();
+  }
+
+  async function checkAnswer() {
+    const fields = buildAnswerFields(labels, answers);
+    const hasAnswer = Object.values(fields).some((value) => value.trim().length > 0);
+    if (!hasAnswer) {
+      setError("Write an answer before checking.");
+      return;
+    }
+    setGrading(true);
+    setError(null);
+    setGrade(null);
+    setPending(false);
+    setFollowError(null);
+    setSocraticError(null);
+    setSocraticHistory([]);
+    setSocraticInput("");
+    try {
+      const receipt = await postInbox({
+        topic,
+        task,
+        kind: submissionKind,
+        title,
+        fields,
+        confidence,
+        honor,
+        calc: calc.length > 0 ? calc : undefined,
+      });
+      setAttemptId(receipt.id);
+      await gradeAttempt(receipt.id);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setGrading(false);
+    }
+  }
+
+  async function submitFollowUp() {
+    if (grade === null || grade.follow_up === undefined) return;
+    const follow = grade.follow_up;
+    if (attemptId === null || followReply.trim().length === 0) return;
+    setFollowBusy(true);
+    setFollowError(null);
+    try {
+      const receipt = await postInbox({
+        topic: grade.topic,
+        task: grade.task,
+        kind: "follow-up",
+        ref: attemptId,
+        fields: { [follow.text]: followReply },
+      });
+      setAttemptId(receipt.id);
+      const response = await postGrade(receipt.id);
+      if (response.grade.type === "grade") {
+        setGrade(response.grade);
+      }
+      setFollowReply("");
+      onRefresh();
+    } catch (err) {
+      setFollowError(errorText(err));
+    } finally {
+      setFollowBusy(false);
+    }
+  }
+
+  async function sendSocratic() {
+    if (attemptId === null || socraticInput.trim().length === 0 || learnerTurns >= 2) return;
+    setSocraticBusy(true);
+    setSocraticError(null);
+    const message = socraticInput;
+    const history = socraticHistory;
+    try {
+      const response = await postSocratic({ attempt: attemptId, message, history });
+      const nextTurns: SocraticTurn[] = [
+        ...history,
+        { role: "learner", text: message },
+        { role: "tutor", text: response.probe },
+      ];
+      setSocraticHistory(nextTurns);
+      setSocraticInput("");
+    } catch (err) {
+      setSocraticError(errorText(err));
+    } finally {
+      setSocraticBusy(false);
+    }
+  }
+
+  function resetForRetry() {
+    setGrade(null);
+    setAttemptId(null);
+    setPending(false);
+    setError(null);
+    setFollowError(null);
+    setSocraticError(null);
+    setSocraticHistory([]);
+    setSocraticInput("");
+  }
+
+  return (
+    <div className="stack" data-testid="step-produce">
+      <div className="closed-book-banner" data-testid="closed-book-banner">
+        <span>Closed book</span>
+        <span>Answer from memory. Notes, tabs and earlier steps are put away.</span>
+      </div>
+      <div className="card">
+        <div className="card-header">
+          <span className="card-title">{title}</span>
+          <span className="step-kicker">{kind}</span>
+        </div>
+        <div className="card-body answer-form">
+          {intro !== undefined && intro.trim().length > 0 && <p className="muted">{intro}</p>}
+          {labels.map((label, index) => (
+            <label key={`${label}-${index}`} className="field">
+              <span className="field-label">{label}</span>
+              <textarea
+                className="textarea"
+                value={answers[index] ?? ""}
+                onChange={(event) => setAnswer(index, event.target.value)}
+              />
+            </label>
+          ))}
+          <div className="field">
+            <span className="field-label">How sure are you?</span>
+            <div className="confidence-row">
+              {CONFIDENCE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className="choice"
+                  data-selected={confidence === option.value}
+                  data-testid={`confidence-${option.value}`}
+                  onClick={() => setConfidence(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {showHonor && (
+            <label className="honor-check">
+              <input
+                type="checkbox"
+                checked={honor}
+                onChange={(event) => setHonor(event.target.checked)}
+              />
+              <span>I worked closed-book, without notes or hints.</span>
+            </label>
+          )}
+          {calculator && (
+            <div className="calculator">
+              <div className="calc-row">
+                <input
+                  className="text-input"
+                  value={calcExpr}
+                  placeholder="e.g. 2 * (3 + 4)"
+                  aria-label="Calculator expression"
+                  onChange={(event) => setCalcExpr(event.target.value)}
+                />
+                <button className="btn btn-sm" type="button" onClick={applyCalc}>
+                  Evaluate
+                </button>
+              </div>
+              {calc.length > 0 && (
+                <div className="calc-history">
+                  {calc.map((entry, index) => (
+                    <span key={`${entry.expr}-${index}`}>
+                      {entry.expr} = {entry.result}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {exercise !== null && <ExercisePanel task={task} />}
+          {error !== null && <p className="pill pill-error">{error}</p>}
+          <div className="row">
+            <button
+              className="btn btn-primary"
+              type="button"
+              data-testid="check-answer-btn"
+              disabled={grading}
+              onClick={() => void checkAnswer()}
+            >
+              {grading ? "Checking against answer key…" : "Check answer"}
+            </button>
+          </div>
+          {pending && !grading && (
+            <div className="card" data-testid="grade-result">
+              <div className="card-body">
+                <p className="muted">Grading is in progress. This result will appear when ready.</p>
+              </div>
+            </div>
+          )}
+          {grade !== null && (
+            <div className="stack" data-testid="grade-result">
+              <VerdictBanner grade={grade} />
+              <p>{grade.detail}</p>
+              <GradeChecklist grade={grade} />
+              {grade.follow_up !== undefined && (
+                <div className="card">
+                  <div className="card-body stack">
+                    <span className="field-label">One quick follow-up</span>
+                    <p>{grade.follow_up.q}</p>
+                    <label className="field">
+                      <span className="field-label">Your answer</span>
+                      <textarea
+                        className="textarea"
+                        data-testid="followup-input"
+                        value={followReply}
+                        onChange={(event) => setFollowReply(event.target.value)}
+                      />
+                    </label>
+                    <div className="row">
+                      <button
+                        className="btn btn-primary"
+                        type="button"
+                        data-testid="followup-submit"
+                        disabled={followBusy || followReply.trim().length === 0}
+                        onClick={() => void submitFollowUp()}
+                      >
+                        {followBusy ? "Sending…" : "Submit follow-up"}
+                      </button>
+                    </div>
+                    {followError !== null && <p className="pill pill-error">{followError}</p>}
+                  </div>
+                </div>
+              )}
+              {!grade.passed && grade.follow_up === undefined && (
+                <div className="socratic-panel">
+                  {socraticHistory.map((turn, index) =>
+                    turn.role === "tutor" ? (
+                      <div
+                        key={`${turn.role}-${index}`}
+                        className="socratic-turn"
+                        data-role="tutor"
+                        data-testid="socratic-reply"
+                      >
+                        {turn.text}
+                      </div>
+                    ) : (
+                      <div
+                        key={`${turn.role}-${index}`}
+                        className="socratic-turn"
+                        data-role="learner"
+                      >
+                        {turn.text}
+                      </div>
+                    ),
+                  )}
+                  <label className="field">
+                    <span className="field-label">Ask the tutor for a hint</span>
+                    <input
+                      className="text-input"
+                      data-testid="socratic-input"
+                      value={socraticInput}
+                      disabled={socraticBusy || learnerTurns >= 2}
+                      onChange={(event) => setSocraticInput(event.target.value)}
+                    />
+                  </label>
+                  <div className="row">
+                    <button
+                      className="btn"
+                      type="button"
+                      data-testid="socratic-send"
+                      disabled={socraticBusy || learnerTurns >= 2 || socraticInput.trim().length === 0}
+                      onClick={() => void sendSocratic()}
+                    >
+                      {socraticBusy ? "Thinking…" : "Send"}
+                    </button>
+                    <button className="btn btn-ghost" type="button" onClick={resetForRetry}>
+                      Try again
+                    </button>
+                  </div>
+                  {socraticError !== null && <p className="pill pill-error">{socraticError}</p>}
+                </div>
+              )}
+              {grade.passed && (
+                <div className="row">
+                  <button className="btn btn-ghost" type="button" onClick={resetForRetry}>
+                    Answer again
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function labelsFor(questions: ProduceQuestion[] | undefined, submit: SubmitSpec | null): string[] {
+  if (questions !== undefined && questions.length > 0) return questions.map((question) => question.prompt);
+  if (submit !== null && submit.fields !== undefined && submit.fields.length > 0) return submit.fields;
+  return ["Answer"];
+}
+
+function UnitRunner({
+  response,
+  onRefresh,
+}: {
+  response: Extract<UnitResponse, { mode: "unit" }>;
+  onRefresh: () => void;
+}) {
+  const steps = response.unit.steps;
+  const [index, setIndex] = useState(0);
+  const [predictText, setPredictText] = useState("");
+  const [revealed, setRevealed] = useState(false);
+  const [fadedInput, setFadedInput] = useState("");
+  const [fadedResult, setFadedResult] = useState<{ ok: boolean; detail: string } | null>(null);
+
+  useEffect(() => {
+    setPredictText("");
+    setRevealed(false);
+    setFadedInput("");
+    setFadedResult(null);
+  }, [index, response.task]);
+
+  const step = steps[index] ?? null;
+  if (step === null) {
+    return (
+      <div className="card">
+        <div className="card-body muted">This unit has no steps yet.</div>
+      </div>
+    );
+  }
+
+  const last = index >= steps.length - 1;
+  const nextBlocked = step.kind === "predict" && !revealed;
+
+  function renderStep(current: UnitStep): ReactNode {
+    switch (current.kind) {
+      case "predict":
+        return (
+          <div data-testid="step-predict">
+            {current.title !== undefined && <h3 className="step-title">{current.title}</h3>}
+            <p className="step-body">{current.prompt}</p>
+            <label className="field">
+              <span className="field-label">Your prediction</span>
+              <textarea
+                className="textarea"
+                data-testid="predict-input"
+                value={predictText}
+                onChange={(event) => setPredictText(event.target.value)}
+              />
+            </label>
+            {!revealed && (
+              <div className="step-actions">
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  data-testid="predict-reveal"
+                  disabled={predictText.trim().length === 0}
+                  onClick={() => setRevealed(true)}
+                >
+                  Reveal
+                </button>
+              </div>
+            )}
+            {revealed && <div className="given-list">{current.reveal}</div>}
+          </div>
+        );
+      case "explain":
+        return (
+          <div data-testid="step-explain">
+            <h3 className="step-title">{current.heading}</h3>
+            <div className="step-body">
+              <Markdown text={current.body} />
+            </div>
+            {current.visual !== undefined && renderVisual(current.visual)}
+          </div>
+        );
+      case "worked":
+        return (
+          <div data-testid="step-worked">
+            {current.title !== undefined && <h3 className="step-title">{current.title}</h3>}
+            <p className="step-body">{current.prompt}</p>
+            <ol className="worked-steps">
+              {current.steps.map((line, stepIndex) => (
+                <li key={stepIndex}>{line}</li>
+              ))}
+            </ol>
+          </div>
+        );
+      case "faded":
+        return (
+          <div data-testid="step-faded">
+            {current.title !== undefined && <h3 className="step-title">{current.title}</h3>}
+            <p className="step-body">{current.prompt}</p>
+            {current.given !== undefined && current.given.length > 0 && (
+              <div className="given-list">
+                {current.given.map((line, givenIndex) => (
+                  <span key={givenIndex}>{line}</span>
+                ))}
+              </div>
+            )}
+            <p className="field-label">{current.ask}</p>
+            {current.check.type === "mcq" ? (
+              <div className="stack">
+                {current.check.options.map((option, optionIndex) => (
+                  <label key={optionIndex} className="choice" data-selected={fadedInput === String(optionIndex)}>
+                    <input
+                      type="radio"
+                      name={`faded-${index}`}
+                      value={String(optionIndex)}
+                      checked={fadedInput === String(optionIndex)}
+                      onChange={(event) => setFadedInput(event.target.value)}
+                    />
+                    <span>{option}</span>
+                  </label>
+                ))}
+              </div>
+            ) : current.check.type === "number" ? (
+              <input
+                className="text-input"
+                type="number"
+                value={fadedInput}
+                onChange={(event) => setFadedInput(event.target.value)}
+              />
+            ) : (
+              <input
+                className="text-input"
+                type="text"
+                value={fadedInput}
+                onChange={(event) => setFadedInput(event.target.value)}
+              />
+            )}
+            <div className="step-actions">
+              <button
+                className="btn btn-primary"
+                type="button"
+                data-testid="faded-check-btn"
+                onClick={() => setFadedResult(checkFaded(current.check, fadedInput))}
+              >
+                Check
+              </button>
+            </div>
+            {fadedResult !== null && (
+              <div className="stack">
+                <span className={`pill ${fadedResult.ok ? "pill-passed" : "pill-failed"}`}>
+                  {fadedResult.detail}
+                </span>
+                <div className="step-body">
+                  <Markdown text={current.explain} />
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      case "produce":
+        return (
+          <ProduceForm
+            key={`${response.task}-produce`}
+            topic={response.topic}
+            task={response.task}
+            kind={response.kind}
+            title={response.unit.title}
+            intro={current.intro ?? response.submit?.intro}
+            labels={labelsFor(current.questions, response.submit)}
+            calculator={response.calculator || current.calculator === true}
+            exercise={current.exercise ?? response.exercise}
+            submissionKind={response.submit?.type === "done" ? "done" : "answers"}
+            onRefresh={onRefresh}
+          />
+        );
+      default:
+        return null;
+    }
+  }
+
+  return (
+    <div className="step-runner">
+      <div className="step-progress">
+        {steps.map((item, dotIndex) => (
+          <span
+            key={dotIndex}
+            className="step-dot"
+            data-state={dotIndex === index ? "current" : dotIndex < index ? "done" : undefined}
+          >
+            {dotIndex + 1} · {stepLabel(item.kind)}
+          </span>
+        ))}
+      </div>
+      <div className="step-card">
+        <span className="step-kicker">
+          {index + 1} / {steps.length} · {stepLabel(step.kind)}
+        </span>
+        {renderStep(step)}
+      </div>
+      <div className="step-actions">
+        <button
+          className="btn"
+          type="button"
+          data-testid="step-prev"
+          disabled={index === 0}
+          onClick={() => setIndex((value) => Math.max(0, value - 1))}
+        >
+          Back
+        </button>
+        <span className="spacer" />
+        <button
+          className="btn btn-primary"
+          type="button"
+          data-testid="step-next"
+          disabled={last || nextBlocked}
+          onClick={() => setIndex((value) => Math.min(steps.length - 1, value + 1))}
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LegacyRunner({
+  response,
+  onRefresh,
+}: {
+  response: Extract<UnitResponse, { mode: "legacy" }>;
+  onRefresh: () => void;
+}) {
+  const [phase, setPhase] = useState<"study" | "produce">("study");
+
+  if (phase === "produce") {
+    return (
+      <ProduceForm
+        topic={response.topic}
+        task={response.task}
+        kind={response.kind}
+        title={response.title}
+        intro={response.submit?.intro}
+        labels={labelsFor(undefined, response.submit)}
+        calculator={response.calculator}
+        exercise={response.exercise}
+        submissionKind={response.submit?.type === "done" ? "done" : "answers"}
+        onRefresh={onRefresh}
+      />
+    );
+  }
+
+  const embeddable =
+    (response.content_type === "html" || response.content_type === "markdown") &&
+    response.embed_href !== null;
+
+  return (
+    <div className="card">
+      <div className="card-header">
+        <div>
+          <span className="step-kicker">
+            {response.kind}
+            {response.effort.length > 0 ? ` · ${response.effort}` : ""}
+          </span>
+          <h2 className="step-title">{response.title}</h2>
+        </div>
+        {response.href !== null && (
+          <a className="btn btn-sm" href={response.href} target="_blank" rel="noreferrer">
+            Open source
+          </a>
+        )}
+      </div>
+      <div className="card-body stack">
+        {embeddable ? (
+          <iframe
+            className="step-body"
+            data-testid="legacy-iframe"
+            src={response.embed_href ?? ""}
+            sandbox="allow-scripts"
+            title={response.title}
+            style={{ width: "100%", height: "min(68vh, 640px)", border: "1px solid var(--border)", borderRadius: "var(--radius)" }}
+          />
+        ) : (
+          <div className="stack">
+            {response.why.length > 0 && <p>{response.why}</p>}
+            {response.rules.length > 0 && <div className="given-list">{response.rules}</div>}
+          </div>
+        )}
+        <div className="row">
+          <button
+            className="btn btn-primary"
+            type="button"
+            data-testid="legacy-ready-btn"
+            onClick={() => setPhase("produce")}
+          >
+            Ready to answer closed-book →
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FrontierStrip({ data, topic }: { data: StatePayload; topic: Topic | null }) {
+  const items = useMemo(() => {
+    if (topic === null) return [];
+    const topicId = topic.id;
+    const graph = data.derived.graphs[topicId];
+    if (graph !== undefined) {
+      const skills: Record<string, SkillProgress> =
+        data.derived.progress.topics[topicId]?.skills ?? {};
+      const due = new Set(
+        data.derived.progress.recall_due
+          .filter((row) => row.topic === topicId)
+          .map((row) => row.skill),
+      );
+      const layout = layoutSkillDag(graph, skills, due);
+      const done = layout.nodes.filter((node) => node.state === "done");
+      const current =
+        layout.nodes.find((node) => node.state === "due") ??
+        layout.nodes.find((node) => node.state === "ready");
+      const next = layout.nodes.find(
+        (node) => node.state === "ready" && node.id !== current?.id,
+      );
+      const out: Array<{ label: string; state: "done" | "active" | "next" }> = [];
+      const lastDone = done[done.length - 1];
+      if (lastDone !== undefined) out.push({ label: lastDone.skill.name, state: "done" });
+      if (current !== undefined) out.push({ label: current.skill.name, state: "active" });
+      if (next !== undefined) out.push({ label: next.skill.name, state: "next" });
+      if (out.length === 0) {
+        const first = layout.nodes[0];
+        if (first !== undefined) out.push({ label: first.skill.name, state: "next" });
+      }
+      return out;
+    }
+    const doneTasks = topic.queue.filter((task) => task.status === "done");
+    const todo = topic.queue.find((task) => task.status === "todo");
+    const locked = topic.queue.find((task) => task.status === "locked");
+    const out: Array<{ label: string; state: "done" | "active" | "next" }> = [];
+    const lastDone = doneTasks[doneTasks.length - 1];
+    if (lastDone !== undefined) out.push({ label: lastDone.title, state: "done" });
+    if (todo !== undefined) out.push({ label: todo.title, state: "active" });
+    if (locked !== undefined) out.push({ label: locked.title, state: "next" });
+    return out;
+  }, [data, topic]);
+
+  return (
+    <div className="frontier-strip" data-testid="frontier-strip">
+      <span className="frontier-item">
+        <strong>Your path</strong>
+      </span>
+      {items.length === 0 ? (
+        <span className="frontier-item">Nothing mapped yet.</span>
+      ) : (
+        items.map((item, index) => (
+          <Fragment key={`${item.label}-${index}`}>
+            {index > 0 && <span className="frontier-arrow">→</span>}
+            <span className="frontier-item" data-state={item.state}>
+              {item.label}
+            </span>
+          </Fragment>
+        ))
+      )}
+    </div>
+  );
+}
+
+function RecallMode({
+  data,
+  topic,
+  onRefresh,
+}: {
+  data: StatePayload;
+  topic: Topic | null;
+  onRefresh: () => void;
+}) {
+  const questions = data.derived.recall.questions;
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [grading, setGrading] = useState(false);
+  const [grade, setGrade] = useState<GradeRecord | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submitRecall() {
+    if (questions.length === 0) return;
+    const fields: Record<string, string> = {};
+    let answered = false;
+    questions.forEach((question, index) => {
+      const base = question.q.trim().length > 0 ? question.q.trim() : `Recall ${index + 1}`;
+      let key = base;
+      let suffix = 2;
+      while (Object.prototype.hasOwnProperty.call(fields, key)) {
+        key = `${base} (${suffix})`;
+        suffix += 1;
+      }
+      const value = answers[question.id] ?? "";
+      fields[key] = value;
+      if (value.trim().length > 0) answered = true;
+    });
+    if (!answered) {
+      setError("Answer at least one question.");
+      return;
+    }
+    setGrading(true);
+    setError(null);
+    setGrade(null);
+    try {
+      const receipt = await postInbox({
+        topic: pickRecallTopic(data, questions, topic),
+        task: "recall",
+        kind: "recall",
+        title: "Warm-up Recall",
+        fields,
+        recall: questions.map((question) => question.id),
+      });
+      const response = await postGrade(receipt.id);
+      if (response.grade.type === "grade") setGrade(response.grade);
+      onRefresh();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setGrading(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="card-header">
+        <span className="card-title">Warm-up recall</span>
+        <span className="pill pill-due">{questions.length} due</span>
+      </div>
+      <div className="card-body answer-form">
+        {questions.length === 0 ? (
+          <p className="muted">Nothing is due for recall right now.</p>
+        ) : (
+          questions.map((question, index) => (
+            <label key={question.id} className="field">
+              <span className="field-label">
+                {index + 1}. {question.q}
+              </span>
+              <span className="muted">
+                From {question.from}
+                {question.calculator === true ? " · calculator allowed" : ""}
+              </span>
+              <textarea
+                className="textarea"
+                value={answers[question.id] ?? ""}
+                onChange={(event) =>
+                  setAnswers((current) => ({ ...current, [question.id]: event.target.value }))
+                }
+              />
+            </label>
+          ))
+        )}
+        {questions.length > 0 && (
+          <div className="row">
+            <button
+              className="btn btn-primary"
+              type="button"
+              disabled={grading}
+              onClick={() => void submitRecall()}
+            >
+              {grading ? "Checking against answer key…" : "Submit recall"}
+            </button>
+          </div>
+        )}
+        {error !== null && <p className="pill pill-error">{error}</p>}
+        {grade !== null && (
+          <div className="stack" data-testid="grade-result">
+            <VerdictBanner grade={grade} />
+            <p>{grade.detail}</p>
+            <GradeChecklist grade={grade} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function WrapupMode({
+  data,
+  onSelectTask,
+}: {
+  data: StatePayload;
+  onSelectTask: (taskId: string) => void;
+}) {
+  const today = data.server.now.length >= 10 ? data.server.now.slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const todayBlocks = data.blocks.filter(
+    (block) => (block.ts ?? block.started ?? "").slice(0, 10) === today,
+  );
+  const minutes = todayBlocks.reduce((total, block) => total + (block.minutes ?? 0), 0);
+  const completed = data.state.topics.flatMap((topic) =>
+    (topic.history ?? [])
+      .filter((entry) => entry.date === today && entry.evidence)
+      .map((entry) => ({ topic: topic.title, title: entry.title ?? entry.task ?? "Task" })),
+  );
+  const leveled = data.state.topics.flatMap((topic) => {
+    const skills: Record<string, SkillProgress> = data.derived.progress.topics[topic.id]?.skills ?? {};
+    return Object.values(skills)
+      .filter((skill) => skill.level >= 2 && skill.last_met === today)
+      .map((skill) => ({ topic: topic.title, name: skill.name }));
+  });
+  const nextTask = data.state.topics
+    .flatMap((topic) => topic.queue.filter((task) => task.status === "todo"))
+    .find((task) => task !== undefined);
+
+  return (
+    <div className="stack">
+      <div className="card">
+        <div className="card-header">
+          <span className="card-title">Today</span>
+          <span className="pill">{minutes} focus minutes</span>
+        </div>
+        <div className="card-body stack">
+          <div className="row">
+            <span className="pill pill-done">{completed.length} tasks done</span>
+            <span className="pill pill-active">{leveled.length} skills leveled up</span>
+            <span className="pill">{todayBlocks.length} focus blocks</span>
+          </div>
+          {completed.length === 0 ? (
+            <p className="muted">No completed tasks logged today yet.</p>
+          ) : (
+            <ul className="checklist">
+              {completed.slice(0, 8).map((item, index) => (
+                <li key={`${item.topic}-${index}`} className="checklist-item" data-outcome="met">
+                  <span className="checklist-mark">✓</span>
+                  <span>
+                    {item.title} <span className="muted">· {item.topic}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {leveled.length > 0 && (
+            <div className="row">
+              {leveled.map((item, index) => (
+                <span key={`${item.name}-${index}`} className="pill pill-done">
+                  {item.name}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="card">
+        <div className="card-body row">
+          {nextTask !== undefined ? (
+            <button className="btn btn-primary" type="button" onClick={() => onSelectTask(nextTask.id)}>
+              Start next task: {nextTask.title}
+            </button>
+          ) : (
+            <span className="muted">Every queued task is done. Nice work.</span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function SessionView({
+  data,
+  activeTopicId,
+  activeTaskId,
+  onSelectTask,
+  onRefresh,
+}: SessionViewProps) {
+  const [mode, setMode] = useState<SessionMode>("unit");
+  const [unit, setUnit] = useState<UnitResponse | null>(null);
+  const [unitLoading, setUnitLoading] = useState(false);
+  const [unitError, setUnitError] = useState<string | null>(null);
+
+  const topics = data.state.topics;
+  const topic = useMemo(() => {
+    if (activeTopicId !== null) {
+      const found = topics.find((item) => item.id === activeTopicId);
+      if (found !== undefined) return found;
+    }
+    if (activeTaskId !== null) {
+      const owner = topics.find((item) => item.queue.some((task) => task.id === activeTaskId));
+      if (owner !== undefined) return owner;
+    }
+    return topics[0] ?? null;
+  }, [topics, activeTopicId, activeTaskId]);
+
+  useEffect(() => {
+    if (activeTaskId === null) {
+      setUnit(null);
+      setUnitError(null);
+      setUnitLoading(false);
+      return;
+    }
+    let live = true;
+    setUnitLoading(true);
+    setUnitError(null);
+    setUnit(null);
+    getUnit(activeTaskId)
+      .then((response) => {
+        if (!live) return;
+        setUnit(response);
+        setUnitLoading(false);
+      })
+      .catch((err) => {
+        if (!live) return;
+        setUnitError(errorText(err));
+        setUnitLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [activeTaskId]);
+
+  const recallDue = data.derived.recall.questions.length;
+
+  return (
+    <div className="stack">
+      <div className="session-rail" role="tablist" aria-label="Session mode">
+        <button
+          className="rail-pill"
+          type="button"
+          role="tab"
+          aria-selected={mode === "recall"}
+          data-testid="rail-recall"
+          onClick={() => setMode("recall")}
+        >
+          Warm-up Recall
+          {recallDue > 0 && <span className="badge">{recallDue}</span>}
+        </button>
+        <button
+          className="rail-pill"
+          type="button"
+          role="tab"
+          aria-selected={mode === "unit"}
+          data-testid="rail-unit"
+          onClick={() => setMode("unit")}
+        >
+          Active Unit
+        </button>
+        <button
+          className="rail-pill"
+          type="button"
+          role="tab"
+          aria-selected={mode === "wrapup"}
+          data-testid="rail-wrapup"
+          onClick={() => setMode("wrapup")}
+        >
+          Wrap-up
+        </button>
+      </div>
+
+      <FrontierStrip data={data} topic={topic} />
+
+      {mode === "recall" && <RecallMode data={data} topic={topic} onRefresh={onRefresh} />}
+
+      {mode === "unit" &&
+        (activeTaskId === null ? (
+          <div className="card">
+            <div className="card-body stack">
+              <p className="muted">
+                Pick a task from Topics or the Skill Map to start an active unit.
+              </p>
+            </div>
+          </div>
+        ) : unitLoading ? (
+          <div className="card">
+            <div className="card-body muted">Loading your unit…</div>
+          </div>
+        ) : unitError !== null ? (
+          <div className="card">
+            <div className="card-body stack">
+              <p className="pill pill-error">{unitError}</p>
+              <div className="row">
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => {
+                    setUnitError(null);
+                    if (activeTaskId !== null) {
+                      setUnitLoading(true);
+                      getUnit(activeTaskId)
+                        .then((response) => {
+                          setUnit(response);
+                          setUnitLoading(false);
+                        })
+                        .catch((err) => {
+                          setUnitError(errorText(err));
+                          setUnitLoading(false);
+                        });
+                    }
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : unit !== null ? (
+          unit.mode === "unit" ? (
+            <UnitRunner key={`unit-${unit.task}`} response={unit} onRefresh={onRefresh} />
+          ) : (
+            <LegacyRunner key={`legacy-${unit.task}`} response={unit} onRefresh={onRefresh} />
+          )
+        ) : null)}
+
+      {mode === "wrapup" && <WrapupMode data={data} onSelectTask={onSelectTask} />}
+    </div>
+  );
+}
