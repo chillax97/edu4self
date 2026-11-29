@@ -245,7 +245,7 @@ class NpmRoundTripTest(unittest.TestCase):
         def spy(args, *a, **kw):
             launched.append((args, kw))
             return real_popen(args, *a, **kw)
-        with mock.patch.object(server.subprocess, "Popen", spy):
+        with mock.patch.object(server.llm.subprocess, "Popen", spy):
             code, d = self.req("POST", "/api/claude", {"kind": "chat", "text": NASTY})
         self.assertEqual(code, 202, d)
         end = time.time() + 30
