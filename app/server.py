@@ -258,12 +258,45 @@ def install_trace_helper():
         pass
 
 
-def find_task(state, task_id):
+def find_task_topic(state, task_id):
     for t in state.get("topics", []):
         for q in t.get("queue", []):
             if q.get("id") == task_id:
-                return q
-    return None
+                return t, q
+    return None, None
+
+
+def find_task(state, task_id):
+    return find_task_topic(state, task_id)[1]
+
+
+def unit_payload(state, task_id):
+    topic, task = find_task_topic(state, task_id)
+    if task is None:
+        return 404, {"error": "task not found"}
+    rel = task.get("unit")
+    if "unit" in task and rel is not None:
+        try:
+            unit = content.load_unit(ROOT, rel)
+        except content.ContentError as exc:
+            return 422, {"error": "invalid unit", "reasons": exc.problems}
+        return 200, {"mode": "unit", "topic": topic.get("id"), "task": task_id, "unit": unit,
+                     "submit": task.get("submit"), "exercise": task.get("exercise"),
+                     "calculator": False, "kind": task.get("kind")}
+    href = task.get("href") if isinstance(task.get("href"), str) else None
+    if href and href.endswith((".html", ".htm")):
+        content_type = "html"
+    elif href and href.endswith(".md"):
+        content_type = "markdown"
+    else:
+        content_type = "none"
+    embed_href = href + ("&" if "?" in href else "?") + "embed=1" \
+        if content_type in ("html", "markdown") else None
+    return 200, {"mode": "legacy", "topic": topic.get("id"), "task": task_id, "kind": task.get("kind"),
+                 "title": task.get("title"), "label": task.get("label") or "", "why": task.get("why") or "",
+                 "effort": task.get("effort") or "", "rules": task.get("rules") or "", "href": href,
+                 "embed_href": embed_href, "content_type": content_type, "submit": task.get("submit"),
+                 "exercise": task.get("exercise"), "calculator": False}
 
 
 def exercise_dir(task):
@@ -556,13 +589,24 @@ def keys_and_graphs():
     return paths
 
 
+def unit_paths():
+    paths = []
+    for topic in read_state_safe().get("topics") or []:
+        if not isinstance(topic, dict):
+            continue
+        for task in topic.get("queue") or []:
+            if isinstance(task, dict) and isinstance(task.get("unit"), str):
+                paths.append(os.path.join(ROOT, task["unit"]))
+    return paths
+
+
 def change_stamp_paths():
     paths = [STATE, INBOX, BLOCKS, CONFIG, GRADES, GRADING]
     try:
         paths += [os.path.join(GRADING, name) for name in sorted(os.listdir(GRADING))]
     except OSError:
         pass
-    return paths + keys_and_graphs()
+    return paths + keys_and_graphs() + unit_paths()
 
 
 def progress_stamp():
@@ -639,7 +683,7 @@ def api_state():
                 "grading": grading,
                 "server": {"now": now_iso(), "version": VERSION, "port": PORT}}
     now = datetime.now().astimezone()
-    derived = {"topics": {}, "linked": []}
+    derived = {"topics": {}, "linked": [], "graphs": {}}
     state, projection = project_state(state, now)
     derived["progress"] = projection
     entries = inbox_entries()
@@ -661,6 +705,15 @@ def api_state():
         loaded = content.load_content(ROOT, state)
     except content.ContentError:
         loaded = {}
+    for tid, tc in loaded.items():
+        if tc.graph is None:
+            continue
+        derived["graphs"][tid] = {
+            "regions": [{"code": r.code, "name": r.name} for r in tc.graph.regions],
+            "skills": {s.id: {"id": s.id, "name": s.name, "can": s.can, "region": s.region,
+                              "requires": list(s.requires), "retired": s.retired}
+                       for s in tc.graph.skills},
+        }
     derived["recall"] = progress.pick_recall(state, entries, read_jsonl(BLOCKS), grades, now,
                                              projection=projection, content_map=loaded)
     cfg, cfg_err = load_config()
@@ -1096,7 +1149,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok():
             return
         parsed = urllib.parse.urlsplit(self.path)
-        route = posixpath.normpath(urllib.parse.unquote(parsed.path))
+        raw_path = urllib.parse.unquote(parsed.path)
+        route = posixpath.normpath(raw_path)
         origin = self.headers.get("Origin")
         if route.startswith("/api/") and origin is not None and origin not in ALLOWED_ORIGINS:
             return self.send_json(403, {"error": "cross-origin request refused"})
@@ -1120,6 +1174,16 @@ class Handler(BaseHTTPRequestHandler):
             if a is None:
                 return self.send_json(404, {"error": "this task has no exercise"})
             return self.send_json(200, a)
+        if route == "/api/unit":
+            task_id = urllib.parse.parse_qs(parsed.query).get("task", [""])[0]
+            if not task_id:
+                return self.send_json(400, {"error": "missing task"})
+            try:
+                state = load_view()
+            except ValueError:
+                return self.send_json(500, {"error": "state.json is unreadable"})
+            code, payload = unit_payload(state, task_id)
+            return self.send_json(code, payload)
         if route in ("/api/claude", "/api/author"):
             q = urllib.parse.parse_qs(parsed.query)
             return self.send_json(200, llm.author_status(q.get("since", ["0"])[0], q.get("recheck", [""])[0] == "1"))
@@ -1142,9 +1206,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"config": cfg, "defaults": DEFAULT_CONFIG, "error": err})
         if route.startswith("/vault/"):
             return self.serve_vault(route[len("/vault/"):], parsed.query)
-        name = route.lstrip("/")
-        if re.match(r"^(?:(?:fonts|assets)/)?[A-Za-z0-9._-]+$", name):
-            target = self.within(DASH, name)
+        if route.startswith("/api/"):
+            return self.send_json(404, {"error": "no such endpoint"})
+        if ".." not in raw_path.split("/"):
+            target = self.within(DASH, route.lstrip("/"))
             if target and os.path.isfile(target):
                 return self.send_file(target)
         self.send_error(404)
@@ -1157,25 +1222,28 @@ class Handler(BaseHTTPRequestHandler):
         if not target or not os.path.isfile(target):
             return self.send_error(404)
         obs = load_config()[0]["obsidian"]
-        if target.endswith(".md") and obs["enabled"] and "raw=1" not in query:
-            vault = obs["vault"] or os.path.basename(ROOT)
-            file_param = urllib.parse.quote("/".join(parts)[:-3], safe="")
-            self.send_response(302)
-            self.send_header("Location", "obsidian://open?vault=%s&file=%s" % (urllib.parse.quote(vault), file_param))
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        if target.endswith(".md") and "raw=1" not in query:
+        embed = urllib.parse.parse_qs(query).get("embed", [""])[0] == "1"
+        if target.endswith(".md") and (embed or "raw=1" not in query):
+            if not embed and obs["enabled"]:
+                vault = obs["vault"] or os.path.basename(ROOT)
+                file_param = urllib.parse.quote("/".join(parts)[:-3], safe="")
+                self.send_response(302)
+                self.send_header("Location", "obsidian://open?vault=%s&file=%s" % (urllib.parse.quote(vault), file_param))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             with open(target, "rb") as fh:
                 page = md_page(fh.read().decode("utf-8", errors="replace"), parts[-1])
-            page = with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
+            if not embed:
+                page = with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
             return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": VAULT_CSP})
         # Pages in the vault (lessons, maybe shared by someone) run in a sandbox: their own blank
         # origin, so they can't read the API, change settings or start Claude. Their scripts still run.
         if target.endswith((".html", ".htm")):
             with open(target, "rb") as fh:
                 page = with_quiz_shuffle(fh.read())
-            page = with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
+            if not embed:
+                page = with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
             return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": VAULT_CSP})
         if target.endswith(".svg"):
             return self.send_file(target, {"Content-Security-Policy": VAULT_CSP})
@@ -1307,8 +1375,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def add_types():
-    for ctype, ext in (("text/javascript", ".js"), ("text/css", ".css"),
-                       ("font/woff2", ".woff2"), ("image/svg+xml", ".svg"), ("text/plain", ".md")):
+    for ctype, ext in (("text/javascript", ".js"), ("text/javascript", ".mjs"), ("text/css", ".css"),
+                       ("font/woff2", ".woff2"), ("font/woff", ".woff"), ("font/ttf", ".ttf"),
+                       ("image/svg+xml", ".svg"), ("image/png", ".png"), ("application/json", ".json"),
+                       ("text/plain", ".md")):
         mimetypes.add_type(ctype, ext)
 
 

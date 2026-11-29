@@ -52,6 +52,7 @@
      "title": "Retrieval beats rereading",
      "why": "The idea every later lesson is built on, and a 15-minute way to try the whole loop: read, answer from memory, submit, get graded.",
      "href": "/vault/how-learning-works/lessons/0001-retrieval-beats-rereading.html",
+     "unit": "how-learning-works/units/hlw-lesson-01.json",
      "effort": "15 min · 3 exercises",
      "submit": {
       "type": "answers",

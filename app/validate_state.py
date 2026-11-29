@@ -84,10 +84,19 @@ for t in s.get("topics", []):
         if task.get("status") == "done" and task.get("submit"):
             err("task %s: done is computed from a passing grade; write todo or locked" % k)
         href = task.get("href")
-        if task.get("status") == "todo" and not href and not task.get("submit"):
-            err("task %s is actionable but has neither href nor submit" % k)
+        if task.get("status") == "todo" and not href and not task.get("submit") and not task.get("unit"):
+            err("task %s is actionable but has neither href nor submit nor unit" % k)
         if href and href.startswith("/vault/") and not os.path.isfile(os.path.join(ROOT, href[len("/vault/"):])):
             err("task %s href points at a missing file: %s" % (k, href))
+        unit = task.get("unit")
+        if unit is not None:
+            parts = unit.split("/") if isinstance(unit, str) else []
+            bad = (not isinstance(unit, str) or not unit or unit.startswith("/") or not unit.endswith(".json")
+                   or ".." in parts or parts[0] == "_system" or "" in parts)
+            if bad:
+                err("task %s unit must be a relative .json path inside the vault: %r" % (k, unit))
+            elif not os.path.isfile(os.path.join(ROOT, unit)):
+                err("task %s unit points at a missing file: %s" % (k, unit))
         ex = task.get("exercise")
         if ex is not None:
             bad = not isinstance(ex, str) or ex.startswith("/") or ".." in ex.split("/") or ex.split("/")[0] == "_system"

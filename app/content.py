@@ -202,6 +202,298 @@ def graph_problems(graph: Graph) -> List[str]:
     return problems
 
 
+UNIT_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+UNIT_STEP_KINDS = ("predict", "explain", "worked", "faded", "produce")
+UNIT_VISUAL_KINDS = ("formula-explorer", "diagram-svg", "code-trace")
+
+
+def _text(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _unit_path_problem(rel_path) -> Optional[str]:
+    if not isinstance(rel_path, str) or not rel_path:
+        return "unit.json: path must be a non-empty string"
+    if rel_path.startswith("/") or not rel_path.endswith(".json"):
+        return "unit.json: path %r must be relative and end in .json" % rel_path
+    parts = rel_path.split("/")
+    if "" in parts or ".." in parts or parts[0] == "_system":
+        return "unit.json: path %r must stay inside the vault and out of _system/" % rel_path
+    return None
+
+
+def _unit_visual_problems(visual, where: str) -> List[str]:
+    if not isinstance(visual, dict):
+        return ["unit.json: %s must be an object" % where]
+    kind = visual.get("kind")
+    if kind not in UNIT_VISUAL_KINDS:
+        return ["unit.json: %s.kind must be one of %s" % (where, ", ".join(UNIT_VISUAL_KINDS))]
+    problems = []
+    if kind == "formula-explorer":
+        if not _text(visual.get("formula")):
+            problems.append("unit.json: %s.formula must be a non-empty string" % where)
+        params = visual.get("params")
+        if not isinstance(params, list) or not params:
+            problems.append("unit.json: %s.params must be a non-empty list" % where)
+        else:
+            for i, param in enumerate(params):
+                label = "%s.params[%d]" % (where, i)
+                if not isinstance(param, dict):
+                    problems.append("unit.json: %s must be an object" % label)
+                    continue
+                for key in ("name", "label"):
+                    if not isinstance(param.get(key), str):
+                        problems.append("unit.json: %s.%s must be a string" % (label, key))
+                for key in ("min", "max", "step", "value"):
+                    if not _number(param.get(key)):
+                        problems.append("unit.json: %s.%s must be a number" % (label, key))
+                if _number(param.get("min")) and _number(param.get("max")) and not param["min"] < param["max"]:
+                    problems.append("unit.json: %s min must be less than max" % label)
+                if _number(param.get("step")) and param["step"] <= 0:
+                    problems.append("unit.json: %s step must be greater than 0" % label)
+        if "unit" in visual and not isinstance(visual["unit"], str):
+            problems.append("unit.json: %s.unit must be a string" % where)
+        if "caption" in visual and not isinstance(visual["caption"], str):
+            problems.append("unit.json: %s.caption must be a string" % where)
+    elif kind == "diagram-svg":
+        if not _text(visual.get("svg")):
+            problems.append("unit.json: %s.svg must be a non-empty string" % where)
+        elif not visual["svg"].startswith("<svg"):
+            problems.append("unit.json: %s.svg must start with <svg" % where)
+        if "caption" in visual and not isinstance(visual["caption"], str):
+            problems.append("unit.json: %s.caption must be a string" % where)
+    else:
+        if not _text(visual.get("code")):
+            problems.append("unit.json: %s.code must be a non-empty string" % where)
+        steps = visual.get("steps")
+        if not isinstance(steps, list) or not steps:
+            problems.append("unit.json: %s.steps must be a non-empty list" % where)
+        else:
+            for i, step in enumerate(steps):
+                label = "%s.steps[%d]" % (where, i)
+                if not isinstance(step, dict):
+                    problems.append("unit.json: %s must be an object" % label)
+                    continue
+                line = step.get("line")
+                if not isinstance(line, int) or isinstance(line, bool) or line < 1:
+                    problems.append("unit.json: %s.line must be an integer of at least 1" % label)
+                if not isinstance(step.get("note"), str):
+                    problems.append("unit.json: %s.note must be a string" % label)
+                if "state" in step and not isinstance(step["state"], dict):
+                    problems.append("unit.json: %s.state must be an object" % label)
+        if "language" in visual and not isinstance(visual["language"], str):
+            problems.append("unit.json: %s.language must be a string" % where)
+    return problems
+
+
+def _unit_check_problems(check, where: str) -> List[str]:
+    if not isinstance(check, dict):
+        return ["unit.json: %s must be an object" % where]
+    kind = check.get("type")
+    problems = []
+    if kind == "mcq":
+        options = check.get("options")
+        if not isinstance(options, list) or len(options) < 2 or not all(_text(o) for o in options):
+            problems.append("unit.json: %s.options must be a list of at least 2 non-empty strings" % where)
+        answer = check.get("answer")
+        if not isinstance(answer, int) or isinstance(answer, bool):
+            problems.append("unit.json: %s.answer must be an integer" % where)
+        elif isinstance(options, list) and not 0 <= answer < len(options):
+            problems.append("unit.json: %s.answer must index one of the options" % where)
+    elif kind == "number":
+        if not _number(check.get("value")):
+            problems.append("unit.json: %s.value must be a number" % where)
+        if "tolerance" in check and (not _number(check["tolerance"]) or check["tolerance"] < 0):
+            problems.append("unit.json: %s.tolerance must be a number of at least 0" % where)
+    elif kind == "short-text":
+        accept = check.get("accept")
+        if not isinstance(accept, list) or not accept or not all(_text(a) for a in accept):
+            problems.append("unit.json: %s.accept must be a non-empty list of non-empty strings" % where)
+    else:
+        problems.append("unit.json: %s.type must be mcq, number or short-text" % where)
+    return problems
+
+
+def _unit_step_problems(step, index: int) -> List[str]:
+    where = "steps[%d]" % index
+    if not isinstance(step, dict):
+        return ["unit.json: %s must be an object" % where]
+    kind = step.get("kind")
+    if kind not in UNIT_STEP_KINDS:
+        return ["unit.json: %s.kind must be one of %s" % (where, ", ".join(UNIT_STEP_KINDS))]
+    problems = []
+    if "title" in step and not isinstance(step["title"], str):
+        problems.append("unit.json: %s.title must be a string" % where)
+    if kind == "predict":
+        for key in ("prompt", "reveal"):
+            if not _text(step.get(key)):
+                problems.append("unit.json: %s.%s must be a non-empty string" % (where, key))
+    elif kind == "explain":
+        for key in ("heading", "body"):
+            if not _text(step.get(key)):
+                problems.append("unit.json: %s.%s must be a non-empty string" % (where, key))
+        if "visual" in step:
+            problems.extend(_unit_visual_problems(step["visual"], where + ".visual"))
+    elif kind == "worked":
+        if not _text(step.get("prompt")):
+            problems.append("unit.json: %s.prompt must be a non-empty string" % where)
+        steps = step.get("steps")
+        if not isinstance(steps, list) or not steps or not all(_text(s) for s in steps):
+            problems.append("unit.json: %s.steps must be a non-empty list of non-empty strings" % where)
+    elif kind == "faded":
+        for key in ("prompt", "ask", "explain"):
+            if not _text(step.get(key)):
+                problems.append("unit.json: %s.%s must be a non-empty string" % (where, key))
+        if "given" in step and (not isinstance(step["given"], list) or not all(isinstance(g, str) for g in step["given"])):
+            problems.append("unit.json: %s.given must be a list of strings" % where)
+        problems.extend(_unit_check_problems(step.get("check"), where + ".check"))
+    else:
+        closed_book = step.get("closed_book")
+        if not isinstance(closed_book, bool):
+            problems.append("unit.json: %s.closed_book must be true or false" % where)
+        for key in ("calculator",):
+            if key in step and not isinstance(step[key], bool):
+                problems.append("unit.json: %s.%s must be true or false" % (where, key))
+        if "intro" in step and not isinstance(step["intro"], str):
+            problems.append("unit.json: %s.intro must be a string" % where)
+        questions = step.get("questions")
+        if questions is not None and not isinstance(questions, list):
+            problems.append("unit.json: %s.questions must be a list" % where)
+            questions = []
+        questions = questions or []
+        last = 0
+        for i, question in enumerate(questions):
+            label = "%s.questions[%d]" % (where, i)
+            if not isinstance(question, dict):
+                problems.append("unit.json: %s must be an object" % label)
+                continue
+            n = question.get("n")
+            if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+                problems.append("unit.json: %s.n must be an integer of at least 1" % label)
+            elif n <= last:
+                problems.append("unit.json: %s.n must be unique and ascending" % label)
+            else:
+                last = n
+            if not _text(question.get("prompt")):
+                problems.append("unit.json: %s.prompt must be a non-empty string" % label)
+        exercise = step.get("exercise")
+        if "exercise" in step and not _text(exercise):
+            problems.append("unit.json: %s.exercise must be a non-empty string" % where)
+        if not questions and not _text(exercise):
+            problems.append("unit.json: %s needs questions or an exercise" % where)
+        if questions and closed_book is not True:
+            problems.append("unit.json: %s.closed_book must be true when there are questions" % where)
+    return problems
+
+
+def parse_unit(raw: dict) -> dict:
+    if not isinstance(raw, dict):
+        raise ContentError(["unit.json: the top level must be an object"])
+    problems = []
+    if "schema" not in raw:
+        problems.append("unit.json: missing required field schema")
+    elif type(raw["schema"]) is not int or raw["schema"] != 1:
+        problems.append("unit.json: schema must be 1")
+    unit_id = raw.get("id")
+    if not _text(unit_id):
+        problems.append("unit.json: id must be a non-empty string")
+    elif not UNIT_ID.match(unit_id):
+        problems.append("unit.json: id %r must match %s" % (unit_id, UNIT_ID.pattern))
+    if not _text(raw.get("topic")):
+        problems.append("unit.json: topic must be a non-empty string")
+    title = raw.get("title")
+    if not _text(title) or len(title) > 200:
+        problems.append("unit.json: title must be a non-empty string of at most 200 characters")
+    if "skill" in raw and not _text(raw["skill"]):
+        problems.append("unit.json: skill must be a non-empty string")
+    if "skills" in raw:
+        skills = raw["skills"]
+        if not isinstance(skills, list) or not all(_text(s) for s in skills):
+            problems.append("unit.json: skills must be a list of non-empty strings")
+    if "minutes" in raw:
+        minutes = raw["minutes"]
+        if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= 240:
+            problems.append("unit.json: minutes must be an integer from 1 to 240")
+    if "sources" in raw:
+        sources = raw["sources"]
+        if not isinstance(sources, list) or not all(_text(s) for s in sources):
+            problems.append("unit.json: sources must be a list of non-empty strings")
+    steps = raw.get("steps")
+    if "steps" not in raw:
+        problems.append("unit.json: missing required field steps")
+    elif not isinstance(steps, list) or not steps:
+        problems.append("unit.json: steps must be a non-empty list")
+    else:
+        for i, step in enumerate(steps):
+            problems.extend(_unit_step_problems(step, i))
+    if problems:
+        raise ContentError(problems)
+    return raw
+
+
+def _unit_skill_ids(unit: dict) -> List[str]:
+    ids = []
+    skill = unit.get("skill")
+    if isinstance(skill, str):
+        ids.append(skill)
+    for skill_id in unit.get("skills") or []:
+        if isinstance(skill_id, str) and skill_id not in ids:
+            ids.append(skill_id)
+    return ids
+
+
+def unit_problems(unit: dict, topic_id: str, task_id: str, graph: Optional[Graph],
+                  key_sections: Optional[List[KeySection]]) -> List[str]:
+    problems = []
+    if unit.get("id") != task_id:
+        problems.append("unit.json: id %r must match the task id %r" % (unit.get("id"), task_id))
+    if unit.get("topic") != topic_id:
+        problems.append("unit.json: topic %r must match the topic id %r" % (unit.get("topic"), topic_id))
+    if graph is not None:
+        skills = {s.id: s for s in graph.skills}
+        for skill_id in _unit_skill_ids(unit):
+            skill = skills.get(skill_id)
+            if skill is None:
+                problems.append("unit.json: skill %r is not a skill in graph.json" % skill_id)
+            elif skill.retired:
+                problems.append("unit.json: skill %r is retired" % skill_id)
+    if key_sections is not None:
+        numbers = []
+        for step in unit.get("steps") or []:
+            if isinstance(step, dict) and step.get("kind") == "produce":
+                for question in step.get("questions") or []:
+                    n = question.get("n") if isinstance(question, dict) else None
+                    if isinstance(n, int) and not isinstance(n, bool):
+                        numbers.append(n)
+        expected = sorted(s.n for s in key_sections)
+        if numbers and sorted(numbers) != expected:
+            problems.append("unit.json: produce questions %s must match the answer key's sections %s"
+                            % (sorted(numbers), expected))
+    return problems
+
+
+def load_unit(root: str, rel_path: str) -> dict:
+    reason = _unit_path_problem(rel_path)
+    if reason:
+        raise ContentError([reason])
+    target = os.path.realpath(os.path.join(root, rel_path))
+    root_real = os.path.realpath(root)
+    if not (target == root_real or target.startswith(root_real + os.sep)):
+        raise ContentError(["unit.json: path %r is outside the vault" % rel_path])
+    if not os.path.isfile(target):
+        raise ContentError(["unit.json: file not found: %s" % rel_path])
+    try:
+        with open(target, encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise ContentError(["unit.json: %s is not valid JSON: %s" % (rel_path, exc)])
+    return parse_unit(raw)
+
+
 def parse_key(text: str) -> List[KeySection]:
     sections = []
     current = None
@@ -355,6 +647,42 @@ def link_problems(state: dict, content: Dict[str, TopicContent]) -> List[str]:
     return problems
 
 
+def unit_link_problems(root: str, state: dict, loaded: Dict[str, TopicContent]) -> List[str]:
+    problems = []
+    for topic in state.get("topics", []) or []:
+        if not isinstance(topic, dict):
+            continue
+        tid = topic.get("id") if isinstance(topic.get("id"), str) else topic.get("path")
+        tid = tid if isinstance(tid, str) else ""
+        tc = loaded.get(tid)
+        graph = tc.graph if tc is not None else None
+        keys = tc.keys if tc is not None else {}
+        for task in topic.get("queue", []) or []:
+            if not isinstance(task, dict) or "unit" not in task or task["unit"] is None:
+                continue
+            task_id = task.get("id") if isinstance(task.get("id"), str) else "?"
+            label = "task %s unit" % task_id
+            reason = _unit_path_problem(task["unit"])
+            if reason:
+                problems.append("%s: %s" % (label, reason))
+                continue
+            try:
+                unit = load_unit(root, task["unit"])
+            except ContentError as exc:
+                problems.extend("%s: %s" % (label, p) for p in exc.problems)
+                continue
+            for problem in unit_problems(unit, tid, task_id, graph, keys.get(task_id)):
+                problems.append("%s: %s" % (label, problem))
+            exercise = task.get("exercise")
+            if isinstance(exercise, str):
+                for step in unit.get("steps") or []:
+                    if isinstance(step, dict) and step.get("kind") == "produce" \
+                            and isinstance(step.get("exercise"), str) and step["exercise"] != exercise:
+                        problems.append("%s: exercise %r must match the task's exercise %r"
+                                        % (label, step["exercise"], exercise))
+    return problems
+
+
 def problems(root: str, state: dict) -> Tuple[Dict[str, TopicContent], List[str]]:
     try:
         loaded = load_content(root, state)
@@ -365,4 +693,5 @@ def problems(root: str, state: dict) -> Tuple[Dict[str, TopicContent], List[str]
         if tc.graph is not None:
             found.extend("topic %s: %s" % (tid, p) for p in graph_problems(tc.graph))
     found.extend(link_problems(state, loaded))
+    found.extend(unit_link_problems(root, state, loaded))
     return loaded, found

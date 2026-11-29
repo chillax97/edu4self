@@ -1,0 +1,72 @@
+{
+ "schema": 1,
+ "id": "hlw-lesson-01",
+ "topic": "how-learning-works",
+ "title": "Retrieval beats rereading",
+ "skills": ["storage-vs-retrieval-strength", "rereading-familiarity", "plan-retrieval-practice"],
+ "minutes": 12,
+ "sources": ["Bjork & Bjork (1992)", "Roediger & Karpicke (2006)"],
+ "steps": [
+  {
+   "kind": "predict",
+   "title": "Before you read",
+   "prompt": "You read a chapter twice in one sitting, then a week later try to explain it with the book closed. Do you expect the second reading to have made that explanation much easier than one reading would?",
+   "reveal": "Most people expect a large gain and get a small one. Rereading feels productive while it happens, but a closed-book explanation a week later mostly tests what you can retrieve, not what felt familiar."
+  },
+  {
+   "kind": "explain",
+   "heading": "Two kinds of strength",
+   "body": "Retrieval strength is how easily an idea comes to mind right now. Storage strength is how deeply it is learned: how well it survives time away from the material.\n\nRereading raises retrieval strength, so the page feels familiar and easy. It barely moves storage strength, so the feeling of knowing is a poor guide to what you will remember later. Retrieval practice (answering from memory before looking) is harder in the moment and moves storage strength more.",
+   "visual": {
+    "kind": "formula-explorer",
+    "formula": "R(t) = R0 * exp(-t / tau)",
+    "params": [
+     {"name": "R0", "label": "Strength right after study", "min": 1, "max": 10, "step": 1, "value": 8},
+     {"name": "t", "label": "Days since studying", "min": 0, "max": 30, "step": 1, "value": 5},
+     {"name": "tau", "label": "How fast it fades", "min": 1, "max": 30, "step": 1, "value": 10}
+    ],
+    "caption": "Retrieval strength fades with time; storage strength is what survives."
+   }
+  },
+  {
+   "kind": "worked",
+   "title": "A worked example",
+   "prompt": "Maya has a biology test in a week. She reads her notes three times tonight and feels confident. What should she change, and why?",
+   "steps": [
+    "Name the feeling: after rereading, Maya's retrieval strength is high, so the notes feel easy and known.",
+    "Separate the two strengths: storage strength, what will remain next week, has barely moved because she never had to produce anything.",
+    "Replace review with retrieval: close the notes and write down what she remembers, then check what she missed.",
+    "Repeat the closed-book recall on later days instead of adding more readings, so storage strength is built and tested over time."
+   ]
+  },
+  {
+   "kind": "faded",
+   "title": "Your turn, partly done",
+   "prompt": "Two days after studying, a learner finds that a topic feels much less familiar than it did right after reading. They conclude that the studying did not work.",
+   "given": ["The learner studied by rereading the chapter twice.", "They tried to recall it two days later."],
+   "ask": "Which strength fell, and does that mean the studying did nothing for storage strength?",
+   "check": {
+    "type": "mcq",
+    "options": [
+     "Retrieval strength fell; storage strength may still have grown",
+     "Both strengths fell at the same rate",
+     "Storage strength fell; retrieval strength rose",
+     "Neither strength changes with time"
+    ],
+    "answer": 0
+   },
+   "explain": "Retrieval strength is what fades quickly. A drop in familiarity two days later says little about storage strength, so it is not evidence that nothing was learned. A closed-book check on a later day is the better test."
+  },
+  {
+   "kind": "produce",
+   "closed_book": true,
+   "calculator": false,
+   "intro": "Close the lesson before answering. Short answers are fine.",
+   "questions": [
+    {"n": 1, "prompt": "In your own words, what is the difference between retrieval strength and storage strength?"},
+    {"n": 2, "prompt": "Why can rereading feel like learning while doing less for long-term memory?"},
+    {"n": 3, "prompt": "Name one concrete way you will practise retrieval this week, on something you are learning."}
+   ]
+  }
+ ]
+}

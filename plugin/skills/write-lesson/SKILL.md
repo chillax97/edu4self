@@ -64,7 +64,14 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    one-line `why`, `href: "/vault/<topic>/lessons/<file>"`, `effort` (minutes and exercises) and
    `submit: {type: "answers", intro: "Close the lesson first and answer from memory. Short is fine.",
    fields: [...]}` with one field per exercise, numbered as in the page. Add `exercise` for a checker
-   folder, `calculator: true` only when the rules allow one. It is `todo` if it's the learner's next
+   folder, `calculator: true` only when the rules allow one.
+   Also write the typed unit at `<topic>/units/<task-id>.json` and point the task at it with `unit`.
+   It has `schema: 1`, `id` (the task id), `topic`, `title`, `skills`, optional `minutes`/`sources`,
+   and `steps` of five kinds: `predict` (`prompt`, `reveal`), `explain` (`heading`, `body`, optional
+   `visual` of kind `formula-explorer`, `diagram-svg` or `code-trace`), `worked` (`prompt`, `steps`),
+   `faded` (`prompt`, `ask`, `explain`, and a `check` of type `mcq`, `number` or `short-text` for
+   instant local feedback), and `produce` with `closed_book: true` and `questions` numbered to match
+   the answer key's sections (or an `exercise`). It is `todo` if it's the learner's next
    unit, otherwise `locked` with an `unlock` line. Never `done`: the engine marks it done when a grade
    passes.
 8. **Plan and check.** Update `PLAN.md` (PROTOCOL.md section 5): the unit in its slot, a recall check a
