@@ -15,10 +15,11 @@ edu4self is a local-first Intelligent Tutoring System around one folder of plain
 
 | part | file(s) | job |
 |---|---|---|
-| server | `app/server.py` | serves the app, JSON API, and sandboxed vault files; validates everything it writes |
+| server | `app/server.py` | serves the built React app (`app/static/`), JSON API, and sandboxed vault files; validates everything it writes |
+| frontend | `web/` → `app/static/` | React 19 + TypeScript + Vite light-themed Session Runner, Skill Map DAG, Topics, History, Focus Timer, and Settings/Author drawers (compiled to static assets; zero Node at runtime) |
 | LLM runtime | `app/llm.py`, `app/claude_cli.py` | two-speed provider layer (`claude`, `codex`, `gemini`, optional direct HTTP `api`): fast zero-tool JSON (`complete_json`) and deep vault-fenced authoring (`start_author`) |
 | live grader | `app/grader.py` | builds strict per-section JSON schemas from answer keys, runs fast grading (`grade_attempt`) and 1–2 turn ungraded Socratic coaching (`socratic_turn`), writes only via `evidence.record_grade` |
-| evidence & mastery | `app/content.py`, `app/evidence.py`, `app/mastery.py`, `app/progress.py` | parses `graph.json` and answer keys, computes pass/fail deterministically, appends `grades.jsonl`, projects BKT+decay skill levels, recall due dates, and calibration |
+| evidence & mastery | `app/content.py`, `app/evidence.py`, `app/mastery.py`, `app/progress.py` | parses `graph.json`, structured `units/*.json`, and answer keys; computes pass/fail deterministically; appends `grades.jsonl`; projects BKT+decay skill levels, recall due dates, and calibration |
 | focus & trophies | `app/activity.py`, `app/keepsakes.py` | focus-block rollups, streaks, and lightweight day/week/die keepsakes |
 | work record | `app/edu_trace.py` (copied to `<vault>/_system/` at start) | records checker runs and opened hints under `<exercise>/trace/` for grading context |
 | MCP | `app/mcp_server.py` | `edu4self mcp`: progress for any AI tool over MCP (stdio); reads `/api/state`, notes go through `/api/inbox` |
@@ -71,8 +72,9 @@ All routes require `Host: 127.0.0.1:<port>` or `localhost:<port>`. POSTs from an
 
 | method | path | body | result |
 |---|---|---|---|
-| GET | `/api/state` | | state, derived progress/calibration/recall/stuck/keepsakes, pending inbox, blocks, config, server info |
-| GET | `/api/stamp` | | `{stamp}`, fingerprint of state.json, inbox, blocks, config, grades, and trace/ runs |
+| GET | `/api/state` | | state, derived progress/graphs/calibration/recall/stuck/keepsakes, pending inbox, blocks, config, server info |
+| GET | `/api/unit?task=<id>` | | `{mode: "unit", unit, ...}` for structured `units/*.json` tasks or `{mode: "legacy", content_type, embed_href, ...}` for legacy `.html`/`.md`/no-`href` tasks; 400/404/422 |
+| GET | `/api/stamp` | | `{stamp}`, fingerprint of state.json, unit files, inbox, blocks, config, grades, and trace/ runs |
 | GET | `/api/config` | | `{config, defaults, error}` |
 | POST | `/api/config` | `{config}` or `{reset: true}` | 200 `{config}`, 400 `{error}` |
 | GET | `/api/health` | | `{ok, now, version}` |
@@ -136,6 +138,10 @@ See [SECURITY.md](../SECURITY.md) to report a problem.
 
 ## Tests
 
-- `python3 -m unittest discover -s tests`: server routes, validation, config, mastery/progress,
-  evidence ingestion, LLM provider adapters, live grader & Socratic coaching, MCP, CLI, and
-  migration. Zero external dependencies.
+- `python3 -m unittest discover -s tests`: server routes, `unit.json` parsing & validation, config,
+  mastery/progress, evidence ingestion, LLM provider adapters, live grader & Socratic coaching,
+  MCP, CLI, and migration. Zero external dependencies.
+- `cd web && npm run typecheck && npm test`: strict TypeScript check and Vitest pure-TS tests for
+  the recursive-descent formula evaluator, `faded` step checks, and vertical Skill Map DAG layout.
+- `node web/e2e/phase3.spec.mjs`: real Chromium Playwright e2e suite against `python3 edu4self serve`
+  (zero Vite dev server) on both fresh vaults and legacy vaults.
