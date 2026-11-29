@@ -48,8 +48,8 @@ import progress
 # The dashboard page itself: scripts only from this server (so nothing in a theme can run), styles and
 # images from here or inline/data:, audio from anywhere (a radio station the learner picks).
 PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-            "font-src 'self' data:; media-src 'self' blob: https: http:; connect-src 'self'; object-src 'none'; "
-            "frame-src 'none'; base-uri 'none'; form-action 'self'")
+            "font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; "
+            "frame-src 'self'; base-uri 'none'; form-action 'self'")
 VERSION = "1.7.0"
 
 HOST = "127.0.0.1"

@@ -123,7 +123,10 @@ class ServerTest(unittest.TestCase):
             server.save_config(cfg)
 
     def test_fonts_are_served(self):
-        code, _, r = self.req("GET", "/fonts/oswald.woff2")
+        assets_dir = os.path.join(server.DASH, "assets")
+        fonts = sorted(name for name in os.listdir(assets_dir) if name.endswith(".woff2"))
+        self.assertTrue(fonts)
+        code, _, r = self.req("GET", "/assets/" + fonts[0])
         self.assertEqual(code, 200)
         self.assertEqual(r.getheader("Content-Type"), "font/woff2")
 
@@ -378,7 +381,7 @@ class ServerTest(unittest.TestCase):
             self.assertIsNotNone(sock)
             steps = [
                 ("GET", "/", None, None, 200),
-                ("GET", "/fonts/monoton.woff2", None, None, 200),
+                ("GET", "/favicon.svg", None, None, 200),
                 ("GET", "/api/state", None, None, 200),
                 ("GET", "/api/hints?task=nope", None, None, 404),        # an error, still on this connection
                 ("POST", "/api/inbox", b"{}", {"Content-Type": "application/json"}, 400),
