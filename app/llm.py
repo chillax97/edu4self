@@ -356,7 +356,9 @@ def claude_args(prompt, resume, kind="chat"):
         tools += ["WebSearch", "WebFetch"]
     locked = ["CLAUDE.md", "AGENTS.md", ".claude/**", ".mcp.json", "_system/keepsakes.json",
               "_system/edu_trace.py", "**/trace/**", "_system/inbox.jsonl", "_system/blocks.jsonl",
-              "_system/grades.jsonl", "_system/progress.json"]
+              "_system/grades.jsonl", "_system/progress.json", "_system/gate/**"]
+    if kind in FENCED:
+        locked.append("_system/solutions/**")
     deny = ["Bash"] + ["%s(./%s)" % (t, f) for f in locked for t in ("Edit", "Write", "MultiEdit")]
     if kind in FENCED:
         deny += ["WebSearch", "WebFetch"]
@@ -389,6 +391,31 @@ def author_status(since="0", recheck=False):
                 "conversation": bool(RUN["session"]), "events": RUN["events"][since:], "next": len(RUN["events"])}
 
 
+def _state_task_ids(root):
+    try:
+        with open(os.path.join(root, "_system", "state.json"), encoding="utf-8") as fh:
+            state = json.load(fh)
+    except (OSError, ValueError):
+        return set()
+    ids = set()
+    for topic in (state.get("topics") if isinstance(state, dict) else None) or []:
+        if not isinstance(topic, dict):
+            continue
+        for task in topic.get("queue") or []:
+            if isinstance(task, dict) and isinstance(task.get("id"), str):
+                ids.add(task["id"])
+    return ids
+
+
+def _read_cfg(root):
+    try:
+        with open(os.path.join(root, "_system", "config.json"), encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
 def author_start(body):
     kind, text = body.get("kind"), (body.get("text") or "").strip() if isinstance(body.get("text"), str) else ""
     if kind not in ("grade", "first", "chat", "topic"):
@@ -401,6 +428,8 @@ def author_start(body):
         return 503, {"error": "Claude Code isn't installed on this computer (or isn't on the PATH)"}
     if claude_ready(force=LOGIN["logged_in"] is False)["problem"] == "signed_out":
         return 503, {"error": "Claude Code isn't signed in. In a terminal, run: claude auth login"}
+    before_ids = _state_task_ids(ROOT)
+    started_epoch = time.time()
     with RUN_LOCK:
         if RUN["busy"]:
             return 409, {"error": "Claude is busy with the last request"}
@@ -428,12 +457,80 @@ def author_start(body):
         except OSError as exc:
             claude_event("error", "Couldn't start Claude Code: %s" % exc)
             return 500, {"error": str(exc)}
-        RUN.update(proc=proc, busy=True, kind=kind, started=_now())
+        RUN.update(proc=proc, busy=True, kind=kind, started=_now(),
+                   started_epoch=started_epoch, before_ids=before_ids)
     threading.Thread(target=author_watch, args=(proc, kind), daemon=True).start()
     return 202, {"ok": True}
 
 
-def author_watch(proc, kind):
+def _gate_after_run(since, before_ids, extra_tasks=()):
+    import gate
+    cfg = _read_cfg(ROOT) if ROOT else {}
+    task_ids = []
+    try:
+        for task_id in gate.touched_tasks(ROOT, since, before_ids):
+            if task_id not in task_ids:
+                task_ids.append(task_id)
+    except Exception:
+        pass
+    for task_id in extra_tasks or ():
+        if task_id not in task_ids:
+            task_ids.append(task_id)
+    failed = []
+    for task_id in task_ids:
+        try:
+            record = gate.gate_task(ROOT, task_id, cfg)
+        except Exception as exc:
+            with RUN_LOCK:
+                claude_event("gate", "Gate FAILED: %s: %s" % (task_id, exc))
+            failed.append((task_id, [str(exc)]))
+            continue
+        problems = list(record.get("problems") or [])
+        if record.get("status") == "ok":
+            text = "Gate OK: %s" % task_id
+        elif record.get("status") == "fail":
+            failed.append((task_id, problems))
+            text = "Gate FAILED: %s: %s" % (task_id, "; ".join(problems[:2]))
+        else:
+            text = "Gate not fully checked: %s: %s" % (task_id, "; ".join(record.get("notes") or []) or "key audit failed")
+        with RUN_LOCK:
+            claude_event("gate", text)
+    return failed
+
+
+def _start_repair(session, failed):
+    lines = ["Fix the gate problems in the tasks you just wrote.",
+             "Fix the exercise, the reference solution or the answer key, then the gate runs again."]
+    for task_id, problems in failed:
+        lines.append("%s:" % task_id)
+        for problem in problems:
+            lines.append("- " + problem)
+    prompt = "\n".join(lines)
+    since = time.time()
+    before_ids = _state_task_ids(ROOT)
+    extra = [task_id for task_id, _problems in failed]
+    claude_event("you", "Fix the gate problems: " + "; ".join(extra))
+    try:
+        proc = subprocess.Popen(claude_args(prompt, session, "chat"), cwd=ROOT, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+    except OSError as exc:
+        claude_event("error", "Couldn't start Claude Code: %s" % exc)
+        return False
+    RUN.update(proc=proc, busy=True, kind="chat", started=_now(),
+               started_epoch=since, before_ids=before_ids)
+    threading.Thread(target=author_watch,
+                     args=(proc, "chat", False, since, before_ids, extra), daemon=True).start()
+    return True
+
+
+def author_watch(proc, kind, allow_repair=True, since=None, before_ids=None, extra_tasks=()):
+    if since is None:
+        since = RUN.get("started_epoch")
+        if before_ids is None:
+            before_ids = RUN.get("before_ids")
+    if since is None:
+        since = time.time()
+    before_ids = before_ids or set()
     result = None
     for line in proc.stdout:
         try:
@@ -469,7 +566,15 @@ def author_watch(proc, kind):
     with RUN_LOCK:
         lines = [l for l in check.stdout.strip().splitlines() if l.strip()]
         claude_event("check", ("Check OK" if check.returncode == 0 else "Check FAILED: " + " / ".join(lines[-3:])))
-        RUN.update(proc=None, busy=False)
+    failed = []
+    if kind in ("chat", "topic"):
+        failed = _gate_after_run(since, before_ids, extra_tasks)
+    with RUN_LOCK:
+        repair = False
+        if failed and allow_repair and kind in ("chat", "topic") and RUN.get("session"):
+            repair = _start_repair(RUN["session"], failed)
+        if not repair:
+            RUN.update(proc=None, busy=False)
 
 
 def author_stop():
