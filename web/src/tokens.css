@@ -896,6 +896,13 @@ textarea {
   display: block;
   max-width: 100%;
   height: auto;
+  transition: opacity 150ms var(--ease);
+}
+
+@starting-style {
+  .skill-dag {
+    opacity: 0;
+  }
 }
 
 .dag-edge {
