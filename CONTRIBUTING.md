@@ -33,11 +33,12 @@ Edit files in `app/`, reload the browser. The server needs a restart only for `s
 
 ## Tests
 
-Run both suites before opening a pull request:
+Run all suites before opening a pull request:
 
 ```sh
 python3 -m unittest discover -s tests            # server, validators, CLI (no dependencies)
-cd tests/e2e && npm ci && npm test               # a real Chrome; set CHROME_PATH if it isn't found
+node web/e2e/phase3.spec.mjs && node web/e2e/ui-polish.spec.mjs  # browser tests, from the repo root
+cd web && npm ci && npm run typecheck && npm test # dashboard unit tests
 ```
 
 New behaviour needs a test that would fail without it. Bug fixes start with a test that reproduces the

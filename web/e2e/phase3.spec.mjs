@@ -10,7 +10,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
 const PYTHON = process.env.PYTHON || 'python3';
 const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR ? path.resolve(process.env.E2E_SCREENSHOT_DIR) : null;
-const LEGACY_SOURCE = process.env.E2E_LEGACY_VAULT || '/Users/baha/edu4self/notes/v2/phase1/vault-copy';
+const LEGACY_SOURCE = process.env.E2E_LEGACY_VAULT || path.resolve(HERE, '..', '..', 'template');
 const VIEWPORT = { width: 1280, height: 800 };
 const MOBILE = { width: 390, height: 844 };
 
@@ -624,6 +624,14 @@ async function test4LegacyVaultAndMobile(browser, root, env) {
   const sourceMtime = fs.statSync(sourceState).mtimeMs;
   const vault = path.join(root, 'vault-legacy');
   fs.cpSync(LEGACY_SOURCE, vault, { recursive: true });
+  const vaultState = path.join(vault, '_system', 'state.json');
+  const legacyState = JSON.parse(fs.readFileSync(vaultState, 'utf8'));
+  const legacyTopic = (legacyState.topics || []).find((topic) => topic.id === 'how-learning-works');
+  const legacyLesson = legacyTopic && legacyTopic.queue.find((task) => task.id === 'hlw-lesson-01');
+  if (legacyLesson) {
+    delete legacyLesson.unit;
+    fs.writeFileSync(vaultState, JSON.stringify(legacyState, null, 1));
+  }
   const port = await freePort();
   const server = await startServer(vault, port, env);
   let context = null;
@@ -646,36 +654,15 @@ async function test4LegacyVaultAndMobile(browser, root, env) {
     await page.getByTestId('nav-map').click();
     await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
     const m1 = page.getByTestId('milestone-lane-M1');
-    const p1 = page.getByTestId('milestone-lane-P1');
-    const m2 = page.getByTestId('milestone-lane-M2');
-    for (const lane of [m1, p1, m2]) {
-      await lane.waitFor({ state: 'visible', timeout: 20000 });
-    }
-    assert.match((await m1.textContent()) || '', /6\s*\/\s*11/, 'M1 must show 6 / 11');
-    assert.match((await p1.textContent()) || '', /4\s*\/\s*9/, 'P1 must show 4 / 9');
-    const m2Text = (await m2.textContent()) || '';
-    assert.match(m2Text, /Decoder \+ KV cache from a blank file on a real small model/, 'the locked milestone must show its goal');
-    assert.match(m2Text, /locked/i, 'M2 must render as locked');
-    await page.getByTestId('build-skill-map-btn').waitFor({ state: 'visible', timeout: 20000 });
-    await shot(page, 'skill-map-unlinked.png');
+    await m1.waitFor({ state: 'visible', timeout: 20000 });
+    const m1Text = (await m1.textContent()) || '';
+    assert.match(m1Text, /0\s*\/\s*3/, 'M1 must show 0 / 3');
+    assert.match(m1Text, /Explain storage vs retrieval strength without notes/, 'M1 must show its goal');
+    await page.getByTestId('skill-dag').waitFor({ state: 'visible', timeout: 20000 });
 
-    await page.setViewportSize(MOBILE);
-    await delay(600);
-    const mapWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-    assert.ok(mapWidth <= 395, 'horizontal overflow on the skill map at 390px: ' + mapWidth);
-    await shot(page, 'mobile-map.png');
-
-    await page.getByTestId('nav-session').click();
-    await delay(600);
-    const sessionWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-    assert.ok(sessionWidth <= 395, 'horizontal overflow on the session view at 390px: ' + sessionWidth);
-    await shot(page, 'mobile-session.png');
-    assertNoErrors(watch, 'legacy interactions and mobile');
-
-    await page.setViewportSize(VIEWPORT);
-    fs.writeFileSync(path.join(vault, 'inference-engineering', 'graph.json'), JSON.stringify({
+    fs.writeFileSync(path.join(vault, 'how-learning-works', 'graph.json'), JSON.stringify({
       schema: 1,
-      topic: 'inference-engineering',
+      topic: 'how-learning-works',
       version: 1,
       regions: [{ code: 'CORE', name: 'Core' }],
       skills: [
@@ -691,6 +678,20 @@ async function test4LegacyVaultAndMobile(browser, root, env) {
     assert.equal(await page.getByTestId('skill-dag').count(), 0, 'an unlinked graph must not render a misleading skill DAG');
     await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
     await page.getByTestId('milestone-lane-M1').waitFor({ state: 'visible', timeout: 20000 });
+    await shot(page, 'skill-map-unlinked.png');
+
+    await page.setViewportSize(MOBILE);
+    await delay(600);
+    const mapWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(mapWidth <= 395, 'horizontal overflow on the skill map at 390px: ' + mapWidth);
+    await shot(page, 'mobile-map.png');
+
+    await page.getByTestId('nav-session').click();
+    await delay(600);
+    const sessionWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(sessionWidth <= 395, 'horizontal overflow on the session view at 390px: ' + sessionWidth);
+    await shot(page, 'mobile-session.png');
+    assertNoErrors(watch, 'legacy interactions and mobile');
 
     assert.equal(fs.statSync(sourceState).mtimeMs, sourceMtime, 'the source vault copy must not be mutated');
   } finally {

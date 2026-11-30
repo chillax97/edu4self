@@ -63,7 +63,7 @@ def main():
         env.pop(k, None)
     vault, port = os.path.join(tmp, "learn"), free_port()
     try:
-        cli(env, "setup", "--vault", vault, "--name", "Kim", "--port", str(port), "--no-plugin", "--no-open", "--gifts", "off")
+        cli(env, "setup", "--vault", vault, "--name", "Kim", "--port", str(port), "--no-plugin", "--no-open")
         if not wait_for(lambda: (answers(port) or {}).get("config", {}).get("name") == "Kim"):
             fail("the login service didn't serve the new vault on port %d" % port)
         out = cli(env, "status")

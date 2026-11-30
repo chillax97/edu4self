@@ -123,6 +123,8 @@ jobs:
   browser:
     name: browser tests (Chrome)
     runs-on: ubuntu-latest
+    env:
+      PYTHON: python
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -132,17 +134,23 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: tests/e2e/package-lock.json
+          cache-dependency-path: web/package-lock.json
       - run: npm ci
-        working-directory: tests/e2e
-      - name: Run against a throwaway vault
-        working-directory: tests/e2e
-        run: CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable)" npm test
+        working-directory: web
+      - name: Locate Chrome
+        run: echo "E2E_CHROMIUM=$(command -v google-chrome || command -v google-chrome-stable)" >> "$GITHUB_ENV"
+      - name: Phase 3 browser tests
+        run: node web/e2e/phase3.spec.mjs
+      - name: UI polish browser tests
+        run: node web/e2e/ui-polish.spec.mjs
 
   browser-windows:
     name: browser tests (Chrome, Windows)
     runs-on: windows-latest
     timeout-minutes: 20
+    env:
+      PYTHON: python
+      E2E_CHROMIUM: C:\Program Files\Google\Chrome\Application\chrome.exe
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -152,20 +160,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: tests/e2e/package-lock.json
+          cache-dependency-path: web/package-lock.json
       - run: npm ci
-        working-directory: tests/e2e
-      - name: Run against a throwaway vault
-        working-directory: tests/e2e
+        working-directory: web
+      - name: Phase 3 browser tests
         env:
-          E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
-        run: npm test -- --test-timeout=180000
-      - name: Count closed connections Windows is still holding
-        if: always()
-        shell: pwsh
-        run: |
-          netsh int ipv4 show dynamicport tcp
-          "TIME_WAIT now: " + (Get-NetTCPConnection -State TimeWait -ErrorAction SilentlyContinue | Measure-Object).Count
+          E2E_SCREENSHOT_DIR: ${{ github.workspace }}/e2e-artifacts
+        run: node web/e2e/phase3.spec.mjs
+      - name: UI polish browser tests
+        run: node web/e2e/ui-polish.spec.mjs
       - name: Keep screenshots of failed clicks
         if: always()
         uses: actions/upload-artifact@v4

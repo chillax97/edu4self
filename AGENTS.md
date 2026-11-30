@@ -85,13 +85,13 @@ the tutor is [docs/PROTOCOL.md](docs/PROTOCOL.md); keep `plugin/skills/check-inb
 exact copy.
 
 Work test-first in a throwaway vault (`./edu4self init /tmp/x --name Dev --port 4800`), never in a
-real one. Done when both suites pass:
+real one. Done when all suites pass:
 
     python3 -m unittest discover -s tests
-    cd tests/e2e && npm ci && npm test
+    node web/e2e/phase3.spec.mjs && node web/e2e/ui-polish.spec.mjs
+    cd web && npm ci && npm run typecheck && npm test
 
-While working, run only the changed test file (`node --test dashboard.test.js` in `tests/e2e`); run the full suite
-before a push. A test that depends on the time of day pins the page clock with `pinClock` in `tests/e2e/harness.js`.
+While working, run only the changed test file; run the full suite before a push.
 
 Commit each self-contained step on its own, subject tagged `[ADD]`, `[IMP]`, `[FIX]`, `[DOC]` or
 `[TEST]`.
