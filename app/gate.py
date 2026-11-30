@@ -1,0 +1,480 @@
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime
+
+import content
+import grader
+import llm
+
+TIMEOUT = 30
+AUDIT_RUNS = 3
+AUDIT_TIMEOUT = 90
+
+POINT_LINE = re.compile(r"^[-*]\s+(\d+[a-z]*)\.\s")
+SECTION_LINE = re.compile(r"^##\s+(\d+)\.\s*")
+
+
+def _read_state(vault):
+    try:
+        with open(os.path.join(vault, "_system", "state.json"), encoding="utf-8") as fh:
+            state = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def _find_task(state, task_id):
+    for topic in state.get("topics") or []:
+        if not isinstance(topic, dict):
+            continue
+        for task in topic.get("queue") or []:
+            if isinstance(task, dict) and task.get("id") == task_id:
+                return task
+    return None
+
+
+def _topic_path(state, task_id):
+    for topic in state.get("topics") or []:
+        if not isinstance(topic, dict):
+            continue
+        for task in topic.get("queue") or []:
+            if isinstance(task, dict) and task.get("id") == task_id:
+                return grader._topic_path(state, topic.get("id"))
+    return ""
+
+
+def _exercise_folder(vault, rel):
+    if not isinstance(rel, str) or not rel or rel.startswith("/"):
+        return None
+    parts = [p for p in rel.split("/") if p]
+    if not parts or parts[0] == "_system" or any(p.startswith(".") for p in parts):
+        return None
+    target = os.path.realpath(os.path.join(vault, *parts))
+    root = os.path.realpath(vault)
+    if not target.startswith(root + os.sep) or not os.path.isdir(target):
+        return None
+    return target
+
+
+def _solutions_path(vault, task_id):
+    state = _read_state(vault)
+    return os.path.join(vault, "_system", "solutions", _topic_path(state, task_id), task_id)
+
+
+def _key_path(vault, task_id):
+    state = _read_state(vault)
+    return os.path.join(vault, "_system", "keys", _topic_path(state, task_id), task_id + ".md")
+
+
+def _ignore_trace(dirname, names):
+    return [name for name in names if name == "trace"]
+
+
+def _as_text(value):
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return value or ""
+
+
+def _tail(value):
+    text = _as_text(value)[-4096:]
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return "\n".join(lines[-3:])
+
+
+def _run_check(folder):
+    try:
+        run = subprocess.run(
+            [sys.executable, "check.py"],
+            cwd=folder,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=TIMEOUT,
+        )
+    except subprocess.TimeoutExpired as exc:
+        return "timeout", _tail(exc.output)
+    return ("pass" if run.returncode == 0 else "fail"), _tail(run.stdout)
+
+
+def exercise_check(vault, task):
+    task = task if isinstance(task, dict) else {}
+    task_id = task.get("id") if isinstance(task.get("id"), str) else ""
+    folder = _exercise_folder(vault, task.get("exercise"))
+    problems = []
+    starter = None
+    reference = None
+    tmp = tempfile.mkdtemp(prefix="edu4self-gate-")
+    try:
+        if folder is None:
+            starter = "skipped"
+        else:
+            trace = os.path.join(folder, "trace")
+            started = os.path.isdir(trace) and any(
+                name.endswith("-run.json") for name in os.listdir(trace))
+            if started:
+                starter = "skipped"
+            else:
+                starter_copy = os.path.join(tmp, "starter")
+                shutil.copytree(folder, starter_copy, ignore=_ignore_trace)
+                outcome, output = _run_check(starter_copy)
+                if outcome == "pass":
+                    starter = "passes"
+                    problems.append("starter passes the checker")
+                elif outcome == "timeout":
+                    starter = "timeout"
+                    problems.append("checker timed out after %d s" % TIMEOUT)
+                else:
+                    starter = "fails"
+        if starter == "timeout":
+            reference = "timeout"
+        else:
+            solutions = _solutions_path(vault, task_id)
+            if not os.path.isdir(solutions) or not os.listdir(solutions):
+                reference = "missing"
+                problems.append("no reference solution at %s" % solutions)
+            elif folder is None:
+                reference = "missing"
+                problems.append("no reference solution at %s" % solutions)
+            else:
+                reference_copy = os.path.join(tmp, "reference")
+                shutil.copytree(folder, reference_copy, ignore=_ignore_trace)
+                shutil.copytree(solutions, reference_copy, dirs_exist_ok=True)
+                outcome, output = _run_check(reference_copy)
+                if outcome == "pass":
+                    reference = "passes"
+                elif outcome == "timeout":
+                    reference = "timeout"
+                    problems.append("checker timed out after %d s" % TIMEOUT)
+                else:
+                    reference = "fails"
+                    problems.append("reference solution fails the checker: %s" % output)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return {"starter": starter, "reference": reference, "problems": problems}
+
+
+def _read_key_text(vault, task_id):
+    try:
+        with open(_key_path(vault, task_id), encoding="utf-8") as fh:
+            return fh.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _key_blocks(text):
+    blocks = {}
+    current = None
+    mode = None
+    for line in text.splitlines():
+        heading = SECTION_LINE.match(line)
+        if heading:
+            current = int(heading.group(1))
+            blocks.setdefault(current, {"required": [], "not_required": []})
+            mode = None
+            continue
+        if current is None:
+            continue
+        stripped = line.strip()
+        if stripped.startswith("Required"):
+            mode = "required"
+            continue
+        if stripped.startswith("Not required"):
+            mode = "not_required"
+            continue
+        if not stripped:
+            continue
+        if mode == "required":
+            if POINT_LINE.match(stripped):
+                blocks[current]["required"].append(stripped)
+            elif not line[:1].isspace():
+                mode = None
+        elif mode == "not_required":
+            if stripped.startswith(("-", "*")):
+                blocks[current]["not_required"].append(stripped)
+            elif not line[:1].isspace():
+                mode = None
+    return blocks
+
+
+def _questions_by_section(vault, task):
+    questions = {}
+    rel = task.get("unit")
+    if not isinstance(rel, str) or not rel:
+        return questions
+    try:
+        unit = content.load_unit(vault, rel)
+    except content.ContentError:
+        return questions
+    for step in unit.get("steps") or []:
+        if not isinstance(step, dict) or step.get("kind") != "produce":
+            continue
+        for question in step.get("questions") or []:
+            if not isinstance(question, dict):
+                continue
+            n = question.get("n")
+            prompt = question.get("prompt")
+            if isinstance(n, int) and not isinstance(n, bool) and isinstance(prompt, str) and prompt.strip():
+                questions[n] = prompt
+    return questions
+
+
+def _audit_prompt(text, sections, questions):
+    blocks = _key_blocks(text)
+    lines = [
+        "You audit an answer key. For each Required point, decide: would every full, correct answer to the question meet it? For a code question, a correct program meets a point about its behaviour on edge cases without saying it. 'Not required' lines are context.",
+        "",
+    ]
+    for section in sections:
+        if section.n not in questions:
+            continue
+        block = blocks.get(section.n) or {"required": [], "not_required": []}
+        lines.append("Section %d question: %s" % (section.n, questions[section.n]))
+        lines.append("Required:")
+        lines.extend(block["required"] or ["- (none)"])
+        if block["not_required"]:
+            lines.append("Not required:")
+            lines.extend(block["not_required"])
+        lines.append("")
+    lines.append("Return every point id exactly once with asked true/false and a one-sentence why.")
+    return "\n".join(lines)
+
+
+def _audit_schema(sections, questions):
+    point = {
+        "type": "object",
+        "required": ["id", "asked", "why"],
+        "properties": {
+            "id": {"type": "string"},
+            "asked": {"type": "boolean"},
+            "why": {"type": "string"},
+        },
+    }
+    numbers = [section.n for section in sections if section.n in questions]
+    return {
+        "type": "object",
+        "required": ["sections"],
+        "properties": {
+            "sections": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["n", "points"],
+                    "properties": {
+                        "n": {"type": "integer", "enum": numbers},
+                        "points": {"type": "array", "items": point},
+                    },
+                },
+            },
+        },
+    }
+
+
+def _clean_reply(data, sections):
+    if not isinstance(data, dict):
+        return None, ["the reply was not a JSON object"]
+    items = data.get("sections")
+    if not isinstance(items, list):
+        return None, ["sections must be a list"]
+    reasons = []
+    parsed = {}
+    for item in items:
+        if not isinstance(item, dict):
+            reasons.append("every section must be an object")
+            continue
+        n = item.get("n")
+        if not isinstance(n, int) or isinstance(n, bool):
+            reasons.append("every section needs an integer n")
+            continue
+        if n in parsed:
+            reasons.append("section %d appears more than once" % n)
+            continue
+        points = item.get("points")
+        if not isinstance(points, list):
+            reasons.append("section %d points must be a list" % n)
+            continue
+        entry = {}
+        for point in points:
+            if not isinstance(point, dict):
+                reasons.append("section %d has a point that is not an object" % n)
+                continue
+            pid = point.get("id")
+            asked = point.get("asked")
+            why = point.get("why")
+            if not isinstance(pid, str) or not isinstance(asked, bool):
+                reasons.append("section %d has a point without a string id and a boolean asked" % n)
+                continue
+            if pid in entry:
+                reasons.append("section %d repeats point id %s" % (n, pid))
+                continue
+            entry[pid] = (asked, why if isinstance(why, str) else "")
+        parsed[n] = entry
+    for section in sections:
+        if section.n not in parsed:
+            reasons.append("missing section %d" % section.n)
+            continue
+        expected = sorted(section.points)
+        actual = sorted(parsed[section.n])
+        if actual != expected:
+            reasons.append("section %d point ids are %s, expected %s" % (
+                section.n, ", ".join(actual) or "none", ", ".join(expected) or "none"))
+    if reasons:
+        return None, reasons
+    return parsed, []
+
+
+def key_audit(vault, task, cfg, complete=None):
+    task = task if isinstance(task, dict) else {}
+    task_id = task.get("id") if isinstance(task.get("id"), str) else ""
+    text = _read_key_text(vault, task_id) if task_id else None
+    if not text:
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": []}
+    sections = content.parse_key(text)
+    if not sections:
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": []}
+    questions = _questions_by_section(vault, task)
+    notes = []
+    audited = []
+    for section in sections:
+        if section.n in questions:
+            audited.append(section)
+        else:
+            notes.append("key audit skipped for section %d: no question text" % section.n)
+    if not audited:
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": notes}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    provider = None
+    model = ""
+    if complete is None:
+        provider = llm.resolve_provider(cfg)
+        if provider is None:
+            notes.append("key audit skipped: no model available")
+            return {"status": "error", "flagged": [], "problems": [], "notes": notes}
+        model = grader._fast_model(cfg, provider)
+    else:
+        model = grader._fast_model(cfg, provider)
+    prompt = _audit_prompt(text, sections, questions)
+    schema = _audit_schema(sections, questions)
+    if complete is None:
+        def complete_fn(body, body_schema):
+            return llm.complete_json(provider, body, body_schema, model=model, timeout=AUDIT_TIMEOUT)
+    else:
+        complete_fn = complete
+    valid = []
+    failed = []
+    for _ in range(AUDIT_RUNS):
+        reasons = []
+        parsed = None
+        for _attempt in range(2):
+            body = prompt
+            if reasons:
+                body += ("\n\nYour previous JSON was rejected for these reasons — fix them and return ONLY valid JSON:\n- "
+                         + "\n- ".join(str(reason) for reason in reasons))
+            try:
+                result = complete_fn(body, schema)
+                data, _supplied = grader._split_completion(result, provider, model)
+            except Exception as exc:
+                reasons = [str(exc)]
+                continue
+            parsed, reasons = _clean_reply(data, audited)
+            if parsed is not None:
+                break
+        if parsed is not None:
+            valid.append(parsed)
+        else:
+            failed.append("key audit failed: " + ("; ".join(reasons) or "invalid reply"))
+    if len(valid) < 2:
+        return {"status": "error", "flagged": [], "problems": [], "notes": notes + failed}
+    flagged = []
+    problems = []
+    for section in audited:
+        for pid in section.points:
+            false = [valid_run[section.n].get(pid) for valid_run in valid
+                     if section.n in valid_run and pid in valid_run[section.n]]
+            false = [entry for entry in false if entry and entry[0] is False]
+            if len(false) >= 2:
+                why = next((entry[1] for entry in false if entry[1]), "")
+                flagged.append({"n": section.n, "id": pid, "why": why})
+                problems.append("section %d point %s is not asked by the question: %s" % (
+                    section.n, pid, why))
+    return {"status": "fail" if flagged else "ok", "flagged": flagged, "problems": problems, "notes": notes}
+
+
+def gate_task(vault, task_id, cfg, complete=None):
+    state = _read_state(vault)
+    task = _find_task(state, task_id)
+    if task is None:
+        raise KeyError(task_id)
+    exercise = None
+    if isinstance(task.get("exercise"), str) and task.get("exercise"):
+        exercise = exercise_check(vault, task)
+    key_audit_result = None
+    if task_id and os.path.isfile(_key_path(vault, task_id)):
+        key_audit_result = key_audit(vault, task, cfg, complete=complete)
+    problems = list((exercise or {}).get("problems") or [])
+    problems += list((key_audit_result or {}).get("problems") or [])
+    notes = list((key_audit_result or {}).get("notes") or [])
+    if problems:
+        status = "fail"
+    elif key_audit_result and key_audit_result.get("status") == "error":
+        status = "error"
+    else:
+        status = "ok"
+    record = {
+        "task": task_id,
+        "at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "status": status,
+        "exercise": exercise,
+        "key_audit": key_audit_result,
+        "problems": problems,
+        "notes": notes,
+    }
+    folder = os.path.join(vault, "_system", "gate")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, task_id + ".json"), "w", encoding="utf-8") as fh:
+        json.dump(record, fh, indent=1, ensure_ascii=False)
+        fh.write("\n")
+    return record
+
+
+def touched_tasks(vault, since, before_ids):
+    state = _read_state(vault)
+    before = set(before_ids or ())
+    touched = []
+    for topic in state.get("topics") or []:
+        if not isinstance(topic, dict):
+            continue
+        path = topic.get("path") if isinstance(topic.get("path"), str) else ""
+        for task in topic.get("queue") or []:
+            if not isinstance(task, dict):
+                continue
+            task_id = task.get("id")
+            if not isinstance(task_id, str) or not task_id:
+                continue
+            found = task_id not in before
+            if not found:
+                candidates = [os.path.join(vault, "_system", "keys", path, task_id + ".md")]
+                rel = task.get("unit")
+                if isinstance(rel, str) and rel:
+                    candidates.append(os.path.join(vault, *[p for p in rel.split("/") if p]))
+                exercise = _exercise_folder(vault, task.get("exercise"))
+                if exercise:
+                    for root, dirs, files in os.walk(exercise):
+                        dirs[:] = [name for name in dirs if name != "trace"]
+                        candidates.extend(os.path.join(root, name) for name in files)
+                for candidate in candidates:
+                    try:
+                        if os.path.getmtime(candidate) >= since:
+                            found = True
+                            break
+                    except OSError:
+                        continue
+            if found:
+                touched.append(task_id)
+    return touched

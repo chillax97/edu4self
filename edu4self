@@ -8,6 +8,7 @@
     ./edu4self uninstall             stop doing that (your files stay)
     ./edu4self restart | status      restart the service / show what's running
     ./edu4self check                 validate state.json and every link in the vault (Claude runs this)
+    ./edu4self gate                  check authored exercises and answer keys before the learner meets them
     ./edu4self progress              print per-skill levels, due dates and task readiness from grades (read-only)
     ./edu4self migrate               move state.json to schema 2: history and regions live in grades.jsonl
     ./edu4self doctor                check everything and say how to fix what's wrong
@@ -189,6 +190,51 @@ def cmd_check(args):
     c = check_config(vault)
     g = check_grading(vault)
     return 0 if a.returncode == 0 and b.returncode == 0 and c and g else 1
+
+
+def cmd_gate(args):
+    vault = need_vault(resolve(args)[0])
+    import gate
+    try:
+        with open(os.path.join(vault, "_system", "config.json"), encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    except (OSError, ValueError):
+        cfg = {}
+    if not isinstance(cfg, dict):
+        cfg = {}
+    ids = list(dict.fromkeys(args.task or []))
+    if not args.task:
+        try:
+            with open(os.path.join(vault, "_system", "state.json"), encoding="utf-8") as fh:
+                state = json.load(fh)
+        except (OSError, ValueError):
+            state = {}
+        for topic in (state.get("topics") if isinstance(state, dict) else None) or []:
+            if not isinstance(topic, dict):
+                continue
+            for task in topic.get("queue") or []:
+                if not isinstance(task, dict) or task.get("status") not in ("todo", "locked"):
+                    continue
+                if not (task.get("exercise") or task.get("unit")):
+                    continue
+                if isinstance(task.get("id"), str) and task["id"] not in ids:
+                    ids.append(task["id"])
+    failed = False
+    for task_id in ids:
+        try:
+            record = gate.gate_task(vault, task_id, cfg)
+        except KeyError:
+            print("%s: ERROR: unknown task" % task_id)
+            continue
+        status = record.get("status")
+        if status == "ok":
+            print("%s: OK" % task_id)
+        elif status == "fail":
+            failed = True
+            print("%s: FAILED: %s" % (task_id, "; ".join(record.get("problems") or [])))
+        else:
+            print("%s: ERROR: %s" % (task_id, "; ".join(record.get("notes") or [])))
+    return 1 if failed else 0
 
 
 def check_grading(vault):
@@ -981,6 +1027,8 @@ def main(argv=None):
                     ("status", "what's running"), ("check", "validate the vault"), ("doctor", "check everything"),
                     ("open", "open the dashboard")):
         common(sub.add_parser(name, help=h))
+    p = common(sub.add_parser("gate", help="check authored exercises and answer keys"))
+    p.add_argument("--task", action="append", help="a task id to gate (repeatable)")
     p = common(sub.add_parser("progress", help="compute progress from grades (read-only)"))
     p.add_argument("--topic", help="only this topic id")
     p.add_argument("--now", help="compute as of this ISO 8601 time with an offset")
@@ -1003,7 +1051,8 @@ def main(argv=None):
             print("Try it with:    ./edu4self serve --vault %s --port %d --open" % (shell_quote(vault), port))
         return 0
     return {"setup": cmd_setup, "serve": cmd_serve, "install": cmd_install, "uninstall": cmd_uninstall,
-            "restart": cmd_restart, "status": cmd_status, "check": cmd_check, "progress": cmd_progress,
+            "restart": cmd_restart, "status": cmd_status, "check": cmd_check, "gate": cmd_gate,
+            "progress": cmd_progress,
             "migrate": cmd_migrate, "ingest": cmd_ingest, "doctor": cmd_doctor, "open": cmd_open,
             "mcp": cmd_mcp}[args.cmd](args)
 
