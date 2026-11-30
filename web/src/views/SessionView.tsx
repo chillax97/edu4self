@@ -660,6 +660,13 @@ function ProduceForm({
               {grading ? "Checking against answer key…" : "Check answer"}
             </button>
           </div>
+          {grading && (
+            <div className="card grade-slot" data-testid="grade-pending" aria-live="polite">
+              <div className="card-body">
+                <p className="muted">Checking against the answer key…</p>
+              </div>
+            </div>
+          )}
           {pending && !grading && (
             <div className="card" data-testid="grade-result">
               <div className="card-body">
@@ -668,7 +675,7 @@ function ProduceForm({
             </div>
           )}
           {grade !== null && (
-            <div className="stack" data-testid="grade-result">
+            <div className="stack grade-slot" data-testid="grade-result">
               <VerdictBanner grade={grade} />
               <p>{grade.detail}</p>
               <GradeChecklist grade={grade} />

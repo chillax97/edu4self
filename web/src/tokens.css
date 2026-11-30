@@ -821,6 +821,10 @@ textarea {
   font-weight: 700;
 }
 
+.grade-slot {
+  min-height: 360px;
+}
+
 .socratic-panel {
   display: flex;
   flex-direction: column;
