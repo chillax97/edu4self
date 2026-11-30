@@ -5,6 +5,31 @@ versions follow [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+## 2.0.0 - 2026-12-01
+
+A rebuild. The dashboard grades your answers itself, and the tutor only writes lessons. v1 stays available at the git
+tag `v1-archive`.
+
+### Added
+
+- The dashboard grades each answer with a fast model against the answer key the tutor wrote before you answered. It
+  asks one follow-up question when a point is unclear, and asks about what you missed without giving the answer.
+  Grading works with Claude Code, Codex CLI, Gemini CLI or an API key in `~/.config/edu4self/llm.json`.
+- A new dashboard with four screens: Session, Skill map, Topics and History. A lesson is a sequence of steps:
+  predict, explain, a worked example, a blank to fill, then questions answered with the lesson hidden.
+- Skill levels come from graded evidence. A level drops back when you haven't shown it for a while, and the
+  dashboard asks a short recall question days later.
+- Lessons are checked before they reach you: an exercise's starter must fail its checker and the tutor's own
+  solution in `_system/solutions` must pass, and a model flags answer-key points the question never asks for. The
+  tutor gets one try to fix a problem. Run it yourself with `edu4self gate`.
+- The tutor panel writes lessons from the dashboard with the Deep model setting (Claude Code only).
+- `setup` names the coding agent it found and says how to start your first lesson with it.
+
+### Removed
+
+- The five rooms and the classic view, music and soundscapes, bar voices and lines, printable cards, gifts, email
+  recaps and `edu4self mail`. The `bar.*`, `music.*`, `theme` and `stream.*` settings are ignored.
+
 ## 1.7.0 - 2026-11-21
 
 ### Fixed

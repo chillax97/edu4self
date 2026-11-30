@@ -50,7 +50,7 @@ import progress
 PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
             "font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; "
             "frame-src 'self'; base-uri 'none'; form-action 'self'")
-VERSION = "1.7.0"
+VERSION = "2.0.0"
 
 HOST = "127.0.0.1"
 MAX_BODY = 64 * 1024
