@@ -7,6 +7,7 @@ export interface TopBarProps {
   onTabChange: (tab: NavTab) => void;
   config: ConfigData;
   activeTaskId: string | null;
+  learnerName: string;
   streakDays: number;
   keepsakes: KeepsakeItem[];
   authorBusy: boolean;
@@ -27,6 +28,7 @@ export function TopBar({
   onTabChange,
   config,
   activeTaskId,
+  learnerName,
   streakDays,
   keepsakes,
   authorBusy,
@@ -39,6 +41,16 @@ export function TopBar({
       <span className="brand">
         <span className="brand-mark">e4</span>
         edu4self
+        {learnerName !== "" && (
+          <span
+            className="muted"
+            data-testid="learner-name"
+            style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-sm)", fontWeight: 400 }}
+          >
+            {" · "}
+            {learnerName}
+          </span>
+        )}
       </span>
       <nav className="nav-tabs" role="tablist" aria-label="Views">
         {TABS.map((item) => (
