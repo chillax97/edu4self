@@ -117,8 +117,10 @@ a {
   text-decoration: none;
 }
 
-a:hover {
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  a:hover {
+    text-decoration: underline;
+  }
 }
 
 button,
@@ -201,8 +203,10 @@ textarea {
   transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
 
-.nav-tab:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .nav-tab:hover {
+    color: var(--ink);
+  }
 }
 
 .nav-tab[aria-selected="true"] {
@@ -321,8 +325,10 @@ textarea {
     transform var(--speed) var(--ease);
 }
 
-.btn:hover {
-  background: var(--surface-sunken);
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover {
+    background: var(--surface-sunken);
+  }
 }
 
 .btn:active {
@@ -341,8 +347,10 @@ textarea {
   color: #ffffff;
 }
 
-.btn-primary:hover {
-  background: #1d4ed8;
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover {
+    background: #1d4ed8;
+  }
 }
 
 .btn-success {
@@ -351,8 +359,10 @@ textarea {
   color: #ffffff;
 }
 
-.btn-success:hover {
-  background: #047857;
+@media (hover: hover) and (pointer: fine) {
+  .btn-success:hover {
+    background: #047857;
+  }
 }
 
 .btn-danger {
@@ -361,8 +371,10 @@ textarea {
   color: #ffffff;
 }
 
-.btn-danger:hover {
-  background: #b91c1c;
+@media (hover: hover) and (pointer: fine) {
+  .btn-danger:hover {
+    background: #b91c1c;
+  }
 }
 
 .btn-ghost {
@@ -371,9 +383,11 @@ textarea {
   color: var(--ink-muted);
 }
 
-.btn-ghost:hover {
-  background: var(--surface-sunken);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .btn-ghost:hover {
+    background: var(--surface-sunken);
+    color: var(--ink);
+  }
 }
 
 .btn-sm {
@@ -394,9 +408,11 @@ textarea {
   cursor: pointer;
 }
 
-.icon-button:hover {
-  color: var(--ink);
-  background: var(--surface-sunken);
+@media (hover: hover) and (pointer: fine) {
+  .icon-button:hover {
+    color: var(--ink);
+    background: var(--surface-sunken);
+  }
 }
 
 .pill {
@@ -899,8 +915,10 @@ textarea {
   transition: stroke var(--speed) var(--ease), fill var(--speed) var(--ease);
 }
 
-.dag-node:hover rect {
-  stroke: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .dag-node:hover rect {
+    stroke: var(--ink);
+  }
 }
 
 .dag-node[data-state="done"] rect {
@@ -1395,8 +1413,10 @@ textarea {
   transition: border-color var(--speed) var(--ease), background var(--speed) var(--ease);
 }
 
-.skill-chip:hover {
-  border-color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .skill-chip:hover {
+    border-color: var(--ink);
+  }
 }
 
 .skill-chip[data-selected="true"] {
@@ -1500,9 +1520,11 @@ textarea {
   background: var(--surface);
 }
 
-.link-pill:hover {
-  border-color: var(--cobalt);
-  color: var(--cobalt-ink);
+@media (hover: hover) and (pointer: fine) {
+  .link-pill:hover {
+    border-color: var(--cobalt);
+    color: var(--cobalt-ink);
+  }
 }
 
 .skill-locked-note {
