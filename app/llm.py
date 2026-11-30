@@ -372,6 +372,12 @@ def claude_args(prompt, resume, kind="chat"):
         args += ["--plugin-dir", os.path.join(ENGINE, "plugin")]
     if resume:
         args += ["--resume", resume]
+    if kind not in FENCED:
+        cfg = _read_cfg(ROOT) if ROOT else {}
+        deep = cfg.get("llm") if isinstance(cfg, dict) else None
+        deep = deep.get("deep_model") if isinstance(deep, dict) else None
+        if isinstance(deep, str) and deep:
+            args += ["--model", deep]
     return args
 
 
