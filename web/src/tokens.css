@@ -51,8 +51,9 @@
   --page-width: 1180px;
   --inspector-width: 340px;
   --topbar-height: 64px;
-  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
   --speed: 160ms;
+  --speed-exit: 120ms;
 }
 
 *,
@@ -331,8 +332,10 @@ textarea {
   }
 }
 
-.btn:active {
-  transform: translateY(1px);
+.btn:active,
+.choice:active,
+.icon-button:active {
+  transform: scale(0.97);
 }
 
 .btn:disabled {
@@ -406,6 +409,7 @@ textarea {
   background: var(--surface);
   color: var(--ink-muted);
   cursor: pointer;
+  transition: transform var(--speed) var(--ease);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -734,6 +738,7 @@ textarea {
   background: var(--surface);
   font-size: var(--text-sm);
   cursor: pointer;
+  transition: transform var(--speed) var(--ease);
 }
 
 .choice[data-selected="true"] {
@@ -1616,7 +1621,6 @@ textarea {
   height: 100%;
   border-radius: var(--radius-pill);
   background: var(--emerald);
-  transition: width var(--speed) var(--ease);
 }
 
 .history-view {
@@ -1724,6 +1728,13 @@ textarea {
   z-index: 90;
   background: rgba(28, 25, 23, 0.28);
   backdrop-filter: blur(2px);
+  transition: opacity var(--speed) var(--ease);
+}
+
+.drawer-backdrop[data-state="closed"] {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--speed-exit);
 }
 
 .drawer {
@@ -1738,22 +1749,28 @@ textarea {
   background: var(--surface);
   border-left: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
-  animation: drawer-in var(--speed) var(--ease);
+  transition: transform var(--speed) var(--ease), opacity var(--speed) var(--ease);
+}
+
+.drawer[data-state="closed"] {
+  transform: translateX(24px);
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--speed-exit);
+}
+
+@starting-style {
+  .drawer {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  .drawer-backdrop {
+    opacity: 0;
+  }
 }
 
 .drawer:focus {
   outline: none;
-}
-
-@keyframes drawer-in {
-  from {
-    transform: translateX(24px);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
 }
 
 .drawer-header {
@@ -2048,23 +2065,19 @@ textarea {
   }
 }
 
-@keyframes drawer-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .drawer {
-    animation-name: drawer-fade;
-  }
-  .btn:active {
+  .drawer,
+  .drawer[data-state="closed"] {
     transform: none;
   }
-  .progress-bar-fill {
-    transition: none;
+  @starting-style {
+    .drawer {
+      transform: none;
+    }
+  }
+  .btn:active,
+  .choice:active,
+  .icon-button:active {
+    transform: none;
   }
 }

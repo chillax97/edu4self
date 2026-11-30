@@ -43,7 +43,7 @@ export function AuthorDrawer({
   onDone,
   onBusyChange,
 }: AuthorDrawerProps): ReactElement | null {
-  const drawerRef = useDrawer(open, onClose);
+  const drawer = useDrawer(open, onClose);
   const [author, setAuthor] = useState<AuthorState | null>(null);
   const [events, setEvents] = useState<AuthorEvent[]>([]);
   const [kind, setKind] = useState<AuthorStart["kind"]>(initialKind ?? "chat");
@@ -101,7 +101,7 @@ export function AuthorDrawer({
   useEffect(() => {
     if (logRef.current !== null) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [events]);
-  if (!open) return null;
+  if (!drawer.mounted) return null;
   const busy = author?.busy ?? false;
   const unavailable = author !== null && (!author.available || author.problem !== null);
   const run = async (): Promise<void> => {
@@ -151,8 +151,8 @@ export function AuthorDrawer({
 
   return (
     <>
-      <div className="drawer-backdrop" onClick={onClose} />
-      <aside ref={drawerRef} tabIndex={-1} className="drawer" data-testid="author-drawer" aria-label="Author">
+      <div className="drawer-backdrop" data-state={drawer.state} onClick={onClose} />
+      <aside ref={drawer.ref} tabIndex={-1} className="drawer" data-state={drawer.state} data-testid="author-drawer" aria-label="Author">
         <header className="drawer-header">
           <h2 className="card-title">Author</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>

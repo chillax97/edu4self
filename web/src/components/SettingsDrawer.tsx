@@ -70,7 +70,7 @@ function providerBadge(providers: ProvidersResponse | null, id: ProviderName): s
 }
 
 export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps): ReactElement | null {
-  const drawerRef = useDrawer(open, onClose);
+  const drawer = useDrawer(open, onClose);
   const [baseConfig, setBaseConfig] = useState<ConfigData | null>(null);
   const [form, setForm] = useState<SettingsForm | null>(null);
   const [providers, setProviders] = useState<ProvidersResponse | null>(null);
@@ -108,7 +108,7 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!drawer.mounted) return null;
 
   function update<Key extends keyof SettingsForm>(key: Key, value: SettingsForm[Key]): void {
     setForm((previous) => (previous === null ? previous : { ...previous, [key]: value }));
@@ -163,8 +163,8 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
 
   return (
     <>
-      <div className="drawer-backdrop" onClick={onClose} />
-      <aside ref={drawerRef} tabIndex={-1} className="drawer" data-testid="settings-drawer" aria-label="Settings">
+      <div className="drawer-backdrop" data-state={drawer.state} onClick={onClose} />
+      <aside ref={drawer.ref} tabIndex={-1} className="drawer" data-state={drawer.state} data-testid="settings-drawer" aria-label="Settings">
         <header className="drawer-header">
           <h2 className="card-title">Settings</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>Close</button>
