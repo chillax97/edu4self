@@ -2088,3 +2088,42 @@ textarea {
     transform: none;
   }
 }
+
+.skill-chip[data-level-rose="true"] {
+  position: relative;
+  isolation: isolate;
+}
+
+.skill-chip[data-level-rose="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--emerald);
+  transform-origin: left center;
+  opacity: 0;
+  pointer-events: none;
+  animation: level-rise 300ms var(--ease) both;
+}
+
+@keyframes level-rise {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.28;
+  }
+  70% {
+    transform: scaleX(1);
+    opacity: 0.28;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skill-chip[data-level-rose="true"]::after {
+    animation: none;
+  }
+}

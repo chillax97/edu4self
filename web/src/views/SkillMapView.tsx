@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { postInbox } from "../api";
 import { layoutSkillDag, resolveSkillAction } from "../layoutGraph";
+import { useLevelRises } from "../seenLevels";
 import type { DagNode, SkillVisualState } from "../layoutGraph";
 import type {
   AuthorStart,
@@ -442,6 +443,13 @@ function LinkedJourney({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [skipBusy, setSkipBusy] = useState(false);
   const [skipError, setSkipError] = useState<string | null>(null);
+  const skillLevels = useMemo(() => {
+    const skills = data.derived.progress.topics[topic.id]?.skills ?? {};
+    const levels: Record<string, number> = {};
+    for (const [id, entry] of Object.entries(skills)) levels[id] = entry.level;
+    return levels;
+  }, [data, topic.id]);
+  const risen = useLevelRises(topic.id, skillLevels);
 
   const todayIso =
     data.server.now.length >= 10 ? data.server.now.slice(0, 10) : new Date().toISOString().slice(0, 10);
@@ -576,6 +584,7 @@ function LinkedJourney({
                     data-state={node.state}
                     data-selected={focusId === node.id}
                     data-testid={`skill-chip-${node.id}`}
+                    data-level-rose={risen.has(node.id) ? "true" : undefined}
                     onClick={() => setSelectedId(node.id)}
                   >
                     <span className="skill-chip-dot" aria-hidden="true" />
