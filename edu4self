@@ -975,15 +975,24 @@ def cmd_setup(args):
     if not args.no_service:
         rc = cmd_install(argparse.Namespace(vault=vault, port=port))
     installed = False
+    agent = None
     if plugin:
         print("\nInstalling the tutor plugin for Claude Code:")
         installed = install_plugin(claude)
     elif not claude:
-        print("\nClaude Code is needed: it's the tutor that writes your lessons and grades your work.")
-        print("Install it from https://claude.com/claude-code, then do step 1 below.")
+        import llm
+        found = {p["id"]: p["installed"] for p in llm.detect_providers()}
+        agent = next((name for name in ("codex", "gemini") if found.get(name)), None)
+        if agent == "codex":
+            print("\nAnswers will be graded with Codex CLI, and lessons are written by running it in the vault.")
+        elif agent == "gemini":
+            print("\nAnswers will be graded with Gemini CLI, and lessons are written by running it in the vault.")
+        else:
+            print("\nNo coding agent found. Install one of Claude Code (https://claude.com/claude-code), "
+                  "Codex CLI or Gemini CLI: it writes your lessons and grades your answers.")
     print("\nNext:")
     n = 1
-    if not installed:
+    if not installed and not agent:
         print("  1. Give Claude the tutor skills (once):")
         print_plugin_steps()
         n = 2
@@ -992,7 +1001,7 @@ def cmd_setup(args):
         print("  %d. Start the dashboard, and keep that terminal open while you study:  ./edu4self serve --open" % n)
         n += 1
     print("  %d. Open the dashboard:   http://127.0.0.1:%d/" % (n, port))
-    print("  %d. Work from your vault: cd %s && claude" % (n + 1, shell_quote(vault)))
+    print("  %d. Work from your vault: cd %s && %s" % (n + 1, shell_quote(vault), agent or "claude"))
     if running and not args.no_open:
         webbrowser.open("http://127.0.0.1:%d/" % port)
     return 0

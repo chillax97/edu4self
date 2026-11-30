@@ -1003,11 +1003,12 @@ class SetupPluginTest(unittest.TestCase):
         self.assertIn("✗", line)
         self.assertIn("claude plugin install edu4self@edu4self", line)
 
-    def test_no_claude_prints_the_steps_and_says_claude_is_needed(self):
-        self.env["EDU4SELF_CLAUDE"] = os.path.join(self.tmp, "no-such-claude")
+    def test_no_agent_prints_the_steps_and_names_the_agents(self):
+        for key in ("EDU4SELF_CLAUDE", "EDU4SELF_CODEX", "EDU4SELF_GEMINI"):
+            self.env[key] = os.path.join(self.tmp, "no-such-agent")
         out = self.setup()
         self.assertEqual(self.calls(), [])
-        self.assertIn("Claude Code is needed", out)
+        self.assertIn("No coding agent found", out)
         self.assertIn("claude plugin install edu4self@edu4self", out)
         self.assertNotIn("Install the tutor plugin now", out)
 
