@@ -2021,3 +2021,24 @@ textarea {
     width: 100%;
   }
 }
+
+@keyframes drawer-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer {
+    animation-name: drawer-fade;
+  }
+  .btn:active {
+    transform: none;
+  }
+  .progress-bar-fill {
+    transition: none;
+  }
+}
