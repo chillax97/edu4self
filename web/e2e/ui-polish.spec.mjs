@@ -41,10 +41,6 @@ function base(port) {
   return 'http://127.0.0.1:' + port + '/';
 }
 
-function shellQuote(value) {
-  return "'" + String(value).replace(/'/g, "'\\''") + "'";
-}
-
 function reasonOf(error) {
   const message = error && error.message ? error.message : String(error);
   return message.replace(/\s+/g, ' ').slice(0, 700);
@@ -96,9 +92,9 @@ setTimeout(() => out(reply), ${STUB_DELAY});
 function writeFakeClaude(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const script = path.join(dir, 'fake-claude.mjs');
-  const wrapper = path.join(dir, 'fake-claude');
+  const wrapper = path.join(dir, 'fake-claude.py');
   fs.writeFileSync(script, FAKE_SOURCE);
-  fs.writeFileSync(wrapper, '#!/bin/sh\nexec ' + shellQuote(process.execPath) + ' ' + shellQuote(script) + ' "$@"\n');
+  fs.writeFileSync(wrapper, 'import subprocess, sys\nsys.exit(subprocess.call([' + JSON.stringify(process.execPath) + ', ' + JSON.stringify(script) + '] + sys.argv[1:]))\n');
   fs.chmodSync(script, 0o755);
   fs.chmodSync(wrapper, 0o755);
   return wrapper;
