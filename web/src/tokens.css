@@ -1719,6 +1719,10 @@ textarea {
   animation: drawer-in var(--speed) var(--ease);
 }
 
+.drawer:focus {
+  outline: none;
+}
+
 @keyframes drawer-in {
   from {
     transform: translateX(24px);

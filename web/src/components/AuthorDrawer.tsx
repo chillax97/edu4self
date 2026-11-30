@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { useDrawer } from "./useDrawer";
 import { getAuthor, postAuthor, resetAuthor, stopAuthor } from "../api";
 import type { AuthorEvent, AuthorStart, AuthorState } from "../types";
 export interface AuthorDrawerProps {
@@ -42,6 +43,7 @@ export function AuthorDrawer({
   onDone,
   onBusyChange,
 }: AuthorDrawerProps): ReactElement | null {
+  const drawerRef = useDrawer(open, onClose);
   const [author, setAuthor] = useState<AuthorState | null>(null);
   const [events, setEvents] = useState<AuthorEvent[]>([]);
   const [kind, setKind] = useState<AuthorStart["kind"]>(initialKind ?? "chat");
@@ -150,7 +152,7 @@ export function AuthorDrawer({
   return (
     <>
       <div className="drawer-backdrop" onClick={onClose} />
-      <aside className="drawer" data-testid="author-drawer" aria-label="Author">
+      <aside ref={drawerRef} tabIndex={-1} className="drawer" data-testid="author-drawer" aria-label="Author">
         <header className="drawer-header">
           <h2 className="card-title">Author</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
+import { useDrawer } from "./useDrawer";
 import { getConfig, getProviders, postConfig } from "../api";
 import type { ConfigData, ProviderName, ProviderStatus, ProvidersResponse } from "../types";
 export interface SettingsDrawerProps {
@@ -69,6 +70,7 @@ function providerBadge(providers: ProvidersResponse | null, id: ProviderName): s
 }
 
 export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps): ReactElement | null {
+  const drawerRef = useDrawer(open, onClose);
   const [baseConfig, setBaseConfig] = useState<ConfigData | null>(null);
   const [form, setForm] = useState<SettingsForm | null>(null);
   const [providers, setProviders] = useState<ProvidersResponse | null>(null);
@@ -162,7 +164,7 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
   return (
     <>
       <div className="drawer-backdrop" onClick={onClose} />
-      <aside className="drawer" data-testid="settings-drawer" aria-label="Settings">
+      <aside ref={drawerRef} tabIndex={-1} className="drawer" data-testid="settings-drawer" aria-label="Settings">
         <header className="drawer-header">
           <h2 className="card-title">Settings</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>Close</button>
