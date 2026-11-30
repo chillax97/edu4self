@@ -542,6 +542,8 @@ function ProduceForm({
     setSocraticError(null);
     const message = socraticInput;
     const history = socraticHistory;
+    setSocraticHistory([...history, { role: "learner", text: message }]);
+    setSocraticInput("");
     try {
       const response = await postSocratic({ attempt: attemptId, message, history });
       const nextTurns: SocraticTurn[] = [
@@ -550,8 +552,9 @@ function ProduceForm({
         { role: "tutor", text: response.probe },
       ];
       setSocraticHistory(nextTurns);
-      setSocraticInput("");
     } catch (err) {
+      setSocraticHistory(history);
+      setSocraticInput(message);
       setSocraticError(errorText(err));
     } finally {
       setSocraticBusy(false);
@@ -720,6 +723,11 @@ function ProduceForm({
                       </div>
                     ),
                   )}
+                  {socraticBusy && (
+                    <div className="socratic-turn" data-role="tutor" data-testid="socratic-pending" aria-live="polite">
+                      …
+                    </div>
+                  )}
                   <label className="field">
                     <span className="field-label">Ask the tutor for a hint</span>
                     <input
@@ -738,7 +746,7 @@ function ProduceForm({
                       disabled={socraticBusy || learnerTurns >= 2 || socraticInput.trim().length === 0}
                       onClick={() => void sendSocratic()}
                     >
-                      {socraticBusy ? "Thinking…" : "Send"}
+                      Send
                     </button>
                     <button className="btn btn-ghost" type="button" onClick={resetForRetry}>
                       Try again

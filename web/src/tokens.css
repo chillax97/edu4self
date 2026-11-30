@@ -841,6 +841,7 @@ textarea {
 
 .socratic-turn[data-role="tutor"] {
   border-left: 2px solid var(--cobalt);
+  min-height: calc(2lh + 2 * var(--space-2));
 }
 
 .skill-map {
