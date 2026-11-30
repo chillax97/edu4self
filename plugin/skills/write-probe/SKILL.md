@@ -25,8 +25,8 @@ checkpoint on one passed lesson, a few units after it. Write it for: $ARGUMENTS
    - **Rules**: from memory, nothing looked up, no running code, no AI, unless the rules say so;
    - **Questions**, numbered;
    - a last line: submit the answers from the dashboard, then press Grade.
-   Words stay plain. A probe is a measurement, so it wears no room jokes; the room's look comes from
-   the dashboard.
+   Words stay plain. A probe is a measurement, so keep any jokes out; the dashboard supplies the
+   page.
 4. **Write the answer key** at `_system/keys/<topic path>/<task-id>.md`, in the format of PROTOCOL.md
    section 7, before any answer exists: per question, one `Skill:` line naming its atom's skill (or
    `Skill: none` for a habit or goal question), the required points (each checkable yes or no),

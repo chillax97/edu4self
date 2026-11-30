@@ -19,7 +19,6 @@ Thanks for wanting to help. edu4self is deliberately small. Good contributions k
 - **Product first.** A change to the engine is for everyone who uses edu4self, not for one person's
   setup. Personal taste (names, jokes, topics, goals) belongs in that person's vault config; engine
   defaults suit a stranger. See [AGENTS.md](AGENTS.md#product-first).
-- **Keep both views.** A feature that shows data should work in classic and in the bar.
 
 ## Setup
 
@@ -60,7 +59,7 @@ match). If you bump the version, change it in `app/server.py`, `plugin/.claude-p
 ## Updating (for users)
 
 `git pull && ./edu4self restart`, then `claude plugin marketplace update edu4self && claude plugin update edu4self@edu4self`
-for the tutor skills. The README's [Updating](README.md#updating) section is the user-facing version; keep both in step.
+for the tutor skills.
 
 ## Style
 

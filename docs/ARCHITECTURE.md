@@ -1,6 +1,6 @@
 # Architecture
 
-edu4self is a local-first Intelligent Tutoring System around one folder of plain files (the **vault**).
+edu4self is a local web dashboard around one folder of plain files (the **vault**).
 
 ```
  browser ──HTTP (127.0.0.1)──▶ app/server.py ──reads/writes──▶ vault/_system/*
