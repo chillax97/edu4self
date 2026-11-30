@@ -45,7 +45,9 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
      hint, smallest nudge first. The spec in the page gives Input, Output, two worked Examples and
      Constraints per function. Test the checker on a copy of the folder outside the vault (inside it
      the runs would land in the learner's work record): the starter fails, your solution passes, and
-     every Example's output is what you printed in the spec. Keep your solution out of the vault.
+     every Example's output is what you printed in the spec. Write the files that replace the starter
+     to `_system/solutions/<topic path>/<task-id>/`, with the same names. `_system/` is never served,
+     so the solution stays as private as the answer key.
    - **Redo** of a missed lesson: a new short page that re-teaches the gap the grade found, opening
      with a one-screen refresher of the original idea (no exercise answers in it), then new exercises
      on the same skill.
@@ -78,10 +80,12 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    few units later, a line under Changes. Recall questions from this lesson, once it passes, each get
    a `key` naming their key section (PROTOCOL.md section 3). Set `updated`, then run the check command
    from the vault's
-   `CLAUDE.md`. (From the dashboard panel there is no shell: the server runs the check after you
+   `CLAUDE.md`. Then run `edu4self gate --vault <vault> --task <id>` for each new task: it must print
+   `OK` for each. (From the dashboard panel there is no shell: the server runs both after you
    reply.)
 
 **Done when** the page opens from its task link, every exercise has a matching `submit` field and a
-section in the answer key, the check exits 0, and `PLAN.md` shows two units fully written: the learner's current one and the next.
+section in the answer key, the check exits 0, `edu4self gate --vault <vault> --task <id>` prints `OK`
+for each new task, and `PLAN.md` shows two units fully written: the learner's current one and the next.
 Tell the learner what the lesson is for in one line and give its link,
 `http://127.0.0.1:<port>/#submit=<task-id>`.

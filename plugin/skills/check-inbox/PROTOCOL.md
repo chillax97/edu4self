@@ -426,6 +426,11 @@ except Exception:
 Each run then writes `<exercise>/trace/<time>-run.json`: the arguments, how long it took, the exit
 code, everything the checker printed and a copy of the learner's file(s) at that moment.
 
+**The reference solution.** Keep a solved copy in `_system/solutions/<topic path>/<task-id>/`,
+holding only the files that replace the starter files, with the same names. `_system/` is never
+served, so it stays as private as the answer key. `edu4self gate` lays it over a fresh copy of the
+exercise to prove the checker passes.
+
 **Hints.** Write `HINTS.md` with one `## ` heading per hint (`## 2 · running_total`), in order. The
 dashboard shows the headings and opens one hint at a time; each one opened writes
 `<exercise>/trace/<time>-hint-<n>.json`. Tell the learner to open hints from the dashboard (the Hints

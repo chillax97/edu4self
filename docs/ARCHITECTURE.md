@@ -110,6 +110,13 @@ All routes require `Host: 127.0.0.1:<port>` or `localhost:<port>`. POSTs from an
 `llm.provider` defaults to `"auto"` (prefers `claude` → `codex` → `gemini` → `api` among ready
 providers), or can be pinned to any one provider in `_system/config.json`.
 
+3. **Authoring gate (`app/gate.py`)** — after every `chat` or `topic` authoring run the server checks
+   each task the run touched, and `edu4self gate` does the same from a terminal: the exercise's
+   starter must fail and its `_system/solutions/` reference must pass on copies outside the vault,
+   and three fast-tier blind reads of the answer key flag a Required point when 2 of 3 agree the
+   question never asks for it. Results go to `_system/gate/<task-id>.json`; a failure from the
+   dashboard gets one automatic repair run.
+
 ## Learner aids
 
 `/api/state` computes these server-side (read-only) inside `derived`:
