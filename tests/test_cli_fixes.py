@@ -155,7 +155,7 @@ class ReadmeSetupTest(unittest.TestCase):
         return text[start:end if end > 0 else None]
 
     def test_every_setup_section_gives_the_windows_form_too(self):
-        for title in ("Quick start", "Set it up yourself", "Everyday commands"):
+        for title in ("Set it up",):
             body = self.section(title)
             self.assertIn("./edu4self", body)
             self.assertIn("python edu4self", body, "%s says ./edu4self, which PowerShell can't run" % title)
@@ -165,7 +165,7 @@ class ReadmeSetupTest(unittest.TestCase):
 
     def test_the_clone_goes_to_the_home_folder(self):
         # not Documents, Desktop or Downloads, which macOS may keep a login service out of
-        for title in ("Quick start", "Set it up yourself"):
+        for title in ("Set it up",):
             self.assertIn("cd ~", self.section(title), title)
 
 

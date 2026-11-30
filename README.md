@@ -2,7 +2,7 @@
 
 A local web dashboard and a folder of plain files where you learn a technical topic by doing short lessons and answering questions from memory. A coding agent you already pay for writes the lessons and the answer keys.
 
-![A lesson's closed-book questions on the dashboard](docs/images/session.png)
+![The dashboard: a lesson's first step, with the top bar for Session, Skill Map, Topics, History, Focus, Author and Settings](docs/images/session.png)
 
 ## How it works
 
@@ -14,7 +14,7 @@ A local web dashboard and a folder of plain files where you learn a technical to
 
 ## What you need
 
-- Python 3.9 or newer.
+- Python 3.9 or newer. On a fresh Mac, the first `git` or `python3` command asks to install the Command Line Tools; say yes.
 - A browser.
 - One coding agent:
   - Claude Code grades answers and writes lessons from the dashboard's Author panel.
@@ -31,10 +31,13 @@ Claude Code and Codex were tested live. Gemini CLI was not. The grading model is
 ## Set it up
 
 ```sh
+cd ~
 git clone --depth 1 https://github.com/chillax97/edu4self.git
 cd edu4self
-./edu4self setup --vault ~/learn --name "Kim"      # Windows: python edu4self setup ...
+./edu4self setup --vault ~/learn --name "Kim"
 ```
+
+On Windows, write `python edu4self` wherever this page says `./edu4self`, for example `python edu4self setup --vault ~/learn --name "Kim"`. Clone into your home folder, not Documents, Desktop or Downloads: macOS can keep the login service out of those.
 
 `setup` makes the vault with a small example topic, starts the dashboard, opens your browser, and starts it at login. Skip the login service with `--no-service`, or skip the Claude Code plugin with `--no-plugin`. When `claude` is on your PATH, `setup` installs the plugin for you. With `--no-service`, nothing runs until you start it: run `./edu4self serve --open` and keep that terminal open.
 
