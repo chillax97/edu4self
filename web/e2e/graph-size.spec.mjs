@@ -12,6 +12,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
 const PYTHON = process.env.PYTHON || 'python3';
 const VIEWPORT = { width: 1280, height: 900 };
+const PAGE_WIDTH_VIEWPORT = { width: 1440, height: 1000 };
+const ONE_COLUMN_VIEWPORT = { width: 800, height: 900 };
 const EXAMPLE_TOPIC = 'how-learning-works';
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -510,11 +512,255 @@ async function checkCentered(page, label) {
   );
 }
 
+// Rule 4: the connections block (toggle, count, canvas) sits below the
+// two-column area and spans the full width of the Skill Map tab: its left edge
+// lines up with the milestone path's left edge and its right edge with the
+// skill inspector's right edge, within 2 px, at 1440x1000.
+async function checkConnectionsSpan(page, label) {
+  const metrics = await page.evaluate(() => {
+    const milestone = document.querySelector('[data-testid="milestone-path"]');
+    const connections = document.querySelector('.skill-connections');
+    const inspector = document.querySelector('[data-testid="skill-inspector"]');
+    if (milestone === null || connections === null || inspector === null) return null;
+    const box = (element) => {
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, width: rect.width, height: rect.height };
+    };
+    return {
+      milestone: box(milestone),
+      connections: box(connections),
+      inspector: box(inspector),
+    };
+  });
+  assert.ok(
+    metrics !== null,
+    label + ': expected .skill-connections, [data-testid="milestone-path"] and [data-testid="skill-inspector"]',
+  );
+  assert.ok(
+    metrics.milestone.width > 0 && metrics.inspector.width > 0 && metrics.connections.width > 0,
+    label + ': the milestone path, connections block and skill inspector must all be laid out',
+  );
+  const leftDelta = metrics.connections.left - metrics.milestone.left;
+  const rightDelta = metrics.connections.right - metrics.inspector.right;
+  assert.ok(
+    Math.abs(leftDelta) <= 2,
+    label +
+      ': .skill-connections must line up with the milestone path on the left, got left edges ' +
+      metrics.connections.left.toFixed(2) +
+      ' px and ' +
+      metrics.milestone.left.toFixed(2) +
+      ' px (delta ' +
+      leftDelta.toFixed(2) +
+      ' px)',
+  );
+  assert.ok(
+    Math.abs(rightDelta) <= 2,
+    label +
+      ': .skill-connections must line up with the skill inspector on the right, got right edges ' +
+      metrics.connections.right.toFixed(2) +
+      ' px and ' +
+      metrics.inspector.right.toFixed(2) +
+      ' px (delta ' +
+      rightDelta.toFixed(2) +
+      ' px)',
+  );
+}
+
+async function inspectorState(page) {
+  return page.evaluate(() => {
+    const element = document.querySelector('[data-testid="skill-inspector"]');
+    if (element === null) return null;
+    const rect = element.getBoundingClientRect();
+    return {
+      top: rect.top,
+      bottom: rect.bottom,
+      height: window.innerHeight,
+      text: element.innerText || element.textContent || '',
+    };
+  });
+}
+
+// Rule 5: clicking or pressing Enter on a graph node selects that skill and
+// scrolls the skill inspector into view (its top lands inside the viewport).
+// Clicking a skill chip above does not scroll the page.
+async function checkNodeSelectionReveal(page, label) {
+  const nodes = page.locator('[data-testid^="skill-node-"]');
+  const nodeCount = await nodes.count();
+  assert.ok(nodeCount >= 3, label + ': expected at least three graph nodes, got ' + nodeCount);
+
+  // A chip click selects a skill but leaves the page scroll position alone.
+  const chip = page.locator('[data-testid^="skill-chip-"]').first();
+  assert.ok(
+    (await page.locator('[data-testid^="skill-chip-"]').count()) > 0,
+    label + ': expected at least one skill chip above the graph',
+  );
+  await chip.scrollIntoViewIfNeeded();
+  await delay(200);
+  const beforeChip = await page.evaluate(() => window.scrollY);
+  await chip.click();
+  await delay(400);
+  const afterChip = await page.evaluate(() => window.scrollY);
+  assert.ok(
+    Math.abs(afterChip - beforeChip) <= 1,
+    label +
+      ': clicking a skill chip must not scroll the page, scrollY went from ' +
+      beforeChip +
+      ' to ' +
+      afterChip,
+  );
+
+  const insideViewport = (state) =>
+    state !== null && state.top >= -0.5 && state.top < state.height;
+
+  // A mouse click on a node selects it and brings the inspector into view.
+  const clicked = nodes.nth(1);
+  const clickedName = (await clicked.getAttribute('aria-label')) || '';
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await delay(200);
+  await clicked.click();
+  await waitUntil(
+    async () => (await clicked.getAttribute('data-selected')) === 'true',
+    10000,
+    100,
+    'the clicked graph node to be selected',
+  );
+  await waitUntil(
+    async () => insideViewport(await inspectorState(page)),
+    10000,
+    100,
+    'the skill inspector to scroll into view after a node click',
+  );
+  let state = await inspectorState(page);
+  assert.ok(
+    state !== null && state.text.includes(clickedName),
+    label +
+      ': the skill inspector must show the clicked skill "' +
+      clickedName +
+      '", got "' +
+      (state === null ? '' : state.text.replace(/\s+/g, ' ').slice(0, 200)) +
+      '"',
+  );
+
+  // Enter on a focused node selects it and brings the inspector into view too.
+  const pressed = nodes.nth(2);
+  const pressedName = (await pressed.getAttribute('aria-label')) || '';
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await delay(200);
+  await pressed.focus();
+  await page.keyboard.press('Enter');
+  await waitUntil(
+    async () => (await pressed.getAttribute('data-selected')) === 'true',
+    10000,
+    100,
+    'the Enter-pressed graph node to be selected',
+  );
+  await waitUntil(
+    async () => insideViewport(await inspectorState(page)),
+    10000,
+    100,
+    'the skill inspector to scroll into view after Enter on a node',
+  );
+  state = await inspectorState(page);
+  assert.ok(
+    state !== null && state.text.includes(pressedName),
+    label +
+      ': the skill inspector must show the Enter-selected skill "' +
+      pressedName +
+      '", got "' +
+      (state === null ? '' : state.text.replace(/\s+/g, ' ').slice(0, 200)) +
+      '"',
+  );
+}
+
+// Rule 6: the "N skills in this graph" count uses the same small text size as
+// the toggle button beside it (var(--text-sm)).
+async function checkCountTextSize(page, label) {
+  const sizes = await page.evaluate(() => {
+    const block = document.querySelector('.skill-connections');
+    const toggle = document.querySelector('[data-testid="toggle-all-connections"]');
+    if (block === null || toggle === null) return null;
+    const candidates = Array.from(block.querySelectorAll('span, p, div')).filter((element) =>
+      /skills in this graph/.test(element.textContent || ''),
+    );
+    // The deepest, last match is the count span itself rather than a wrapper.
+    const count = candidates[candidates.length - 1];
+    if (count === undefined) return null;
+    const fontSize = (element) => parseFloat(window.getComputedStyle(element).fontSize);
+    return {
+      countText: (count.textContent || '').trim(),
+      countSize: fontSize(count),
+      toggleSize: fontSize(toggle),
+    };
+  });
+  assert.ok(
+    sizes !== null,
+    label + ': expected a "skills in this graph" count and a toggle-all-connections button',
+  );
+  assert.ok(
+    Number.isFinite(sizes.countSize) && Number.isFinite(sizes.toggleSize),
+    label + ': both font sizes must be computable, got ' + JSON.stringify(sizes),
+  );
+  assert.ok(
+    Math.abs(sizes.countSize - sizes.toggleSize) < 0.05,
+    label +
+      ': the "' +
+      sizes.countText +
+      '" text must use the toggle button\'s text size, got ' +
+      sizes.countSize +
+      ' px versus ' +
+      sizes.toggleSize +
+      ' px',
+  );
+}
+
+// Rule 7: at 800x900 (the one-column layout) the connections block stays in the
+// same column as the rest of the page, so its left edge matches the milestone
+// path's left edge within 2 px.
+async function checkOneColumnAlignment(page, label) {
+  const metrics = await page.evaluate(() => {
+    const milestone = document.querySelector('[data-testid="milestone-path"]');
+    const connections = document.querySelector('.skill-connections');
+    if (milestone === null || connections === null) return null;
+    const milestoneRect = milestone.getBoundingClientRect();
+    const connectionsRect = connections.getBoundingClientRect();
+    return {
+      milestoneLeft: milestoneRect.left,
+      milestoneWidth: milestoneRect.width,
+      connectionsLeft: connectionsRect.left,
+      connectionsWidth: connectionsRect.width,
+    };
+  });
+  assert.ok(
+    metrics !== null,
+    label + ': expected .skill-connections and [data-testid="milestone-path"]',
+  );
+  assert.ok(
+    metrics.milestoneWidth > 0 && metrics.connectionsWidth > 0,
+    label + ': the milestone path and connections block must both be laid out',
+  );
+  const delta = metrics.connectionsLeft - metrics.milestoneLeft;
+  assert.ok(
+    Math.abs(delta) <= 2,
+    label +
+      ': in the one-column layout .skill-connections must line up with the milestone path, got left edges ' +
+      metrics.connectionsLeft.toFixed(2) +
+      ' px and ' +
+      metrics.milestoneLeft.toFixed(2) +
+      ' px (delta ' +
+      delta.toFixed(2) +
+      ' px)',
+  );
+}
+
 const TEST_NAMES = [
   'R1 wide: .dag-node-title renders at least 13 px tall',
   'R2 wide: .skill-map-canvas scrolls sideways and the page does not',
   'R1 narrow: .dag-node-title renders at least 13 px tall',
   'R3 narrow: the graph is centered in .skill-map-canvas',
+  'R4 wide page: .skill-connections spans from the milestone path to the skill inspector',
+  'R5 wide page: a node click or Enter selects and reveals the inspector; a chip click does not scroll',
+  'R6 wide page: the skill count text uses the toggle button\'s text size',
+  'R7 800 px: .skill-connections stays in the milestone path column',
 ];
 
 async function wideSuite(check, browser, root, env) {
@@ -533,6 +779,29 @@ async function narrowSuite(check, browser, root, env) {
       await openSkillGraph(page, 3);
       await check(TEST_NAMES[2], () => checkNodeTitleHeight(page, 'narrow graph'));
       await check(TEST_NAMES[3], () => checkCentered(page, 'narrow graph'));
+    });
+  });
+}
+
+// Part 2: the connections block gets the page width and the graph gains the
+// inspector-reveal behaviour, measured at 1440x1000.
+async function pageWidthSuite(check, browser, root, env) {
+  await withGraphVault(root, env, 'vault-part-two', wideGraph(), async (server) => {
+    await withPage(browser, server, { viewport: PAGE_WIDTH_VIEWPORT }, async (page) => {
+      await openSkillGraph(page, 10);
+      await check(TEST_NAMES[4], () => checkConnectionsSpan(page, 'wide graph at 1440 px'));
+      await check(TEST_NAMES[5], () => checkNodeSelectionReveal(page, 'wide graph at 1440 px'));
+      await check(TEST_NAMES[6], () => checkCountTextSize(page, 'wide graph at 1440 px'));
+    });
+  });
+}
+
+// Rule 7: the one-column layout below 900 px wide, measured at 800x900.
+async function oneColumnSuite(check, browser, root, env) {
+  await withGraphVault(root, env, 'vault-one-column', wideGraph(), async (server) => {
+    await withPage(browser, server, { viewport: ONE_COLUMN_VIEWPORT }, async (page) => {
+      await openSkillGraph(page, 10);
+      await check(TEST_NAMES[7], () => checkOneColumnAlignment(page, 'wide graph at 800 px'));
     });
   });
 }
@@ -578,6 +847,11 @@ async function main() {
     const suites = [
       { names: [TEST_NAMES[0], TEST_NAMES[1]], run: () => wideSuite(check, browser, root, env) },
       { names: [TEST_NAMES[2], TEST_NAMES[3]], run: () => narrowSuite(check, browser, root, env) },
+      {
+        names: [TEST_NAMES[4], TEST_NAMES[5], TEST_NAMES[6]],
+        run: () => pageWidthSuite(check, browser, root, env),
+      },
+      { names: [TEST_NAMES[7]], run: () => oneColumnSuite(check, browser, root, env) },
     ];
     for (const suite of suites) {
       try {
