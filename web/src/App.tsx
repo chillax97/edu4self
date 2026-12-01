@@ -7,7 +7,7 @@ import { HistoryView } from "./views/HistoryView";
 import { SessionView } from "./views/SessionView";
 import { SkillMapView } from "./views/SkillMapView";
 import { TopicsView } from "./views/TopicsView";
-import { computeStreak } from "./streak";
+import { bestStreak, computeStreak } from "./streak";
 import type { AuthorStart, NavTab, StatePayload } from "./types";
 
 function errorText(err: unknown): string {
@@ -116,6 +116,10 @@ export function App() {
     () => (data === null ? 0 : computeStreak(data.blocks, data.config.streak.rest_days, today)),
     [data, today],
   );
+  const bestStreakDays = useMemo(
+    () => (data === null ? 0 : bestStreak(data.blocks, data.config.streak.rest_days, today)),
+    [data, today],
+  );
 
   const openTask = useCallback(
     (id: string) => {
@@ -162,7 +166,7 @@ export function App() {
         activeTaskId={taskId}
         learnerName={data.config.name || data.state.learner || ""}
         streakDays={streakDays}
-        keepsakes={data.keepsakes.items}
+        bestStreak={bestStreakDays}
         authorBusy={authorBusy}
         onOpenAuthor={handleAuthor}
         onOpenSettings={() => setSettingsOpen(true)}

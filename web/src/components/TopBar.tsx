@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { ConfigData, KeepsakeItem, NavTab } from "../types";
+import type { ConfigData, NavTab } from "../types";
 import { FocusTimer } from "./FocusTimer";
 
 export interface TopBarProps {
@@ -9,7 +9,7 @@ export interface TopBarProps {
   activeTaskId: string | null;
   learnerName: string;
   streakDays: number;
-  keepsakes: KeepsakeItem[];
+  bestStreak: number;
   authorBusy: boolean;
   onOpenAuthor: () => void;
   onOpenSettings: () => void;
@@ -30,7 +30,7 @@ export function TopBar({
   activeTaskId,
   learnerName,
   streakDays,
-  keepsakes,
+  bestStreak,
   authorBusy,
   onOpenAuthor,
   onOpenSettings,
@@ -72,12 +72,12 @@ export function TopBar({
         <span
           className="pill"
           data-testid="streak-pill"
-          title={`${streakDays} day streak · ${keepsakes.length} keepsakes`}
+          title={`${streakDays} day streak · best ${bestStreak}`}
         >
           <span aria-hidden="true">🔥</span>
           {streakDays}
           <span aria-hidden="true">🏆</span>
-          {keepsakes.length}
+          {bestStreak}
         </span>
         <button
           type="button"
