@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { postInbox } from "../api";
 import { layoutSkillDag, resolveSkillAction } from "../layoutGraph";
 import { useLevelRises } from "../seenLevels";
@@ -441,6 +441,7 @@ function LinkedJourney({
   onOpenAuthor: (kind: AuthorStart["kind"], text?: string) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const inspectorRef = useRef<HTMLElement | null>(null);
   const [skipBusy, setSkipBusy] = useState(false);
   const [skipError, setSkipError] = useState<string | null>(null);
   const skillLevels = useMemo(() => {
@@ -596,88 +597,8 @@ function LinkedJourney({
             </div>
           ))}
         </div>
-        <div className="skill-connections">
-          <div className="row skill-connections-head">
-            <button
-              className="btn btn-sm"
-              type="button"
-              data-testid="toggle-all-connections"
-              aria-expanded={showConnections}
-              onClick={() => setShowConnections((current) => !current)}
-            >
-              {showConnections ? "Hide all connections" : "Show all connections"}
-            </button>
-            <span className="muted">{nodes.length} skills in this graph</span>
-          </div>
-          {showConnections && (
-            <div className="skill-map-canvas">
-              {nodes.length === 0 ? (
-                <p className="muted">This graph has no active skills yet.</p>
-              ) : null}
-              <svg
-                className="skill-dag"
-                data-testid="skill-dag"
-                viewBox={`0 0 ${width} ${height}`}
-                width={width}
-                height={height}
-                role="img"
-                aria-label={`Skill map for ${topic.title}`}
-              >
-                {layout.edges.map((edge) => {
-                  const related =
-                    focusId !== null && (edge.from === focusId || edge.to === focusId);
-                  return (
-                    <path
-                      key={`${edge.from}-${edge.to}`}
-                      className="dag-edge"
-                      data-active={edge.active ? "true" : "false"}
-                      data-related={related ? "true" : "false"}
-                      data-dimmed={focusId !== null && !related ? "true" : "false"}
-                      d={edge.path}
-                    />
-                  );
-                })}
-                {nodes.map((node) => (
-                  <g
-                    key={node.id}
-                    className="dag-node"
-                    data-state={node.state}
-                    data-selected={focusId === node.id}
-                    data-testid={`skill-node-${node.id}`}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={node.skill.name}
-                    onClick={() => setSelectedId(node.id)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        setSelectedId(node.id);
-                      }
-                    }}
-                  >
-                    <rect x={node.x} y={node.y} width={node.width} height={node.height} rx={10} />
-                    <text className="dag-node-title" x={node.x + 14} y={node.y + 28}>
-                      {truncate(node.skill.name, 26)}
-                    </text>
-                    <text className="dag-node-meta" x={node.x + 14} y={node.y + 50}>
-                      {truncate(regionName(graph, node.skill.region), 24)}
-                    </text>
-                    <text
-                      className="dag-node-meta"
-                      x={node.x + node.width - 14}
-                      y={node.y + 28}
-                      textAnchor="end"
-                    >
-                      {masteryBadge(node)}
-                    </text>
-                  </g>
-                ))}
-              </svg>
-            </div>
-          )}
-        </div>
       </div>
-      <aside className="skill-inspector" data-testid="skill-inspector">
+      <aside className="skill-inspector" ref={inspectorRef} data-testid="skill-inspector">
         {selectedNode === null ? (
           <p className="muted">Select a skill to inspect it.</p>
         ) : (
@@ -803,6 +724,96 @@ function LinkedJourney({
           </div>
         )}
       </aside>
+      <div className="skill-connections">
+        <div className="row skill-connections-head">
+          <button
+            className="btn btn-sm"
+            type="button"
+            data-testid="toggle-all-connections"
+            aria-expanded={showConnections}
+            onClick={() => setShowConnections((current) => !current)}
+          >
+            {showConnections ? "Hide all connections" : "Show all connections"}
+          </button>
+          <span className="muted skill-connections-count">{nodes.length} skills in this graph</span>
+        </div>
+        {showConnections && (
+          <div className="skill-map-canvas">
+            {nodes.length === 0 ? (
+              <p className="muted">This graph has no active skills yet.</p>
+            ) : null}
+            <svg
+              className="skill-dag"
+              data-testid="skill-dag"
+              viewBox={`0 0 ${width} ${height}`}
+              width={width}
+              height={height}
+              role="img"
+              aria-label={`Skill map for ${topic.title}`}
+            >
+              {layout.edges.map((edge) => {
+                const related =
+                  focusId !== null && (edge.from === focusId || edge.to === focusId);
+                return (
+                  <path
+                    key={`${edge.from}-${edge.to}`}
+                    className="dag-edge"
+                    data-active={edge.active ? "true" : "false"}
+                    data-related={related ? "true" : "false"}
+                    data-dimmed={focusId !== null && !related ? "true" : "false"}
+                    d={edge.path}
+                  />
+                );
+              })}
+              {nodes.map((node) => (
+                <g
+                  key={node.id}
+                  className="dag-node"
+                  data-state={node.state}
+                  data-selected={focusId === node.id}
+                  data-testid={`skill-node-${node.id}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={node.skill.name}
+                  onClick={() => {
+                    setSelectedId(node.id);
+                    inspectorRef.current?.scrollIntoView({
+                      block: "nearest",
+                      behavior: "smooth",
+                    });
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setSelectedId(node.id);
+                      inspectorRef.current?.scrollIntoView({
+                        block: "nearest",
+                        behavior: "smooth",
+                      });
+                    }
+                  }}
+                >
+                  <rect x={node.x} y={node.y} width={node.width} height={node.height} rx={10} />
+                  <text className="dag-node-title" x={node.x + 14} y={node.y + 28}>
+                    {truncate(node.skill.name, 26)}
+                  </text>
+                  <text className="dag-node-meta" x={node.x + 14} y={node.y + 50}>
+                    {truncate(regionName(graph, node.skill.region), 24)}
+                  </text>
+                  <text
+                    className="dag-node-meta"
+                    x={node.x + node.width - 14}
+                    y={node.y + 28}
+                    textAnchor="end"
+                  >
+                    {masteryBadge(node)}
+                  </text>
+                </g>
+              ))}
+            </svg>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

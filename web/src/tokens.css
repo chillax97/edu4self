@@ -1507,6 +1507,7 @@ textarea {
 }
 
 .skill-connections {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -1515,6 +1516,10 @@ textarea {
 
 .skill-connections-head {
   justify-content: space-between;
+}
+
+.skill-connections-count {
+  font-size: var(--text-xs);
 }
 
 .covered-badge {
