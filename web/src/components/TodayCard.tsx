@@ -64,7 +64,9 @@ export function TodayCard({
         <span className="card-title">Today</span>
       </div>
       <div className="card-body stack">
-        <FocusTimer config={config} activeTaskId={activeTaskId} onBlockSaved={onBlockSaved} />
+        <div className="today-timer">
+          <FocusTimer config={config} activeTaskId={activeTaskId} onBlockSaved={onBlockSaved} />
+        </div>
         <div className="stack" style={{ gap: "var(--space-2)" }}>
           <span data-testid="today-minutes">
             Today {minutes}/{goal} min

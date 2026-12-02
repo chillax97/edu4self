@@ -2216,3 +2216,14 @@ textarea {
   align-items: center;
   gap: 6px;
 }
+
+.today-timer .timer {
+  width: fit-content;
+}
+
+@media (min-width: 901px) {
+  .today-timer .timer-popover {
+    right: auto;
+    left: 0;
+  }
+}
