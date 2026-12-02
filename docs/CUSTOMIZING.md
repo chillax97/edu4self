@@ -19,7 +19,7 @@ If the file has a mistake, the dashboard uses the defaults, and `./edu4self chec
 | `obsidian.vault` | Obsidian vault name | text up to 120 characters | `""` |
 | `llm.provider` | the agent used to grade answers | `auto`, `claude`, `codex`, `gemini` or `api` | `"auto"` |
 | `llm.fast_model` | model name for grading | text up to 80 characters; empty uses the provider's default | `""` |
-| `llm.deep_model` | saved, not used yet | text up to 80 characters | `""` |
+| `llm.deep_model` | model for the author panel's Claude Code runs (writing lessons and probes) | text up to 80 characters; empty uses Claude Code's default | `""` |
 
 ### Rest days
 
@@ -36,7 +36,7 @@ Each kind is `{"id": "practice", "label": "Practice", "color": "mock", "minutes"
 
 ### Grading models
 
-`llm.provider` picks the agent that grades answers. `auto` uses the first ready one among Claude Code, Codex CLI, Gemini CLI and an API key, in that order. You can pin one provider here or in Settings. `llm.fast_model` names the model used to grade answers; leave it empty to use the provider's default, which is haiku for Claude Code. `llm.deep_model` is saved but not used yet.
+`llm.provider` picks the agent that grades answers. `auto` uses the first ready one among Claude Code, Codex CLI, Gemini CLI and an API key, in that order. You can pin one provider here or in Settings. `llm.fast_model` names the model used to grade answers; leave it empty to use the provider's default, which is haiku for Claude Code. `llm.deep_model` names the model Claude Code uses when the author panel writes lessons and probes; leave it empty for Claude Code's default.
 
 The dashboard's Author panel needs Claude Code. With Codex CLI or Gemini CLI, run the agent in the vault folder to write lessons; it reads the vault's `AGENTS.md`. An API key only grades answers.
 
