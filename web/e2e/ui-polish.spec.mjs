@@ -43,7 +43,7 @@ function base(port) {
 
 function reasonOf(error) {
   const message = error && error.message ? error.message : String(error);
-  return message.replace(/\s+/g, ' ').slice(0, 700);
+  return message.replace(/\s+/g, ' ').slice(0, 2000);
 }
 
 const FAKE_SOURCE = `
@@ -792,13 +792,23 @@ async function checkDrawer(page, buttonId, drawerId) {
 async function drawerKeyboard(browser, root, env, name, options) {
   await withServer(root, env, 'vault-keyboard-' + name, async (server) => {
     await withPage(browser, server, options, async (page) => {
-      watchPage(page);
+      const watch = watchPage(page);
       const problems = [];
       for (const [buttonId, drawerId] of [
         ['settings-btn', 'settings-drawer'],
         ['author-btn', 'author-drawer'],
       ]) {
         problems.push(...(await checkDrawer(page, buttonId, drawerId)));
+      }
+      if (problems.length > 0) {
+        const shown = await page
+          .evaluate(() => ({
+            url: location.href,
+            testids: [...document.querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid')).slice(0, 30),
+            text: document.body.innerText.slice(0, 300),
+          }))
+          .catch((error) => String(error));
+        problems.push('page: ' + JSON.stringify(shown) + ' console: ' + JSON.stringify(watch.consoleErrors) + ' failed: ' + JSON.stringify(watch.failed));
       }
       assert.equal(problems.length, 0, problems.join('; '));
     });
