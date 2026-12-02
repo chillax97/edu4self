@@ -1881,7 +1881,9 @@ textarea {
   top: calc(100% + var(--space-2));
   right: 0;
   z-index: 80;
-  width: 280px;
+  width: 340px;
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
   padding: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1980,11 +1982,11 @@ textarea {
 
   .timer-popover {
     position: fixed;
-    top: auto;
+    top: calc(100% + var(--space-2));
     right: var(--space-3);
     left: var(--space-3);
-    bottom: var(--space-3);
     width: auto;
+    max-height: calc(100vh - 120px);
   }
 
   .milestone-lane-head {
@@ -2217,13 +2219,9 @@ textarea {
   gap: 6px;
 }
 
-.today-timer .timer {
-  width: fit-content;
-}
-
-@media (min-width: 901px) {
-  .today-timer .timer-popover {
-    right: auto;
-    left: 0;
-  }
+.today-stats {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
 }

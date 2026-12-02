@@ -1,11 +1,13 @@
 import type { ReactElement } from "react";
-import type { ConfigData, NavTab } from "../types";
+import type { ConfigData, FocusBlock, KeepsakeShelf, NavTab } from "../types";
 import { FocusTimer } from "./FocusTimer";
 
 export interface TopBarProps {
   tab: NavTab;
   onTabChange: (tab: NavTab) => void;
   config: ConfigData;
+  blocks: FocusBlock[];
+  keepsakes: KeepsakeShelf;
   activeTaskId: string | null;
   learnerName: string;
   streakDays: number;
@@ -27,6 +29,8 @@ export function TopBar({
   tab,
   onTabChange,
   config,
+  blocks,
+  keepsakes,
   activeTaskId,
   learnerName,
   streakDays,
@@ -68,9 +72,7 @@ export function TopBar({
         ))}
       </nav>
       <div className="topbar-actions">
-        {tab !== "session" && (
-          <FocusTimer config={config} activeTaskId={activeTaskId} onBlockSaved={onBlockSaved} />
-        )}
+        <FocusTimer config={config} blocks={blocks} keepsakes={keepsakes} activeTaskId={activeTaskId} onBlockSaved={onBlockSaved} />
         <span
           className="pill"
           data-testid="streak-pill"

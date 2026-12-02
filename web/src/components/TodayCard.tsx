@@ -1,5 +1,4 @@
 import type { CSSProperties } from "react";
-import { FocusTimer } from "./FocusTimer";
 import { DIE_TILES, TILE_MIN, dieProgress, kindColor, minutesOn, weekDays } from "../today";
 import type { ConfigData, FocusBlock, KeepsakeShelf } from "../types";
 
@@ -7,8 +6,6 @@ export interface TodayCardProps {
   config: ConfigData;
   blocks: FocusBlock[];
   keepsakes: KeepsakeShelf;
-  activeTaskId: string | null;
-  onBlockSaved: () => void;
 }
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -45,8 +42,6 @@ export function TodayCard({
   config,
   blocks,
   keepsakes,
-  activeTaskId,
-  onBlockSaved,
 }: TodayCardProps) {
   const today = localDay();
   const goal = config.goals.day_minutes;
@@ -59,14 +54,8 @@ export function TodayCard({
   const labelFor = (id: string): string => kinds.find((kind) => kind.id === id)?.label ?? id;
 
   return (
-    <div className="card" data-testid="today-card">
-      <div className="card-header">
-        <span className="card-title">Today</span>
-      </div>
-      <div className="card-body stack">
-        <div className="today-timer">
-          <FocusTimer config={config} activeTaskId={activeTaskId} onBlockSaved={onBlockSaved} />
-        </div>
+    <div className="today-stats" data-testid="today-card">
+      <div className="stack">
         <div className="stack" style={{ gap: "var(--space-2)" }}>
           <span data-testid="today-minutes">
             Today {minutes}/{goal} min

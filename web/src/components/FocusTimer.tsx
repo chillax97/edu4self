@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { postBlock } from "../api";
 import { kindColor } from "../today";
-import type { BlockSubmission, ConfigData } from "../types";
+import { TodayCard } from "./TodayCard";
+import type { BlockSubmission, ConfigData, FocusBlock, KeepsakeShelf } from "../types";
 
 export interface FocusTimerProps {
   config: ConfigData;
+  blocks: FocusBlock[];
+  keepsakes: KeepsakeShelf;
   activeTaskId: string | null;
   onBlockSaved: () => void;
 }
@@ -59,7 +62,7 @@ function formatClock(ms: number): string {
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
-export function FocusTimer({ config, activeTaskId, onBlockSaved }: FocusTimerProps): ReactElement {
+export function FocusTimer({ config, blocks, keepsakes, activeTaskId, onBlockSaved }: FocusTimerProps): ReactElement {
   const presets = config.blocks.presets.length > 0 ? config.blocks.presets : [25, 50];
   const kinds = config.blocks.kinds;
   const fallbackKind = kinds[0]?.id ?? "lessons";
@@ -86,8 +89,15 @@ export function FocusTimer({ config, activeTaskId, onBlockSaved }: FocusTimerPro
       const root = rootRef.current;
       if (root !== null && event.target instanceof Node && !root.contains(event.target)) setOpen(false);
     };
+    const closeOnEscape = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setOpen(false);
+    };
     document.addEventListener("mousedown", closeOutside);
-    return () => document.removeEventListener("mousedown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
   }, [open]);
 
   const remainingMs =
@@ -246,6 +256,7 @@ export function FocusTimer({ config, activeTaskId, onBlockSaved }: FocusTimerPro
           {error !== null ? (
             <p className="pill pill-error" style={{ marginTop: "var(--space-3)", display: "flex" }}>{error}</p>
           ) : null}
+          <TodayCard config={config} blocks={blocks} keepsakes={keepsakes} />
         </div>
       ) : null}
     </div>

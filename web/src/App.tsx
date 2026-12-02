@@ -163,6 +163,8 @@ export function App() {
         tab={tab}
         onTabChange={setTab}
         config={data.config}
+        blocks={data.blocks}
+        keepsakes={data.keepsakes}
         activeTaskId={taskId}
         learnerName={data.config.name || data.state.learner || ""}
         streakDays={streakDays}

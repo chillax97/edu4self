@@ -13,7 +13,6 @@ import { checkFaded, evalCalcExpr } from "../checks";
 import { layoutSkillDag } from "../layoutGraph";
 import { FormulaExplorer } from "../components/FormulaExplorer";
 import { Markdown } from "../components/Markdown";
-import { TodayCard } from "../components/TodayCard";
 import type {
   AttemptsResponse,
   CalcEntry,
@@ -1389,13 +1388,6 @@ export function SessionView({
 
   return (
     <div className="stack">
-      <TodayCard
-        config={data.config}
-        blocks={data.blocks}
-        keepsakes={data.keepsakes}
-        activeTaskId={activeTaskId}
-        onBlockSaved={onRefresh}
-      />
       <div className="session-rail" role="tablist" aria-label="Session mode">
         <button
           className="rail-pill"
