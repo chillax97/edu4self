@@ -2,7 +2,7 @@
 
 Settings live in `_system/config.json` in your vault. The dashboard's Settings panel changes `name`, `goals.day_minutes`, `goals.week_days`, `water.every`, and the `llm` keys `provider`, `fast_model` and `deep_model`. For the other keys, edit the file by hand or ask the tutor, then run `./edu4self check --vault <vault>`.
 
-If the file has a mistake, the dashboard uses the defaults, and `./edu4self check` prints what is wrong. A `water.every` that is not `15`, `30` or `0` is silently replaced by `15`.
+If the file has a mistake, the dashboard uses the defaults, and `./edu4self check` prints what is wrong.
 
 ## Settings
 

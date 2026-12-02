@@ -126,6 +126,12 @@ def _int(v, lo, hi, what):
     return v
 
 
+def _water_every(v):
+    if not isinstance(v, int) or isinstance(v, bool) or v not in (0, 15, 30):
+        raise ValueError("water reminder must be 0 (off), 15 or 30 minutes")
+    return v
+
+
 def _rest_days(v):
     if not isinstance(v, list):
         raise ValueError("rest days must be a list of weekdays: %s" % ", ".join(WEEKDAYS))
@@ -149,7 +155,7 @@ def clean_config(body):
         "name": _text(c["name"], 60, "name"),
         "goals": {"day_minutes": _int(c["goals"].get("day_minutes"), 10, 960, "daily goal"),
                   "week_days": _int(c["goals"].get("week_days"), 1, 7, "weekly goal")},
-        "water": {"every": c["water"].get("every") if c["water"].get("every") in (0, 15, 30) else 15},
+        "water": {"every": _water_every(c["water"].get("every"))},
         "streak": {"rest_days": _rest_days(c["streak"].get("rest_days", []) if isinstance(c["streak"], dict) else None)},
     }
     b = c["blocks"]
