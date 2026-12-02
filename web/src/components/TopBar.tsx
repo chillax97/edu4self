@@ -68,7 +68,9 @@ export function TopBar({
         ))}
       </nav>
       <div className="topbar-actions">
-        <FocusTimer config={config} activeTaskId={activeTaskId} onBlockSaved={onBlockSaved} />
+        {tab !== "session" && (
+          <FocusTimer config={config} activeTaskId={activeTaskId} onBlockSaved={onBlockSaved} />
+        )}
         <span
           className="pill"
           data-testid="streak-pill"

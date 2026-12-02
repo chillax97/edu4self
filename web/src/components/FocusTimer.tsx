@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { postBlock } from "../api";
+import { kindColor } from "../today";
 import type { BlockSubmission, ConfigData } from "../types";
 
 export interface FocusTimerProps {
@@ -193,11 +194,14 @@ export function FocusTimer({ config, activeTaskId, onBlockSaved }: FocusTimerPro
               </div>
               <label className="field" style={{ marginBottom: "var(--space-3)" }}>
                 <span className="field-label">Block</span>
-                <select className="select" value={kind} onChange={(event) => chooseKind(event.target.value)}>
-                  {kinds.map((item) => (
-                    <option key={item.id} value={item.id}>{item.label}</option>
-                  ))}
-                </select>
+                <div className="kind-picker">
+                  <span className="kind-swatch" data-testid="timer-kind-swatch" style={{ background: kindColor(kinds, kind) }} />
+                  <select className="select" value={kind} onChange={(event) => chooseKind(event.target.value)}>
+                    {kinds.map((item) => (
+                      <option key={item.id} value={item.id}>{item.label}</option>
+                    ))}
+                  </select>
+                </div>
               </label>
               {every > 0 ? (
                 <p className="muted" style={{ fontSize: "var(--text-xs)", marginTop: 0 }}>
