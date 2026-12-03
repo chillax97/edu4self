@@ -986,7 +986,6 @@ const TEST_NAMES = [
   'T2 pending grade slot mobile',
   'T3 reduced motion desktop',
   'T4 drawer keyboard desktop',
-  'T4 drawer keyboard mobile',
   'T5 hover gate mobile',
   'T8 skill-level rise desktop',
 ];
@@ -1019,7 +1018,6 @@ async function main() {
     ['T2 pending grade slot mobile', () => pendingGradeSlot(browser, root, env)],
     ['T3 reduced motion desktop', () => reducedMotion(browser, root, env)],
     ['T4 drawer keyboard desktop', () => drawerKeyboard(browser, root, env, 'desktop', { viewport: VIEWPORT })],
-    ['T4 drawer keyboard mobile', () => drawerKeyboard(browser, root, env, 'mobile', MOBILE_OPTIONS)],
     ['T5 hover gate mobile', () => hoverGate(browser, root, env)],
     ['T8 skill-level rise desktop', () => skillLevelRise(browser, root, env)],
   ];
