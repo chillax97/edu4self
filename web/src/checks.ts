@@ -10,9 +10,15 @@ function isLetter(ch: string): boolean {
   return ch.length === 1 && ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z"));
 }
 
+export interface FormulaResult {
+  value: number | null;
+  error: string | null;
+}
+
 class FormulaParser {
   private index = 0;
   private failed = false;
+  private error: string | null = null;
   private readonly text: string;
   private readonly vars: Record<string, number>;
 
@@ -21,16 +27,24 @@ class FormulaParser {
     this.vars = vars;
   }
 
-  parse(): number | null {
+  parse(): FormulaResult {
     const value = this.expression();
-    if (value === null || this.failed) return null;
+    if (value === null || this.failed) {
+      return { value: null, error: this.error ?? "Syntax error" };
+    }
     this.skipSpace();
-    if (this.index !== this.text.length) return null;
-    return Number.isFinite(value) ? value : null;
+    if (this.index !== this.text.length) {
+      return { value: null, error: "Unexpected input" };
+    }
+    if (!Number.isFinite(value)) {
+      return { value: null, error: "Result is not a finite number" };
+    }
+    return { value, error: null };
   }
 
-  private fail(): null {
+  private fail(reason = "Syntax error"): null {
     this.failed = true;
+    if (this.error === null) this.error = reason;
     return null;
   }
 
@@ -76,7 +90,7 @@ class FormulaParser {
       this.index += 1;
       const right = this.unary();
       if (right === null) return this.fail();
-      if (op === "/" && right === 0) return this.fail();
+      if (op === "/" && right === 0) return this.fail("Division by zero");
       left = op === "*" ? left * right : left / right;
     }
   }
@@ -144,7 +158,7 @@ class FormulaParser {
       }
     }
     const value = Number(this.text.slice(start, this.index));
-    return Number.isFinite(value) ? value : this.fail();
+    return Number.isFinite(value) ? value : this.fail("Number is out of range");
   }
 
   private identifier(): number | null {
@@ -156,8 +170,10 @@ class FormulaParser {
       return this.call(name);
     }
     const value = this.vars[name];
-    if (typeof value !== "number" || !Number.isFinite(value)) return this.fail();
-    return value;
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (name === "pi") return Math.PI;
+    if (name === "e") return Math.E;
+    return this.fail(`Unknown name: ${name}`);
   }
 
   private call(name: string): number | null {
@@ -185,21 +201,23 @@ class FormulaParser {
 
   private apply(name: string, args: number[]): number | null {
     const one = (fn: (value: number) => number): number | null => {
-      if (args.length !== 1) return this.fail();
+      if (args.length !== 1) return this.fail(`Wrong number of arguments: ${name}`);
       const arg = args[0];
-      if (arg === undefined) return this.fail();
+      if (arg === undefined) return this.fail(`Wrong number of arguments: ${name}`);
       const value = fn(arg);
-      return Number.isFinite(value) ? value : this.fail();
+      return Number.isFinite(value) ? value : this.fail("Result is not a finite number");
     };
     switch (name) {
-      case "log2":
-        return one(Math.log2);
-      case "log10":
-        return one(Math.log10);
+      case "exp":
+        return one(Math.exp);
       case "log":
         return one(Math.log10);
       case "ln":
         return one(Math.log);
+      case "log2":
+        return one(Math.log2);
+      case "log10":
+        return one(Math.log10);
       case "sqrt":
         return one(Math.sqrt);
       case "abs":
@@ -210,25 +228,51 @@ class FormulaParser {
         return one(Math.floor);
       case "ceil":
         return one(Math.ceil);
+      case "sin":
+        return one(Math.sin);
+      case "cos":
+        return one(Math.cos);
+      case "tan":
+        return one(Math.tan);
+      case "pow": {
+        if (args.length !== 2) return this.fail(`Wrong number of arguments: ${name}`);
+        const base = args[0];
+        const exponent = args[1];
+        if (base === undefined || exponent === undefined) return this.fail(`Wrong number of arguments: ${name}`);
+        const value = Math.pow(base, exponent);
+        return Number.isFinite(value) ? value : this.fail("Result is not a finite number");
+      }
       case "min": {
-        if (args.length === 0) return this.fail();
+        if (args.length === 0) return this.fail(`Wrong number of arguments: ${name}`);
         const value = Math.min(...args);
-        return Number.isFinite(value) ? value : this.fail();
+        return Number.isFinite(value) ? value : this.fail("Result is not a finite number");
       }
       case "max": {
-        if (args.length === 0) return this.fail();
+        if (args.length === 0) return this.fail(`Wrong number of arguments: ${name}`);
         const value = Math.max(...args);
-        return Number.isFinite(value) ? value : this.fail();
+        return Number.isFinite(value) ? value : this.fail("Result is not a finite number");
       }
       default:
-        return this.fail();
+        return this.fail(`Unknown function: ${name}`);
     }
   }
 }
 
+function rightHandSide(expr: string): string {
+  const index = expr.indexOf("=");
+  if (index === -1) return expr;
+  return expr.slice(index + 1).trim();
+}
+
+export function evalFormulaDetail(expr: string, vars: Record<string, number>): FormulaResult {
+  if (expr.length > MAX_EXPRESSION_LENGTH) return { value: null, error: "Formula is too long" };
+  const body = rightHandSide(expr);
+  if (body.trim().length === 0) return { value: null, error: "Missing expression" };
+  return new FormulaParser(body, vars).parse();
+}
+
 export function safeEvalFormula(expr: string, vars: Record<string, number>): number | null {
-  if (expr.length === 0 || expr.length > MAX_EXPRESSION_LENGTH) return null;
-  return new FormulaParser(expr, vars).parse();
+  return evalFormulaDetail(expr, vars).value;
 }
 
 function parseNumeric(raw: string): number | null {

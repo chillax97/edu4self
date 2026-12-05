@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkFaded, evalCalcExpr, safeEvalFormula } from "./checks";
+import { checkFaded, evalCalcExpr, evalFormulaDetail, safeEvalFormula } from "./checks";
 import {
   LAYER_GAP,
   NODE_GAP,
@@ -104,7 +104,7 @@ describe("safeEvalFormula", () => {
     expect(safeEvalFormula("abs(-5)", {})).toBe(5);
     expect(safeEvalFormula("log2(8)", {})).toBe(3);
     expect(safeEvalFormula("log10(1000)", {})).toBe(3);
-    expect(safeEvalFormula("log(100)", {})).toBe(2);
+    expect(safeEvalFormula("log(100)", {})).toBeCloseTo(2);
     expect(safeEvalFormula("ln(1)", {})).toBe(0);
     expect(safeEvalFormula("min(3, 1, 2)", {})).toBe(1);
     expect(safeEvalFormula("max(3, 1, 2)", {})).toBe(3);
@@ -123,7 +123,8 @@ describe("safeEvalFormula", () => {
   it("rejects bad arity and unknown functions", () => {
     expect(safeEvalFormula("sqrt(4, 9)", {})).toBeNull();
     expect(safeEvalFormula("min()", {})).toBeNull();
-    expect(safeEvalFormula("tan(1)", {})).toBeNull();
+    expect(safeEvalFormula("pow(2)", {})).toBeNull();
+    expect(safeEvalFormula("pow(2, 3, 4)", {})).toBeNull();
     expect(safeEvalFormula("eval(1)", {})).toBeNull();
     expect(safeEvalFormula("Function(1)", {})).toBeNull();
   });
@@ -162,6 +163,83 @@ describe("safeEvalFormula", () => {
     expect(safeEvalFormula("x => x", {})).toBeNull();
     expect(safeEvalFormula("Math.sqrt(4)", {})).toBeNull();
     expect(safeEvalFormula("Function('return 1')()", {})).toBeNull();
+  });
+});
+
+describe("safeEvalFormula equations", () => {
+  it("evaluates the right-hand side of an equation", () => {
+    expect(safeEvalFormula("y = 2 + 3 * 4", {})).toBe(14);
+    expect(safeEvalFormula(" value = x + 1 ", { x: 2 })).toBe(3);
+    expect(safeEvalFormula("R(t) = R0 * exp(-t / tau)", { R0: 2, t: 1, tau: 1 })).toBeCloseTo(
+      2 * Math.exp(-1),
+    );
+  });
+
+  it("still evaluates a formula without an equals sign", () => {
+    expect(safeEvalFormula("2 + 3 * 4", {})).toBe(14);
+    expect(safeEvalFormula("x * y", { x: 3, y: 4 })).toBe(12);
+  });
+
+  it("rejects an equation with an empty right-hand side", () => {
+    expect(safeEvalFormula("x =", {})).toBeNull();
+    expect(safeEvalFormula("x =   ", {})).toBeNull();
+  });
+});
+
+describe("safeEvalFormula function set", () => {
+  it("supports every named function", () => {
+    expect(safeEvalFormula("exp(0)", {})).toBe(1);
+    expect(safeEvalFormula("exp(1)", {})).toBeCloseTo(Math.E);
+    expect(safeEvalFormula("log(100)", {})).toBeCloseTo(2);
+    expect(safeEvalFormula("ln(100)", {})).toBeCloseTo(Math.log(100));
+    expect(safeEvalFormula("log10(1000)", {})).toBe(3);
+    expect(safeEvalFormula("log2(8)", {})).toBe(3);
+    expect(safeEvalFormula("sqrt(9)", {})).toBe(3);
+    expect(safeEvalFormula("abs(-4)", {})).toBe(4);
+    expect(safeEvalFormula("min(4, 2, 6)", {})).toBe(2);
+    expect(safeEvalFormula("max(4, 2, 6)", {})).toBe(6);
+    expect(safeEvalFormula("pow(2, 10)", {})).toBe(1024);
+    expect(safeEvalFormula("floor(1.9)", {})).toBe(1);
+    expect(safeEvalFormula("ceil(1.1)", {})).toBe(2);
+    expect(safeEvalFormula("round(1.5)", {})).toBe(2);
+    expect(safeEvalFormula("sin(0)", {})).toBe(0);
+    expect(safeEvalFormula("cos(0)", {})).toBe(1);
+    expect(safeEvalFormula("tan(0)", {})).toBe(0);
+  });
+
+  it("knows the constants pi and e", () => {
+    expect(safeEvalFormula("pi", {})).toBeCloseTo(Math.PI);
+    expect(safeEvalFormula("e", {})).toBeCloseTo(Math.E);
+    expect(safeEvalFormula("2 * pi", {})).toBeCloseTo(2 * Math.PI);
+    expect(safeEvalFormula("log(10)", {})).toBeCloseTo(1);
+  });
+
+  it("allows unary minus inside calls", () => {
+    expect(safeEvalFormula("exp(-1)", {})).toBeCloseTo(Math.exp(-1));
+    expect(safeEvalFormula("exp(-t / tau)", { t: 1, tau: 2 })).toBeCloseTo(Math.exp(-0.5));
+    expect(safeEvalFormula("abs(-2) + sqrt(-(-4))", {})).toBe(4);
+  });
+});
+
+describe("evalFormulaDetail", () => {
+  it("explains why a formula failed", () => {
+    expect(evalFormulaDetail("foo + 1", {})).toEqual({ value: null, error: "Unknown name: foo" });
+    expect(evalFormulaDetail("bar(1)", {})).toEqual({ value: null, error: "Unknown function: bar" });
+    expect(evalFormulaDetail("1/0", {})).toEqual({ value: null, error: "Division by zero" });
+  });
+
+  it("returns the value with no error for a valid equation", () => {
+    const detail = evalFormulaDetail("R(t) = R0 * exp(-t / tau)", { R0: 1, t: 1, tau: 1 });
+    expect(detail.error).toBeNull();
+    expect(detail.value).toBeCloseTo(0.3679, 4);
+  });
+});
+
+describe("lesson formula", () => {
+  it("gives 0.3679 for R0=1, t=1, tau=1", () => {
+    const value = safeEvalFormula("R(t) = R0 * exp(-t / tau)", { R0: 1, t: 1, tau: 1 });
+    expect(value).not.toBeNull();
+    expect(Number(value?.toFixed(4))).toBe(0.3679);
   });
 });
 

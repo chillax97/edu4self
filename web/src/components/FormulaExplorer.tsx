@@ -1,7 +1,7 @@
 import { renderToString } from "katex";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
-import { safeEvalFormula } from "../checks";
+import { evalFormulaDetail } from "../checks";
 import type { FormulaParam } from "../types";
 
 export interface FormulaExplorerProps {
@@ -38,7 +38,7 @@ export function FormulaExplorer({ formula, params, unit, caption }: FormulaExplo
     setValues(seedValues(params));
   }, [signature]);
 
-  const result = useMemo(() => safeEvalFormula(formula, values), [formula, values]);
+  const evaluation = useMemo(() => evalFormulaDetail(formula, values), [formula, values]);
   const formulaHtml = useMemo(
     () => renderToString(formula, { throwOnError: false, displayMode: true, output: "html" }),
     [formula],
@@ -81,11 +81,20 @@ export function FormulaExplorer({ formula, params, unit, caption }: FormulaExplo
       <div>
         <div className="step-kicker">Result</div>
         <div className="timer-display" style={{ margin: 0 }} aria-live="polite">
-          {formatResult(result)}
+          {formatResult(evaluation.value)}
           {unit !== undefined && unit.length > 0 ? (
             <span className="muted" style={{ fontSize: "var(--text-base)" }}> {unit}</span>
           ) : null}
         </div>
+        {evaluation.error !== null ? (
+          <div
+            className="muted"
+            data-testid="formula-error"
+            style={{ fontSize: "var(--text-sm)", marginTop: "var(--space-1)" }}
+          >
+            {evaluation.error}
+          </div>
+        ) : null}
       </div>
       {caption !== undefined && caption.length > 0 ? (
         <p className="muted" style={{ margin: 0 }}>{caption}</p>
