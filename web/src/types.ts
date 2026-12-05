@@ -545,6 +545,7 @@ export interface GradeQuestion {
   skill?: string | null;
   points: Record<string, boolean>;
   errors: string[];
+  missing?: Record<string, string>;
   outcome: "met" | "missed" | "unsure";
 }
 

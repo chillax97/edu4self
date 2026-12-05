@@ -201,8 +201,14 @@ def _section_question(item, section, qid, label, reasons):
         outcome = "met"
     else:
         outcome = "missed"
-    return {"q": qid, "skill": section.skill if section is not None else None,
-            "points": points, "errors": errors, "outcome": outcome}
+    stored = {"q": qid, "skill": section.skill if section is not None else None,
+              "points": points, "errors": errors, "outcome": outcome}
+    missing = item.get("missing")
+    if isinstance(missing, dict):
+        stored["missing"] = {pid: text[:140] for pid, text in missing.items()
+                             if isinstance(pid, str) and isinstance(text, str)
+                             and points.get(pid) is False}
+    return stored
 
 
 def _answer_questions(questions, task, sections, reasons):
@@ -217,7 +223,7 @@ def _answer_questions(questions, task, sections, reasons):
         if not isinstance(item, dict):
             reasons.append("question %d must be an object" % (index + 1))
             continue
-        extra = set(item) - {"n", "points", "errors", "unsure"}
+        extra = set(item) - {"n", "points", "errors", "unsure", "missing"}
         if extra:
             reasons.append("question %d has unexpected fields: %s" % (index + 1, ", ".join(sorted(extra))))
         n = item.get("n")
@@ -255,7 +261,7 @@ def _recall_questions(questions, entry, tc, state, reasons):
         if not isinstance(item, dict):
             reasons.append("question %d must be an object" % (index + 1))
             continue
-        extra = set(item) - {"recall", "points", "errors", "unsure"}
+        extra = set(item) - {"recall", "points", "errors", "unsure", "missing"}
         if extra:
             reasons.append("question %d has unexpected fields: %s" % (index + 1, ", ".join(sorted(extra))))
         rid = item.get("recall")
@@ -296,7 +302,7 @@ def _follow_up_questions(questions, entry, tc, grades, reasons):
     if not isinstance(item, dict):
         reasons.append("question 1 must be an object")
         return [], None, False
-    extra = set(item) - {"n", "points", "errors", "unsure"}
+    extra = set(item) - {"n", "points", "errors", "unsure", "missing"}
     if extra:
         reasons.append("question 1 has unexpected fields: %s" % ", ".join(sorted(extra)))
     ref = entry.get("ref")

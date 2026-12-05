@@ -174,6 +174,9 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
      per recall id in the entry, with `"recall": "<recall id>"` instead of `n`:
      `{"recall": "r12", "points": {"2a": true, "2b": true}, "errors": []}`. For a `follow-up` reply,
      exactly one item, the section the follow-up asked about.
+   - `missing` (optional, on a question item): an object keyed by point id, one sentence per point left
+     `false` (at most 140 characters) naming what the answer left out or got wrong, phrased so it does
+     not state the key's content. The engine keeps it on the recorded question.
    - `follow_up` (optional): `{"n": 2, "point": "2b", "q": "..."}`, only on an `answers` attempt, never on
      a reply or a regrade.
    - Never in it: `passed`, `outcome`, `skill` or a level. A request that carries one is refused.
@@ -342,9 +345,9 @@ The old grades stay in the history and count for nothing until the skills are ch
 `_system/grades.jsonl` and `_system/progress.json` are the engine's: read them, never write them.
 
 - `grades.jsonl` has one JSON line per recorded request: `type: "grade"` (with the stored `questions`,
-  each with its `skill` and `outcome`, and `passed`), `type: "ack"`, and, in a vault older than skills,
-  `type: "legacy"` lines (the old history) and one `type: "legacy_topic"` line per topic (the old
-  regions and done tasks).
+  each with its `skill`, `outcome` and any `missing` lines, and `passed`), `type: "ack"`, and, in a
+  vault older than skills, `type: "legacy"` lines (the old history) and one `type: "legacy_topic"` line
+  per topic (the old regions and done tasks).
 - `progress.json`: `topics.<topic>.skills.<id>` (`level`, `estimate`, `met`, `missed`, `last_met`,
   `due`, `skipped`), `topics.<topic>.regions.<code>` (`level`, `skills`, `started`), `topics.<topic>.tasks.<id>`
   (`passed`, `grade`, `needs`, `ready`), `topics.<topic>.blocked` (present when no open task is ready),

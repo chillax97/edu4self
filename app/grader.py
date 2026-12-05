@@ -230,6 +230,11 @@ def _question_item_schema(qid_key, qid_value, point_ids):
             },
             "errors": {"type": "array", "items": {"type": "string"}},
             "unsure": {"type": "boolean"},
+            "missing": {
+                "type": "object",
+                "properties": {pid: {"type": "string"} for pid in point_ids},
+                "additionalProperties": False,
+            },
         },
         "required": [qid_key, "points", "errors", "unsure"],
         "additionalProperties": False,
@@ -323,6 +328,7 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     parts.append("- Judge every section by its Required points; same meaning in the learner's own words counts.")
     parts.append('- Put every required point id in "points" as true when met and false when not; never add or drop ids.')
     parts.append('- Put every factual error, wrong claim or missing correction in "errors" as a short string; use [] when none.')
+    parts.append('- For every point set to false, write "missing": {"<id>": "<one sentence, at most 140 characters, naming what the answer left out or got wrong, phrased so it does not state the answer key\'s content>"}. Example: "You named the two strengths but not which one rereading raises." Never quote the key.')
     parts.append('- Set "unsure": true ONLY when no required point is missing and no error exists, but one required point is bare, sloppy or unclear. Only an answers attempt may do this.')
     parts.append('- When "unsure" is true, add "follow_up": {"n": <section number>, "point": "<point id>", "q": "<one targeted question, at most 200 characters>"}. Otherwise set "follow_up": null.')
     parts.append("- A missing required point, a skipped part or any error is a plain not-yet: unsure false.")
