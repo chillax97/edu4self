@@ -1399,6 +1399,9 @@ function RecallMode({
 }) {
   const questions = data.derived.recall.questions;
   const missing = data.derived.recall.missing ?? [];
+  const taskTitles = new Map(
+    data.state.topics.flatMap((item) => item.queue.map((task) => [task.id, task.title] as const)),
+  );
   const [answers, setAnswers] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
     for (const question of questions) {
@@ -1524,7 +1527,7 @@ function RecallMode({
                 {index + 1}. {question.q}
               </span>
               <span className="muted">
-                From {question.from}
+                From {taskTitles.get(question.from) ?? question.from}
                 {question.calculator === true ? " · calculator allowed" : ""}
               </span>
               <textarea
