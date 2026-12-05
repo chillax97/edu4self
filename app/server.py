@@ -984,6 +984,26 @@ def with_back_bar(page, task):
     return page[:i] + snippet + page[i:] if i >= 0 else page + snippet
 
 
+MD_PAGE_CSS = (
+    "body{margin:0;background:#f8f7f4;color:#1c1917;"
+    'font-family:"Inter","Segoe UI",system-ui,-apple-system,sans-serif;'
+    "font-size:1rem;line-height:1.6;-webkit-font-smoothing:antialiased}"
+    ".wrap{max-width:72ch;margin:0 auto;padding:48px 24px 64px}"
+    "h1,h2,h3{margin:1.6em 0 .6em;color:#1c1917;font-weight:600;line-height:1.2;letter-spacing:-.01em;"
+    'font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}'
+    "h1{font-size:2rem}h2{font-size:1.5rem}h3{font-size:1.25rem}"
+    "p{margin:0 0 1rem}"
+    "a{color:#2563eb;text-decoration:none}a:hover{text-decoration:underline}"
+    'code{font-family:ui-monospace,"SFMono-Regular","Cascadia Code",Menlo,monospace;'
+    "font-size:.92em;background:#f2f0eb;padding:.1em .35em;border-radius:6px}"
+    "pre{overflow-x:auto;margin:0 0 1rem;padding:1rem;border-radius:9px;background:#f2f0eb;"
+    'font-family:ui-monospace,"SFMono-Regular","Cascadia Code",Menlo,monospace;'
+    "font-size:.875rem;line-height:1.6}"
+    "pre code{background:none;padding:0;font-size:inherit}"
+    "ul,ol{margin:0 0 1rem;padding-left:1.4em}li{margin:.25em 0}"
+)
+
+
 def md_page(text, name=""):
     m = re.match(r"\A---\r?\n.*?\r?\n---\r?\n?", text, re.S)
     if m:
@@ -1053,7 +1073,7 @@ def md_page(text, name=""):
         out.append("<pre><code>" + "\n".join(fence) + "</code></pre>")
     flush()
     page = ('<!doctype html><html><head><meta charset="utf-8"><title>' + (title or html.escape(name) or "Markdown") +
-            '</title><style>.wrap{max-width:46rem;margin:auto}</style></head><body><div class="wrap">' +
+            "</title><style>" + MD_PAGE_CSS + '</style></head><body><div class="wrap">' +
             "".join(out) + "</div></body></html>")
     return page.encode("utf-8")
 
