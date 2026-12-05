@@ -18,6 +18,22 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong.";
 }
 
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function formatDate(value: string): string {
+  const parts = value.slice(0, 10).split("-");
+  if (parts.length !== 3) return value;
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return value;
+  const date = new Date(year, month - 1, day);
+  if (Number.isNaN(date.getTime())) return value;
+  const suffix = year === new Date().getFullYear() ? "" : ` ${year}`;
+  return `${WEEKDAYS[date.getDay()] ?? ""} ${day} ${MONTHS[date.getMonth()] ?? ""}${suffix}`;
+}
+
 function trophyLabel(item: KeepsakeItem): string {
   switch (item.kind) {
     case "day":
@@ -25,9 +41,7 @@ function trophyLabel(item: KeepsakeItem): string {
     case "week":
       return item.days !== undefined ? `${item.days}-day week` : "Full week";
     case "die":
-      if (item.n !== undefined && item.won !== undefined) return `Die ${item.n}: ${item.won}`;
-      if (item.n !== undefined) return `Die ${item.n}`;
-      return "Die";
+      return item.n !== undefined ? `Die ${item.n}` : "Die";
     default:
       return "Trophy";
   }
@@ -37,11 +51,13 @@ function AttemptRow({
   entry,
   topic,
   grade,
+  legacy,
   onRefresh,
 }: {
   entry: HistoryEntry;
   topic: Topic;
-  grade: string;
+  grade: string | null;
+  legacy: boolean;
   onRefresh: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -72,7 +88,7 @@ function AttemptRow({
         topic: topic.id,
         task: entry.task,
         kind: "dispute",
-        ref: grade,
+        ref: grade ?? undefined,
         note,
       });
       setDisputing(false);
@@ -88,14 +104,20 @@ function AttemptRow({
   return (
     <div className="attempt">
       <span className={`pill ${entry.evidence ? "pill-passed" : "pill-failed"}`}>
-        {entry.evidence ? "passed" : "not yet"}
+        {entry.evidence ? "passed" : legacy ? "not passed" : "not yet"}
       </span>
       <div className="attempt-body stack">
         <div className="row">
           <div>
             <div className="attempt-title">{entry.title ?? entry.task ?? "Attempt"}</div>
             <div className="attempt-date">
-              {entry.date} · {entry.kind} · {topic.title}
+              <span>{formatDate(entry.date)}</span> · {entry.kind} · {topic.title}
+              {legacy && (
+                <span className="attempt-legacy" data-testid="attempt-legacy">
+                  {" "}
+                  older record
+                </span>
+              )}
             </div>
           </div>
           <span className="spacer" />
@@ -155,7 +177,7 @@ function AttemptRow({
                 </div>
                 {error !== null && <p className="pill pill-error">{error}</p>}
               </div>
-            ) : entry.task !== null ? (
+            ) : entry.task !== null && !legacy ? (
               <div className="row">
                 <button className="btn btn-sm" type="button" onClick={() => setDisputing(true)}>
                   Dispute
@@ -171,17 +193,26 @@ function AttemptRow({
 
 export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
   const rows = useMemo(() => {
-    const out: Array<{ entry: HistoryEntry; topic: Topic; grade: string }> = [];
+    const out: Array<{
+      entry: HistoryEntry;
+      topic: Topic;
+      grade: string | null;
+      legacy: boolean;
+    }> = [];
     for (const topic of data.state.topics) {
       for (const entry of topic.history ?? []) {
-        if (typeof entry.grade !== "string") continue;
-        out.push({ entry, topic, grade: entry.grade });
+        out.push({
+          entry,
+          topic,
+          grade: typeof entry.grade === "string" ? entry.grade : null,
+          legacy: entry.legacy === true || typeof entry.grade !== "string",
+        });
       }
     }
     out.sort((a, b) => {
       const byDate = b.entry.date.localeCompare(a.entry.date);
       if (byDate !== 0) return byDate;
-      return b.grade.localeCompare(a.grade);
+      return (b.grade ?? "").localeCompare(a.grade ?? "");
     });
     return out;
   }, [data]);
@@ -193,6 +224,11 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
     { key: "solid", row: calibration.solid },
   ];
   const trophies = data.keepsakes.items;
+  const trophyGroups: Array<{ kind: KeepsakeItem["kind"]; title: string }> = [
+    { kind: "die", title: "Dice" },
+    { kind: "day", title: "Focus days" },
+    { kind: "week", title: "Full weeks" },
+  ];
 
   return (
     <div className="history-view" data-testid="history-view">
@@ -201,7 +237,6 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
           <h1>History</h1>
           <p className="page-subtitle">Graded attempts, calibration and the trophy shelf.</p>
         </div>
-        <span className="pill pill-active">{streakDays} day streak</span>
       </div>
 
       <div className="card">
@@ -215,10 +250,11 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
           ) : (
             rows.map((row) => (
               <AttemptRow
-                key={`${row.topic.id}-${row.grade}-${row.entry.date}`}
+                key={`${row.topic.id}-${row.grade ?? "legacy"}-${row.entry.date}`}
                 entry={row.entry}
                 topic={row.topic}
                 grade={row.grade}
+                legacy={row.legacy}
                 onRefresh={onRefresh}
               />
             ))
@@ -232,7 +268,13 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
           <span className="pill">{calibration.rated} rated</span>
         </div>
         <div className="card-body">
-          <table className="calibration-table">
+          {calibration.rated === 0 ? (
+            <p className="muted" data-testid="calibration-empty">
+              Rate how sure you are when you answer. This table then shows whether your confidence
+              matches your results.
+            </p>
+          ) : (
+            <table className="calibration-table">
             <thead>
               <tr>
                 <th>Confidence</th>
@@ -254,7 +296,8 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
                 );
               })}
             </tbody>
-          </table>
+            </table>
+          )}
         </div>
       </section>
 
@@ -267,13 +310,33 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
           {trophies.length === 0 ? (
             <p className="muted">No trophies yet. Finish a focus block to start the shelf.</p>
           ) : (
-            <div className="trophy-shelf">
-              {trophies.map((item) => (
-                <div key={item.id} className="trophy" data-kind={item.kind}>
-                  <strong>{trophyLabel(item)}</strong>
-                  <span>{item.date}</span>
-                </div>
-              ))}
+            <div className="trophy-groups">
+              {trophyGroups.map((group) => {
+                const items = trophies
+                  .filter((item) => item.kind === group.kind)
+                  .sort((a, b) => {
+                    const byDate = b.date.localeCompare(a.date);
+                    if (byDate !== 0) return byDate;
+                    return b.ts.localeCompare(a.ts);
+                  });
+                return (
+                  <div key={group.kind} className="trophy-group" data-testid="trophy-group">
+                    <h4 className="trophy-group-title">{group.title}</h4>
+                    {items.length === 0 ? (
+                      <p className="muted">None yet.</p>
+                    ) : (
+                      <div className="trophy-shelf">
+                        {items.map((item) => (
+                          <div key={item.id} className="trophy" data-kind={item.kind}>
+                            <strong>{trophyLabel(item)}</strong>
+                            <span>· {formatDate(item.date)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

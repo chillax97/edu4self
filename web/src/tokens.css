@@ -2225,3 +2225,30 @@ textarea {
   border-top: 1px solid var(--border);
   font-size: var(--text-sm);
 }
+
+.trophy-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.trophy-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.trophy-group-title {
+  margin: 0;
+  color: var(--ink-faint);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.attempt-legacy {
+  color: var(--ink-faint);
+  font-weight: 500;
+}
