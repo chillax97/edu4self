@@ -915,14 +915,23 @@ function UnitRunner({
 }) {
   const steps = response.unit.steps;
   const stepDraft = unitDraftKey(response.task, "step");
-  const predictDraft = unitDraftKey(response.task, "predict");
+  const predictKey = (stepIndex: number) => unitDraftKey(response.task, `predict-${stepIndex}`);
+  const workedKey = (stepIndex: number) => unitDraftKey(response.task, `worked-${stepIndex}`);
   const [index, setIndex] = useState(() => {
     const saved = readDraft(stepDraft);
     const parsed = saved === null ? Number.NaN : Number.parseInt(saved, 10);
     return Number.isInteger(parsed) && parsed >= 0 && parsed < steps.length ? parsed : 0;
   });
-  const [predictText, setPredictText] = useState(() => readDraft(predictDraft) ?? "");
-  const [revealed, setRevealed] = useState(false);
+  const [predictText, setPredictText] = useState(() => readDraft(predictKey(index)) ?? "");
+  const [revealedSteps, setRevealedSteps] = useState<Set<number>>(() => new Set());
+  const [workedShown, setWorkedShown] = useState<Record<number, number>>(() => {
+    const shown: Record<number, number> = {};
+    steps.forEach((_, stepIndex) => {
+      const parsed = Number.parseInt(readDraft(workedKey(stepIndex)) ?? "", 10);
+      if (Number.isInteger(parsed) && parsed >= 1) shown[stepIndex] = parsed;
+    });
+    return shown;
+  });
   const [fadedInput, setFadedInput] = useState("");
   const [fadedResult, setFadedResult] = useState<{ ok: boolean; detail: string } | null>(null);
   const [fadedError, setFadedError] = useState<string | null>(null);
@@ -932,8 +941,7 @@ function UnitRunner({
   useEffect(() => {
     if (lastIndex.current === index) return;
     lastIndex.current = index;
-    setPredictText(readDraft(predictDraft) ?? "");
-    setRevealed(false);
+    setPredictText(readDraft(predictKey(index)) ?? "");
     setFadedInput("");
     setFadedResult(null);
     setFadedError(null);
@@ -954,7 +962,10 @@ function UnitRunner({
   }
 
   const last = index >= steps.length - 1;
-  const nextBlocked = step.kind === "predict" && !revealed;
+  const revealed = revealedSteps.has(index);
+  const workedVisible = step.kind === "worked" ? Math.min(workedShown[index] ?? 1, step.steps.length) : 0;
+  const workedPending = step.kind === "worked" && workedVisible < step.steps.length;
+  const nextBlocked = (step.kind === "predict" && !revealed) || workedPending;
 
   function renderStep(current: UnitStep): ReactNode {
     switch (current.kind) {
@@ -963,37 +974,53 @@ function UnitRunner({
           <div data-testid="step-predict">
             {current.title !== undefined && <h3 className="step-title">{current.title}</h3>}
             <p className="step-body">{current.prompt}</p>
-            <label className="field">
-              <span className="field-label">Your prediction</span>
-              <textarea
-                className="textarea"
-                data-testid="predict-input"
-                value={predictText}
-                onChange={(event) => {
-                  setPredictText(event.target.value);
-                  writeDraft(predictDraft, event.target.value);
-                }}
-              />
-            </label>
-            {predictText.trim().length === 0 && (
-              <p className="muted" data-testid="predict-hint">
-                Write a prediction to unlock Reveal.
-              </p>
+            {!revealed ? (
+              <>
+                <label className="field">
+                  <span className="field-label">Your prediction</span>
+                  <textarea
+                    className="textarea"
+                    data-testid="predict-input"
+                    value={predictText}
+                    onChange={(event) => {
+                      setPredictText(event.target.value);
+                      writeDraft(predictKey(index), event.target.value);
+                    }}
+                  />
+                </label>
+                {predictText.trim().length === 0 && (
+                  <p className="muted" data-testid="predict-hint">
+                    Write a prediction to unlock Reveal.
+                  </p>
+                )}
+                <div className="step-actions">
+                  <button
+                    className="btn btn-primary"
+                    type="button"
+                    data-testid="predict-reveal"
+                    disabled={predictText.trim().length === 0}
+                    onClick={() => {
+                      setRevealedSteps((current) => new Set(current).add(index));
+                    }}
+                  >
+                    Reveal
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="field">
+                  <span className="field-label">Your prediction</span>
+                  <p className="step-body" data-testid="predict-yours">
+                    {predictText}
+                  </p>
+                </div>
+                <div className="field">
+                  <span className="field-label">What happens</span>
+                  <div className="given-list">{current.reveal}</div>
+                </div>
+              </>
             )}
-            {!revealed && (
-              <div className="step-actions">
-                <button
-                  className="btn btn-primary"
-                  type="button"
-                  data-testid="predict-reveal"
-                  disabled={predictText.trim().length === 0}
-                  onClick={() => setRevealed(true)}
-                >
-                  Reveal
-                </button>
-              </div>
-            )}
-            {revealed && <div className="given-list">{current.reveal}</div>}
           </div>
         );
       case "explain":
@@ -1006,18 +1033,35 @@ function UnitRunner({
             {current.visual !== undefined && renderVisual(current.visual)}
           </div>
         );
-      case "worked":
+      case "worked": {
+        const shown = Math.min(workedShown[index] ?? 1, current.steps.length);
         return (
           <div data-testid="step-worked">
             {current.title !== undefined && <h3 className="step-title">{current.title}</h3>}
             <p className="step-body">{current.prompt}</p>
             <ol className="worked-steps">
-              {current.steps.map((line, stepIndex) => (
+              {current.steps.slice(0, shown).map((line, stepIndex) => (
                 <li key={stepIndex}>{line}</li>
               ))}
             </ol>
+            {shown < current.steps.length && (
+              <div className="step-actions">
+                <button
+                  className="btn"
+                  type="button"
+                  data-testid="worked-next"
+                  onClick={() => {
+                    setWorkedShown((current) => ({ ...current, [index]: shown + 1 }));
+                    writeDraft(workedKey(index), String(shown + 1));
+                  }}
+                >
+                  Show next step
+                </button>
+              </div>
+            )}
           </div>
         );
+      }
       case "faded":
         return (
           <div data-testid="step-faded">
