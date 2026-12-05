@@ -53,6 +53,38 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong.";
 }
 
+function readDraft(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    return;
+  }
+}
+
+function clearDraft(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    return;
+  }
+}
+
+function unitDraftKey(task: string, part: string): string {
+  return `edu4self.unit.${task}.${part}`;
+}
+
+function recallDraftKey(question: string): string {
+  return `edu4self.recall.${question}`;
+}
+
 function stepLabel(kind: UnitStep["kind"]): string {
   switch (kind) {
     case "predict":
@@ -429,6 +461,7 @@ interface ProduceFormProps {
   exercise: string | null;
   submissionKind: "answers" | "done";
   onRefresh: () => void;
+  onGraded?: () => void;
 }
 
 function ProduceForm({
@@ -442,8 +475,22 @@ function ProduceForm({
   exercise,
   submissionKind,
   onRefresh,
+  onGraded,
 }: ProduceFormProps) {
-  const [answers, setAnswers] = useState<string[]>(() => labels.map(() => ""));
+  const [answers, setAnswers] = useState<string[]>(() => {
+    const saved = readDraft(unitDraftKey(task, "produce"));
+    if (saved !== null) {
+      try {
+        const parsed: unknown = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return labels.map((_, index) => (typeof parsed[index] === "string" ? parsed[index] : ""));
+        }
+      } catch {
+        return labels.map(() => "");
+      }
+    }
+    return labels.map(() => "");
+  });
   const [confidence, setConfidence] = useState<Confidence>("shaky");
   const [honor, setHonor] = useState(false);
   const [calcExpr, setCalcExpr] = useState("");
@@ -468,6 +515,7 @@ function ProduceForm({
     setAnswers((current) => {
       const next = [...current];
       next[index] = value;
+      writeDraft(unitDraftKey(task, "produce"), JSON.stringify(next));
       return next;
     });
   }
@@ -489,6 +537,8 @@ function ProduceForm({
     if (response.grade.type === "grade") {
       setGrade(response.grade);
       setPending(false);
+      clearDraft(unitDraftKey(task, "produce"));
+      onGraded?.();
     } else {
       setPending(true);
     }
@@ -813,18 +863,35 @@ function UnitRunner({
   onRefresh: () => void;
 }) {
   const steps = response.unit.steps;
-  const [index, setIndex] = useState(0);
-  const [predictText, setPredictText] = useState("");
+  const stepDraft = unitDraftKey(response.task, "step");
+  const predictDraft = unitDraftKey(response.task, "predict");
+  const [index, setIndex] = useState(() => {
+    const saved = readDraft(stepDraft);
+    const parsed = saved === null ? Number.NaN : Number.parseInt(saved, 10);
+    return Number.isInteger(parsed) && parsed >= 0 && parsed < steps.length ? parsed : 0;
+  });
+  const [predictText, setPredictText] = useState(() => readDraft(predictDraft) ?? "");
   const [revealed, setRevealed] = useState(false);
   const [fadedInput, setFadedInput] = useState("");
   const [fadedResult, setFadedResult] = useState<{ ok: boolean; detail: string } | null>(null);
+  const [fadedError, setFadedError] = useState<string | null>(null);
+  const [produceGraded, setProduceGraded] = useState(false);
+  const lastIndex = useRef(index);
 
   useEffect(() => {
-    setPredictText("");
+    if (lastIndex.current === index) return;
+    lastIndex.current = index;
+    setPredictText(readDraft(predictDraft) ?? "");
     setRevealed(false);
     setFadedInput("");
     setFadedResult(null);
-  }, [index, response.task]);
+    setFadedError(null);
+    setProduceGraded(false);
+  }, [index]);
+
+  useEffect(() => {
+    writeDraft(stepDraft, String(index));
+  }, [stepDraft, index]);
 
   const step = steps[index] ?? null;
   if (step === null) {
@@ -851,9 +918,17 @@ function UnitRunner({
                 className="textarea"
                 data-testid="predict-input"
                 value={predictText}
-                onChange={(event) => setPredictText(event.target.value)}
+                onChange={(event) => {
+                  setPredictText(event.target.value);
+                  writeDraft(predictDraft, event.target.value);
+                }}
               />
             </label>
+            {predictText.trim().length === 0 && (
+              <p className="muted" data-testid="predict-hint">
+                Write a prediction to unlock Reveal.
+              </p>
+            )}
             {!revealed && (
               <div className="step-actions">
                 <button
@@ -940,11 +1015,20 @@ function UnitRunner({
                 className="btn btn-primary"
                 type="button"
                 data-testid="faded-check-btn"
-                onClick={() => setFadedResult(checkFaded(current.check, fadedInput))}
+                onClick={() => {
+                  if (fadedInput.trim().length === 0) {
+                    setFadedError("Pick or type an answer first.");
+                    setFadedResult(null);
+                    return;
+                  }
+                  setFadedError(null);
+                  setFadedResult(checkFaded(current.check, fadedInput));
+                }}
               >
                 Check
               </button>
             </div>
+            {fadedError !== null && <p className="pill pill-error">{fadedError}</p>}
             {fadedResult !== null && (
               <div className="stack">
                 <span className={`pill ${fadedResult.ok ? "pill-passed" : "pill-failed"}`}>
@@ -971,6 +1055,7 @@ function UnitRunner({
             exercise={current.exercise ?? response.exercise}
             submissionKind={response.submit?.type === "done" ? "done" : "answers"}
             onRefresh={onRefresh}
+            onGraded={() => setProduceGraded(true)}
           />
         );
       default:
@@ -1002,7 +1087,12 @@ function UnitRunner({
           className="btn"
           type="button"
           data-testid="step-prev"
-          disabled={index === 0}
+          disabled={index === 0 || (step.kind === "produce" && !produceGraded)}
+          title={
+            step.kind === "produce" && !produceGraded
+              ? "Earlier steps are put away while you answer."
+              : undefined
+          }
           onClick={() => setIndex((value) => Math.max(0, value - 1))}
         >
           Back
@@ -1215,7 +1305,14 @@ function RecallMode({
   onRefresh: () => void;
 }) {
   const questions = data.derived.recall.questions;
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [answers, setAnswers] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    for (const question of questions) {
+      const saved = readDraft(recallDraftKey(question.id));
+      if (saved !== null) initial[question.id] = saved;
+    }
+    return initial;
+  });
   const [grading, setGrading] = useState(false);
   const [grade, setGrade] = useState<GradeRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1253,7 +1350,10 @@ function RecallMode({
         recall: questions.map((question) => question.id),
       });
       const response = await postGrade(receipt.id);
-      if (response.grade.type === "grade") setGrade(response.grade);
+      if (response.grade.type === "grade") {
+        setGrade(response.grade);
+        for (const question of questions) clearDraft(recallDraftKey(question.id));
+      }
       onRefresh();
     } catch (err) {
       setError(errorText(err));
@@ -1284,9 +1384,11 @@ function RecallMode({
               <textarea
                 className="textarea"
                 value={answers[question.id] ?? ""}
-                onChange={(event) =>
-                  setAnswers((current) => ({ ...current, [question.id]: event.target.value }))
-                }
+                onChange={(event) => {
+                  const value = event.target.value;
+                  writeDraft(recallDraftKey(question.id), value);
+                  setAnswers((current) => ({ ...current, [question.id]: value }));
+                }}
               />
             </label>
           ))
@@ -1318,10 +1420,10 @@ function RecallMode({
 
 function WrapupMode({
   data,
-  onSelectTask,
+  onStartTask,
 }: {
   data: StatePayload;
-  onSelectTask: (taskId: string) => void;
+  onStartTask: (taskId: string) => void;
 }) {
   const today = data.server.now.length >= 10 ? data.server.now.slice(0, 10) : new Date().toISOString().slice(0, 10);
   const todayBlocks = data.blocks.filter(
@@ -1384,7 +1486,12 @@ function WrapupMode({
       <div className="card">
         <div className="card-body row">
           {nextTask !== undefined ? (
-            <button className="btn btn-primary" type="button" onClick={() => onSelectTask(nextTask.id)}>
+            <button
+              className="btn btn-primary"
+              type="button"
+              data-testid="wrapup-next-task"
+              onClick={() => onStartTask(nextTask.id)}
+            >
               Start next task: {nextTask.title}
             </button>
           ) : (
@@ -1449,6 +1556,15 @@ export function SessionView({
   }, [activeTaskId]);
 
   const recallDue = data.derived.recall.questions.length;
+
+  const startUnitTask = useCallback(
+    (taskId: string) => {
+      clearDraft(unitDraftKey(taskId, "step"));
+      onSelectTask(taskId);
+      setMode("unit");
+    },
+    [onSelectTask],
+  );
 
   return (
     <div className="stack">
@@ -1548,7 +1664,7 @@ export function SessionView({
           )
         ) : null)}
 
-      {mode === "wrapup" && <WrapupMode data={data} onSelectTask={onSelectTask} />}
+      {mode === "wrapup" && <WrapupMode data={data} onStartTask={startUnitTask} />}
     </div>
   );
 }
