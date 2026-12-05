@@ -16,7 +16,7 @@ edu4self is a local web dashboard around one folder of plain files (the **vault*
 | part | file(s) | job |
 |---|---|---|
 | server | `app/server.py` | serves the built React app (`app/static/`), JSON API, and sandboxed vault files; validates everything it writes |
-| frontend | `web/` → `app/static/` | React 19 + TypeScript + Vite light-themed Session Runner, Skill Map DAG, Topics, History, Focus Timer, and Settings/Author drawers (compiled to static assets; zero Node at runtime) |
+| frontend | `web/` → `app/static/` | React 19 + TypeScript + Vite light-themed Session Runner, Topics (milestones, task queue, and Skill Map DAG), History, Focus Timer, and Settings/Author drawers (compiled to static assets; zero Node at runtime) |
 | LLM runtime | `app/llm.py`, `app/claude_cli.py` | two-speed provider layer (`claude`, `codex`, `gemini`, optional direct HTTP `api`): fast zero-tool JSON (`complete_json`) and deep vault-fenced authoring (`start_author`) |
 | live grader | `app/grader.py` | builds strict per-section JSON schemas from answer keys, runs fast grading (`grade_attempt`) and 1–2 turn ungraded Socratic coaching (`socratic_turn`), writes only via `evidence.record_grade` |
 | evidence & mastery | `app/content.py`, `app/evidence.py`, `app/mastery.py`, `app/progress.py` | parses `graph.json`, structured `units/*.json`, and answer keys; computes pass/fail deterministically; appends `grades.jsonl`; projects BKT+decay skill levels, recall due dates, and calibration |

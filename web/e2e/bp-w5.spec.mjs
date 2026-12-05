@@ -617,7 +617,7 @@ async function draftsSurvive(browser, root, env) {
       watchPage(page);
       await openUnit(page);
       await page.getByTestId('predict-input').fill(PREDICT_DRAFT);
-      await page.getByTestId('nav-map').click();
+      await page.getByTestId('nav-topics').click();
       await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
       await page.getByTestId('nav-session').click();
       await page.getByTestId('predict-input').waitFor({ state: 'visible', timeout: 20000 });
@@ -633,7 +633,7 @@ async function draftsSurvive(browser, root, env) {
       await page.getByTestId('step-worked').waitFor({ state: 'visible', timeout: 15000 });
       await next(page);
       await page.getByTestId('step-faded').waitFor({ state: 'visible', timeout: 15000 });
-      await page.getByTestId('nav-map').click();
+      await page.getByTestId('nav-topics').click();
       await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
       await page.getByTestId('nav-session').click();
       await page.getByTestId('step-faded').waitFor({ state: 'visible', timeout: 20000 });
@@ -651,7 +651,7 @@ async function draftsSurvive(browser, root, env) {
         return stored.includes(PRODUCE_DRAFTS[0]) && stored.includes('hlw-lesson-01');
       }, 5000, 100, 'produce answers to be stored under the task id');
 
-      await page.getByTestId('nav-map').click();
+      await page.getByTestId('nav-topics').click();
       await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
       await page.getByTestId('nav-session').click();
       await page.getByTestId('step-produce').waitFor({ state: 'visible', timeout: 20000 });
@@ -682,7 +682,7 @@ async function draftsSurvive(browser, root, env) {
         return recalled.includes(RECALL_DRAFT) && recalled.includes(RECALL_ID);
       }, 5000, 100, 'the recall draft to be stored under the recall item id');
 
-      await page.getByTestId('nav-map').click();
+      await page.getByTestId('nav-topics').click();
       await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
       await page.getByTestId('nav-session').click();
       await page.getByTestId('rail-recall').click();

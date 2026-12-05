@@ -257,8 +257,8 @@ async function withMap(browser, server, fn) {
     const page = await context.newPage();
     await page.goto(server.url, { waitUntil: 'load' });
     await delay(800);
-    await page.getByTestId('nav-map').waitFor({ state: 'visible', timeout: 20000 });
-    await page.getByTestId('nav-map').click();
+    await page.getByTestId('nav-topics').waitFor({ state: 'visible', timeout: 20000 });
+    await page.getByTestId('nav-topics').click();
     await page.locator('h1').first().waitFor({ state: 'visible', timeout: 20000 });
     return await fn(page, context);
   } finally {
@@ -457,8 +457,8 @@ async function checkHeading(browser, root, env) {
   await withServer(root, env, 'vault-w8-heading', async (server) => {
     await withMap(browser, server, async (page) => {
       const heading = page.locator('h1');
-      const text = await waitForText(heading.first(), /^Skill Map$/, 15000, 'Skill Map heading');
-      assert.equal(text, 'Skill Map', 'the Skill Map page heading must read "Skill Map"');
+      const text = await waitForText(heading.first(), /^Topics$/, 15000, 'Topics heading');
+      assert.equal(text, 'Topics', 'the Topics page heading must read "Topics"');
       const subtitle = page.locator('.page-subtitle').first();
       assert.equal(
         norm(await subtitle.textContent()),

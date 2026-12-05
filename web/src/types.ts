@@ -1,4 +1,4 @@
-export type NavTab = "session" | "map" | "topics" | "history";
+export type NavTab = "session" | "topics" | "history";
 
 export type Confidence = "guessed" | "shaky" | "solid";
 

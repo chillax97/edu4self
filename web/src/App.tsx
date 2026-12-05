@@ -5,7 +5,6 @@ import { SettingsDrawer } from "./components/SettingsDrawer";
 import { TopBar } from "./components/TopBar";
 import { HistoryView } from "./views/HistoryView";
 import { SessionView } from "./views/SessionView";
-import { SkillMapView } from "./views/SkillMapView";
 import { TopicsView } from "./views/TopicsView";
 import { bestStreak, computeStreak } from "./streak";
 import type { AuthorStart, NavTab, StatePayload } from "./types";
@@ -232,22 +231,13 @@ export function App() {
             onRefresh={handleRefresh}
           />
         )}
-        {tab === "map" && (
-          <SkillMapView
-            data={data}
-            activeTopicId={topicId}
-            onSelectTopic={setTopicId}
-            onSelectTask={openTask}
-            onRefresh={handleRefresh}
-            onOpenAuthor={openAuthor}
-          />
-        )}
         {tab === "topics" && (
           <TopicsView
             data={data}
             activeTopicId={topicId}
             onSelectTopic={setTopicId}
             onSelectTask={openTask}
+            onRefresh={handleRefresh}
             onOpenAuthor={openAuthor}
           />
         )}

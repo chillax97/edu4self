@@ -495,7 +495,7 @@ async function test1UnitLoop(browser, root, env) {
     const grade = await submitAnswers(page, ANSWERS);
     await waitForText(grade, /pass/i, 60000, 'grade result to pass');
     await shot(page, 'session.png');
-    await page.getByTestId('nav-map').click();
+    await page.getByTestId('nav-topics').click();
     await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
     await page.getByTestId('milestone-lane-M1').waitFor({ state: 'visible', timeout: 20000 });
     await page.getByTestId('skill-dag').waitFor({ state: 'visible', timeout: 20000 });
@@ -649,7 +649,7 @@ async function test4LegacyVaultAndMobile(browser, root, env) {
     await waitUntil(async () => (await page.getByTestId('legacy-iframe').count()) === 0, 15000, 100, 'legacy iframe to unmount');
     await page.getByTestId('closed-book-banner').waitFor({ state: 'visible', timeout: 15000 });
 
-    await page.getByTestId('nav-map').click();
+    await page.getByTestId('nav-topics').click();
     await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
     const m1 = page.getByTestId('milestone-lane-M1');
     await m1.waitFor({ state: 'visible', timeout: 20000 });
@@ -670,7 +670,7 @@ async function test4LegacyVaultAndMobile(browser, root, env) {
     }, null, 2));
     await page.reload({ waitUntil: 'load' });
     await delay(1500);
-    await page.getByTestId('nav-map').click();
+    await page.getByTestId('nav-topics').click();
     await page.getByTestId('unlinked-graph-notice').waitFor({ state: 'visible', timeout: 20000 });
     await page.getByTestId('link-skills-btn').waitFor({ state: 'visible', timeout: 20000 });
     assert.equal(await page.getByTestId('skill-dag').count(), 0, 'an unlinked graph must not render a misleading skill DAG');

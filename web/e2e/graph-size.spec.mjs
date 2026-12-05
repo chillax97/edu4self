@@ -340,8 +340,8 @@ async function withGraphVault(root, env, name, graph, fn) {
 // ------------------------------------------------------------- page checks
 
 async function openSkillGraph(page, expectedNodes) {
-  await page.getByTestId('nav-map').waitFor({ state: 'visible', timeout: 20000 });
-  await page.getByTestId('nav-map').click();
+  await page.getByTestId('nav-topics').waitFor({ state: 'visible', timeout: 20000 });
+  await page.getByTestId('nav-topics').click();
   await waitUntil(async () => {
     const dag = page.getByTestId('skill-dag');
     if ((await dag.count()) > 0 && (await dag.first().isVisible())) return true;

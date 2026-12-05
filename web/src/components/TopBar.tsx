@@ -22,7 +22,6 @@ export interface TopBarProps {
 
 const TABS: ReadonlyArray<{ id: NavTab; label: string }> = [
   { id: "session", label: "Session" },
-  { id: "map", label: "Skill Map" },
   { id: "topics", label: "Topics" },
   { id: "history", label: "History" },
 ];

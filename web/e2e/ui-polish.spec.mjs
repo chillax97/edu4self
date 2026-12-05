@@ -868,7 +868,7 @@ async function skillLevelRise(browser, root, env) {
     await withPage(browser, server, { viewport: VIEWPORT }, async (page) => {
       watchPage(page);
       await installRiseListener(page);
-      await page.getByTestId('nav-map').click();
+      await page.getByTestId('nav-topics').click();
       await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
       const chips = page.locator('[data-testid^="skill-chip-"]');
       await chips.first().waitFor({ state: 'visible', timeout: 20000 });
@@ -909,7 +909,7 @@ async function skillLevelRise(browser, root, env) {
 
       await installRiseListener(page);
       await resetRiseAnimations(page);
-      await page.getByTestId('nav-map').click();
+      await page.getByTestId('nav-topics').click();
       await waitForChips(page, leveled.map((row) => row.skillId), 20000);
       await waitUntil(async () => {
         for (const row of leveled) {
@@ -923,7 +923,7 @@ async function skillLevelRise(browser, root, env) {
       await resetRiseAnimations(page);
       await page.getByTestId('nav-session').click();
       await delay(600);
-      await page.getByTestId('nav-map').click();
+      await page.getByTestId('nav-topics').click();
       await waitForChips(page, leveled.map((row) => row.skillId), 20000);
       await delay(1200);
       const replay = await riseAnimations(page);
@@ -938,7 +938,7 @@ async function skillLevelRise(browser, root, env) {
       assert.ok(rising.length > 0, 'expected leveled skills to persist for the reduced-motion context; levels ' + JSON.stringify(rows));
       await seedSeenLevels(page, rising);
       await installRiseListener(page);
-      await page.getByTestId('nav-map').click();
+      await page.getByTestId('nav-topics').click();
       await waitForChips(page, rising.map((row) => row.skillId), 20000);
       await waitUntil(async () => {
         for (const row of rising) {
@@ -971,7 +971,7 @@ async function skillLevelRise(browser, root, env) {
       page.on('pageerror', (error) => pageErrors.push(String(error)));
       await page.goto(server.url, { waitUntil: 'load' });
       await delay(1000);
-      await page.getByTestId('nav-map').click();
+      await page.getByTestId('nav-topics').click();
       const chip = page.locator('[data-testid^="skill-chip-"]').first();
       await chip.waitFor({ state: 'visible', timeout: 20000 });
       assert.equal(pageErrors.length, 0, 'blocked localStorage must not raise a page error: ' + pageErrors.join(' | '));
