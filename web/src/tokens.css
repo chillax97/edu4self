@@ -2319,6 +2319,8 @@ textarea {
 .attempt-legacy {
   color: var(--ink-faint);
   font-weight: 500;
+}
+
 button.drawer-backdrop {
   padding: 0;
   border: 0;
@@ -2338,4 +2340,45 @@ button.drawer-backdrop {
   margin: 0;
   font-size: var(--text-sm);
   color: var(--ink-muted);
+}
+
+.gate-banner .gate-dot {
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+}
+
+.gate-banner[data-level="RED"] .gate-dot {
+  background: var(--rose);
+}
+
+.gate-banner[data-level="AMBER"] .gate-dot {
+  background: var(--amber);
+}
+
+.gate-banner[data-level="GREEN"] .gate-dot {
+  background: var(--emerald);
+}
+
+.journey-progress-line {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.skill-details {
+  margin-top: var(--space-1);
+}
+
+.skill-details summary {
+  cursor: pointer;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.skill-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: var(--space-2);
 }

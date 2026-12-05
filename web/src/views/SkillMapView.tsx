@@ -51,6 +51,44 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
+const DAG_TITLE_LEFT = 14;
+const DAG_BADGE_ROOM = 64;
+
+function glyphWidth(character: string): number {
+  if (character === " ") return 3.4;
+  if (/[MW@#%]/.test(character)) return 8.6;
+  if (/[A-Z0-9]/.test(character)) return 7.4;
+  if (/[a-z]/.test(character)) return 6.3;
+  return 5.2;
+}
+
+function fitDagTitle(name: string, width: number): { text: string; truncated: boolean; length: number } {
+  const available = Math.max(40, width - DAG_TITLE_LEFT - DAG_BADGE_ROOM);
+  const characters = [...name];
+  const measure = (chars: string[]): number =>
+    chars.reduce((sum, character) => sum + glyphWidth(character), 0);
+  if (measure(characters) <= available) return { text: name, truncated: false, length: available };
+  const kept: string[] = [];
+  let used = 0;
+  for (const character of characters) {
+    if (used + glyphWidth(character) + glyphWidth("…") > available) break;
+    kept.push(character);
+    used += glyphWidth(character);
+  }
+  return { text: `${kept.join("").trimEnd()}…`, truncated: true, length: available };
+}
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function reviewLabel(due: string | null | undefined): string {
+  if (due === null || due === undefined || due === "") return "No review scheduled";
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(due);
+  if (match === null) return "No review scheduled";
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return `Review on ${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+}
+
 function masteryBadge(node: DagNode): string {
   if (node.progress !== null && node.progress.skipped) return "Skipped";
   if (node.state === "covered") return "Covered";
@@ -100,13 +138,16 @@ function Legend() {
   );
 }
 
-function GateBanner({ gate }: { gate: Gate }) {
+function GateBanner({ gate, nextTask }: { gate: Gate; nextTask: QueueTask | null }) {
+  const goal = gate.label ?? "Gate check";
   return (
     <div className="gate-banner" data-testid="gate-banner" data-level={gate.level}>
-      <span className="pill gate-pill">{gate.level}</span>
+      <span className="gate-dot" aria-hidden="true" />
       <div className="gate-copy">
-        {gate.label !== undefined && <span className="gate-label">{gate.label}</span>}
-        {gate.why !== undefined && <span className="gate-why">{gate.why}</span>}
+        <span className="gate-label">{goal}</span>
+        <span className="gate-why">
+          {nextTask !== null ? `· Next: ${nextTask.title}` : "· All tasks are done."}
+        </span>
       </div>
     </div>
   );
@@ -126,19 +167,22 @@ function writeUnitPrompt(topic: Topic, skill: GraphSkill): string {
 
 function MilestoneLane({
   milestone,
+  queue,
   expanded,
   onToggle,
-  continueTask,
   onSelectTask,
 }: {
   milestone: Milestone;
+  queue: QueueTask[];
   expanded: boolean;
   onToggle: (milestoneId: string) => void;
-  continueTask: QueueTask | null;
   onSelectTask: (taskId: string) => void;
 }) {
-  const doneSteps = milestone.steps.filter((step) => step.done === true).length;
-  const totalSteps = milestone.steps.length;
+  const done = milestone.steps.filter((step) => step.done === true).length;
+  const total = milestone.steps.length;
+  const currentTaskId = milestone.steps.find((step) => step.current === true)?.task;
+  const continueTask =
+    queue.find((task) => task.id === currentTaskId && task.status === "todo") ?? null;
   const stepsId = `milestone-steps-${milestone.id}`;
   return (
     <article
@@ -159,60 +203,59 @@ function MilestoneLane({
           <p className="milestone-goal">{milestone.goal}</p>
         </div>
         <div className="milestone-lane-side">
-          <span className="milestone-count">
-            {doneSteps} / {totalSteps}
-          </span>
-          <button
-            className="btn btn-sm"
-            type="button"
-            aria-expanded={expanded}
-            aria-controls={stepsId}
-            onClick={() => onToggle(milestone.id)}
-          >
-            {expanded ? "Hide steps" : "Show steps"}
-          </button>
+          {total === 0 ? (
+            <span className="muted milestone-empty" data-testid="milestone-empty">
+              Tasks not written yet
+            </span>
+          ) : (
+            <>
+              <span className="milestone-count">
+                {done}/{total} steps
+              </span>
+              {milestone.status === "active" && continueTask !== null && (
+                <button
+                  className="btn btn-primary btn-sm"
+                  type="button"
+                  onClick={() => onSelectTask(continueTask.id)}
+                >
+                  Continue
+                </button>
+              )}
+              <button
+                className="btn btn-sm"
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={stepsId}
+                onClick={() => onToggle(milestone.id)}
+              >
+                {expanded ? "Hide steps" : "Show steps"}
+              </button>
+            </>
+          )}
         </div>
       </div>
-      {expanded && (
+      {expanded && total > 0 && (
         <div className="milestone-steps" id={stepsId}>
-          {totalSteps === 0 ? (
-            <p className="muted milestone-empty">
-              Steps will appear as you finish the milestones before this one.
-            </p>
-          ) : (
-            <ol className="milestone-step-list">
-              {milestone.steps.map((step, index) => {
-                const state = step.done === true ? "done" : step.current === true ? "current" : "upcoming";
-                return (
-                  <li
-                    className="milestone-step"
-                    data-state={state}
-                    key={`${milestone.id}-${index}`}
-                  >
-                    <span className="milestone-step-icon" aria-hidden="true">
-                      {state === "done" ? "✓" : state === "current" ? "●" : "○"}
-                    </span>
-                    <span className="milestone-step-title">{step.title}</span>
-                    {state === "current" && (
-                      <span className="pill pill-active milestone-here">You are here</span>
-                    )}
-                    {state === "current" && (
-                      <button
-                        className="btn btn-primary btn-sm"
-                        type="button"
-                        disabled={continueTask === null}
-                        onClick={() => {
-                          if (continueTask !== null) onSelectTask(continueTask.id);
-                        }}
-                      >
-                        Continue
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          )}
+          <ol className="milestone-step-list">
+            {milestone.steps.map((step, index) => {
+              const state = step.done === true ? "done" : step.current === true ? "current" : "upcoming";
+              return (
+                <li
+                  className="milestone-step"
+                  data-state={state}
+                  key={`${milestone.id}-${index}`}
+                >
+                  <span className="milestone-step-icon" aria-hidden="true">
+                    {state === "done" ? "✓" : state === "current" ? "●" : "○"}
+                  </span>
+                  <span className="milestone-step-title">{step.title}</span>
+                  {state === "current" && (
+                    <span className="pill pill-active milestone-here">You are here</span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
         </div>
       )}
     </article>
@@ -234,16 +277,10 @@ function MilestonePath({
     return initial;
   });
 
-  const totalSteps = topic.milestones.reduce((sum, milestone) => sum + milestone.steps.length, 0);
-  const doneSteps = topic.milestones.reduce(
-    (sum, milestone) => sum + milestone.steps.filter((step) => step.done === true).length,
-    0,
-  );
   const doneMilestones = topic.milestones.filter((milestone) => milestone.status === "done").length;
   const totalTasks = topic.queue.length;
   const doneTasks = topic.queue.filter((task) => task.status === "done").length;
-  const percent = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
-  const continueTask = topic.queue.find((task) => task.status === "todo") ?? null;
+  const percent = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
 
   const toggle = (milestoneId: string) => {
     setExpanded((current) => ({ ...current, [milestoneId]: !(current[milestoneId] ?? false) }));
@@ -253,29 +290,17 @@ function MilestonePath({
     <section className="milestone-path" data-testid="milestone-path">
       <div className="card journey-progress">
         <div className="card-body stack">
-          <div className="journey-progress-head">
-            <div>
-              <span className="step-kicker">Journey progress</span>
-              <h2>
-                {doneSteps} of {totalSteps} steps done
-              </h2>
-            </div>
-            <div className="row">
-              <span className="pill pill-done">
-                {doneMilestones} / {topic.milestones.length} milestones
-              </span>
-              <span className="pill">
-                {doneTasks} of {totalTasks} tasks done
-              </span>
-            </div>
-          </div>
+          <span className="step-kicker">Journey progress</span>
+          <p className="journey-progress-line" data-testid="journey-progress">
+            {`${doneMilestones} of ${topic.milestones.length} milestones done · ${doneTasks} of ${totalTasks} tasks done`}
+          </p>
           <div
             className="progress-bar"
             role="progressbar"
             aria-valuemin={0}
-            aria-valuemax={Math.max(totalSteps, 1)}
-            aria-valuenow={doneSteps}
-            aria-label="Journey progress"
+            aria-valuemax={Math.max(totalTasks, 1)}
+            aria-valuenow={doneTasks}
+            aria-label="Tasks done"
           >
             <div className="progress-bar-fill" style={{ width: `${percent}%` }} />
           </div>
@@ -286,9 +311,9 @@ function MilestonePath({
           <MilestoneLane
             key={milestone.id}
             milestone={milestone}
+            queue={topic.queue}
             expanded={expanded[milestone.id] ?? false}
             onToggle={toggle}
-            continueTask={continueTask}
             onSelectTask={onSelectTask}
           />
         ))}
@@ -586,6 +611,11 @@ function LinkedJourney({
                     data-selected={focusId === node.id}
                     data-testid={`skill-chip-${node.id}`}
                     data-level-rose={risen.has(node.id) ? "true" : undefined}
+                    title={
+                      node.state === "covered"
+                        ? "Done in a lesson, not yet checked from memory."
+                        : undefined
+                    }
                     onClick={() => setSelectedId(node.id)}
                   >
                     <span className="skill-chip-dot" aria-hidden="true" />
@@ -607,29 +637,33 @@ function LinkedJourney({
             <h2>{selectedNode.skill.name}</h2>
             <p className="muted">{selectedNode.skill.can}</p>
             <div className="inspector-section">
-              {selectedNode.state === "covered" ? (
+              {selectedNode.state === "covered" && (
                 <span className="covered-badge">
                   Covered — done in history, not yet verified cold
                 </span>
-              ) : (
-                <>
-                  <div className="row">
-                    <span className="pill">Level {progress?.level ?? 0} / 4</span>
-                    <span className="pill">
-                      Estimate {Math.round((progress?.estimate ?? 0) * 100)}%
-                    </span>
-                  </div>
+              )}
+              <div className="row">
+                <span className="pill">
+                  Level {Math.max(0, Math.min(4, progress?.level ?? 0))} of 4
+                </span>
+                <span className="muted">{reviewLabel(progress?.due)}</span>
+              </div>
+              <details className="skill-details" data-testid="skill-details">
+                <summary>Details</summary>
+                <div className="skill-details-body">
                   <span className="muted">
-                    Stability {Math.round(progress?.stability_days ?? 0)} days · Due{" "}
-                    {progress?.due ?? "not scheduled"}
+                    Estimate {Math.round((progress?.estimate ?? 0) * 100)}%
+                  </span>
+                  <span className="muted">
+                    Stability {Math.round(progress?.stability_days ?? 0)} days
                   </span>
                   <span className="muted">
                     {progress === null
                       ? "No attempts yet"
                       : `${progress.met} met · ${progress.missed} missed`}
                   </span>
-                </>
-              )}
+                </div>
+              </details>
             </div>
             <div className="inspector-section">
               <span className="field-label">Prerequisites</span>
@@ -765,7 +799,10 @@ function LinkedJourney({
                   />
                 );
               })}
-              {nodes.map((node) => (
+              {nodes.map((node) => {
+                const label = fitDagTitle(node.skill.name, node.width);
+                const titleAttribute = { title: node.skill.name };
+                return (
                 <g
                   key={node.id}
                   className="dag-node"
@@ -775,6 +812,7 @@ function LinkedJourney({
                   role="button"
                   tabIndex={0}
                   aria-label={node.skill.name}
+                  {...titleAttribute}
                   onClick={() => {
                     setSelectedId(node.id);
                     inspectorRef.current?.scrollIntoView({
@@ -794,8 +832,13 @@ function LinkedJourney({
                   }}
                 >
                   <rect x={node.x} y={node.y} width={node.width} height={node.height} rx={10} />
-                  <text className="dag-node-title" x={node.x + 14} y={node.y + 28}>
-                    {truncate(node.skill.name, 26)}
+                  <text
+                    className="dag-node-title"
+                    x={node.x + DAG_TITLE_LEFT}
+                    y={node.y + 28}
+                    {...titleAttribute}
+                  >
+                    {label.text}
                   </text>
                   <text className="dag-node-meta" x={node.x + 14} y={node.y + 50}>
                     {truncate(regionName(graph, node.skill.region), 24)}
@@ -809,7 +852,8 @@ function LinkedJourney({
                     {masteryBadge(node)}
                   </text>
                 </g>
-              ))}
+                );
+              })}
             </svg>
           </div>
         )}
@@ -892,7 +936,7 @@ export function SkillMapView({
     <div className="stack">
       <div className="page-header">
         <div>
-          <h1>Journey</h1>
+          <h1>Skill Map</h1>
           <p className="page-subtitle">Where you are, what&apos;s done, and what&apos;s ahead.</p>
         </div>
       </div>
@@ -918,7 +962,12 @@ export function SkillMapView({
           </div>
           {selected !== null && (
             <>
-              {selected.gate !== undefined && <GateBanner gate={selected.gate} />}
+              {selected.gate !== undefined && (
+                <GateBanner
+                  gate={selected.gate}
+                  nextTask={selected.queue.find((task) => task.status === "todo") ?? null}
+                />
+              )}
               <TopicJourney
                 key={selected.id}
                 data={data}

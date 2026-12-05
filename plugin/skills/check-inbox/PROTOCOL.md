@@ -218,7 +218,8 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
      skill: plan around it and keep it in mind.
    - Skills in `recall_due` need a warm-up: make sure each has a recall question whose `key` names a
      section with that skill.
-   - Update `milestones` (step `done`, the `current` step) and the optional `gate`.
+   - Update `milestones` (step `done`, the `current` step) and the optional `gate`. A step that is one
+     queue task names it in `task` (its id), so the dashboard's Continue opens that task.
    - Add or refresh `recall` questions from work that just passed (section 3), each with its `key`, and
      retire ones the learner has answered right several times.
    - Write the `coach` note: `date`, a `headline` and a `body` addressed to the learner. The
@@ -253,7 +254,7 @@ skills from this file. Then register the topic in `state.json → topics` so it 
   "id": "spanish", "title": "Spanish", "tagline": "Conversational Spanish for a move to Madrid.",
   "path": "spanish", "color": "#d6336c", "phase": "Calibration", "block": "lessons",
   "milestones": [{"id": "M1", "title": "...", "goal": "...", "estimate": "...", "status": "active",
-                  "steps": [{"title": "...", "done": false, "current": true}]}],
+                  "steps": [{"title": "...", "task": "<queue task id>", "done": false, "current": true}]}],
   "queue": []
 }
 ```

@@ -140,6 +140,7 @@ export interface Gate {
 
 export interface MilestoneStep {
   title: string;
+  task?: string;
   done?: boolean;
   current?: boolean;
 }
