@@ -288,7 +288,7 @@ def unit_payload(state, task_id):
             return 422, {"error": "invalid unit", "reasons": exc.problems}
         return 200, {"mode": "unit", "topic": topic.get("id"), "task": task_id, "unit": unit,
                      "submit": task.get("submit"), "exercise": task.get("exercise"),
-                     "calculator": False, "kind": task.get("kind")}
+                     "calculator": task.get("calculator") is True, "kind": task.get("kind")}
     href = task.get("href") if isinstance(task.get("href"), str) else None
     if href and href.endswith((".html", ".htm")):
         content_type = "html"
@@ -302,7 +302,7 @@ def unit_payload(state, task_id):
                  "title": task.get("title"), "label": task.get("label") or "", "why": task.get("why") or "",
                  "effort": task.get("effort") or "", "rules": task.get("rules") or "", "href": href,
                  "embed_href": embed_href, "content_type": content_type, "submit": task.get("submit"),
-                 "exercise": task.get("exercise"), "calculator": False}
+                 "exercise": task.get("exercise"), "calculator": task.get("calculator") is True}
 
 
 def exercise_dir(task):
@@ -1431,6 +1431,9 @@ class Handler(BaseHTTPRequestHandler):
             if exc.reasons:
                 payload["reasons"] = exc.reasons
             return self.send_json(exc.code, payload)
+        if isinstance(res, dict) and res.get("ok") is False:
+            append_inbox({"id": uuid.uuid4().hex[:10], "ts": now_iso(), "kind": "withdraw", "ref": body.get("attempt")})
+            return self.send_json(200, res)
         try:
             api_state()
         except (OSError, ValueError):

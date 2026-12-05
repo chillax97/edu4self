@@ -16,6 +16,9 @@ SOCRATIC_SCHEMA = {
     "additionalProperties": False,
 }
 
+NO_KEY_MESSAGE = ("This task has no answer key yet, so it can't be graded here. "
+                  "Ask your tutor in the terminal to grade it.")
+
 
 class GraderError(Exception):
     def __init__(self, code, message, reasons=None):
@@ -107,6 +110,34 @@ def _read_key_text(vault, topic_path, task_id):
             return fh.read()
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def _has_key_text(vault, topic_path, task_id):
+    return bool((_read_key_text(vault, topic_path, task_id) or "").strip())
+
+
+def _no_key(vault, state, entry, topic_path, kind, inbox, grades):
+    if kind in ("answers", "done"):
+        return not _has_key_text(vault, topic_path, entry.get("task"))
+    if kind == "recall":
+        known = {q.get("id"): q for q in progress.recall_questions(state)}
+        ids = entry.get("recall") if isinstance(entry.get("recall"), list) else []
+        if not ids:
+            return True
+        for rid in ids:
+            source = known.get(rid) if isinstance(rid, str) else None
+            task, _ = _split_key(source.get("key") if isinstance(source, dict) else None)
+            if task is None or not _has_key_text(vault, topic_path, task):
+                return True
+        return False
+    if kind == "follow-up":
+        original_grade = _latest_attempt_grade(grades, entry.get("ref"))
+        question = original_grade.get("follow_up") if isinstance(original_grade, dict) else None
+        if not isinstance(question, dict):
+            return False
+        task, _ = _split_key(question.get("q"))
+        return task is not None and not _has_key_text(vault, topic_path, task)
+    return False
 
 
 def _read_trace_summary(vault, task):
@@ -390,6 +421,11 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
     if attempt_id in evidence._handled_ids(grades) or any(
             isinstance(g, dict) and g.get("attempt") == attempt_id for g in grades):
         raise GraderError(409, "attempt already graded")
+    topic = entry.get("topic")
+    topic_path = _topic_path(state, topic)
+    if kind != "note" and entry.get("task") != "first-try" and \
+            _no_key(vault, state, entry, topic_path, kind, inbox, grades):
+        return {"ok": False, "reason": "no_key", "message": NO_KEY_MESSAGE}
     provider = llm.resolve_provider(cfg, env=env)
     if complete is None and provider is None:
         raise GraderError(503, "no LLM provider is ready")
@@ -404,8 +440,6 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
         projection = progress.project(state, content_map, inbox, grades + [event], now)
         return {"grade": event, "progress": projection}
 
-    topic = entry.get("topic")
-    topic_path = _topic_path(state, topic)
     tc = content_map.get(topic)
     if tc is None:
         tc = content_map.get(topic_path)

@@ -588,11 +588,9 @@ export interface AckRecord {
 
 export type GradeEvent = GradeRecord | AckRecord;
 
-export interface GradeResponse {
-  ok: true;
-  grade: GradeEvent;
-  progress: ProgressProjection;
-}
+export type GradeResponse =
+  | { ok: true; grade: GradeEvent; progress: ProgressProjection }
+  | { ok: false; reason: "no_key"; message: string };
 
 export interface SocraticTurn {
   role: "learner" | "tutor";

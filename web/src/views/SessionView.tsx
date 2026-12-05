@@ -491,6 +491,12 @@ function ProduceForm({
 
   async function gradeAttempt(id: string) {
     const response = await postGrade(id);
+    if (response.ok === false) {
+      setError(response.message);
+      setPending(false);
+      onRefresh();
+      return;
+    }
     if (response.grade.type === "grade") {
       setGrade(response.grade);
       setPending(false);
@@ -555,6 +561,11 @@ function ProduceForm({
       });
       setAttemptId(receipt.id);
       const response = await postGrade(receipt.id);
+      if (response.ok === false) {
+        setFollowError(response.message);
+        onRefresh();
+        return;
+      }
       if (response.grade.type === "grade") {
         setGrade(response.grade);
       }
@@ -1400,6 +1411,11 @@ function RecallMode({
         recall: questions.map((question) => question.id),
       });
       const response = await postGrade(receipt.id);
+      if (response.ok === false) {
+        setError(response.message);
+        onRefresh();
+        return;
+      }
       if (response.grade.type === "grade") {
         setGrade(response.grade);
         for (const question of questions) clearDraft(recallDraftKey(question.id));
