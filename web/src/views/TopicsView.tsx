@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getAttempts, getHints } from "../api";
 import { Markdown } from "../components/Markdown";
+import { ExerciseTrace } from "../components/ExerciseTrace";
 import type {
   AttemptsResponse,
   AuthorStart,
@@ -79,7 +80,6 @@ function ExercisePreview({ task }: { task: string }) {
   }, [open, task]);
 
   const nextHint = attempts?.next_hint ?? null;
-  const openHints = [...(hints?.hints ?? [])].sort((a, b) => a.n - b.n);
 
   return (
     <div className="stack">
@@ -103,32 +103,7 @@ function ExercisePreview({ task }: { task: string }) {
               <span className="pill pill-due">Next hint: {nextHint.title}</span>
             )}
           </div>
-          {openHints.length > 0 && (
-            <ul className="checklist">
-              {openHints.map((hint) => (
-                <li
-                  key={hint.n}
-                  className="checklist-item"
-                  data-outcome={hint.opened === null ? "unsure" : "met"}
-                  data-testid="hint"
-                  data-n={hint.n}
-                >
-                  <span className="checklist-mark">{hint.n}</span>
-                  <div>
-                    <div>
-                      <strong>{hint.title}</strong>
-                      {hint.opened !== null ? (
-                        <span className="muted"> · opened {hint.opened.slice(0, 10)}</span>
-                      ) : null}
-                    </div>
-                    <div data-testid="hint-body">
-                      <Markdown text={hint.body ?? ""} />
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ExerciseTrace attempts={attempts} hints={hints} />
         </div>
       )}
     </div>
