@@ -158,8 +158,9 @@ function TopicCard({
             <span className="topic-swatch" style={{ background: topic.color }} />
             <h2>{topic.title}</h2>
             {topic.gate !== undefined && (
-              <span className={`pill ${topic.gate.level === "GREEN" ? "pill-passed" : topic.gate.level === "AMBER" ? "pill-warning" : "pill-failed"}`}>
-                {topic.gate.level}
+              <span className="row">
+                <span className="gate-dot" data-level={topic.gate.level} />
+                <span className="muted">{topic.gate.label ?? topic.gate.why}</span>
               </span>
             )}
           </div>
@@ -192,7 +193,7 @@ function TopicCard({
                   ? Math.round((stepsDone / milestone.steps.length) * 100)
                   : 0;
               return (
-                <div key={milestone.id} className="stack">
+                <div key={milestone.id} className="stack" data-testid="milestone">
                   <div className="row">
                     <strong>{milestone.title}</strong>
                     <span className={`pill ${milestonePill(milestone.status)}`}>
@@ -203,19 +204,25 @@ function TopicCard({
                     )}
                   </div>
                   <span className="muted">{milestone.goal}</span>
-                  <div className="progress-bar">
-                    <div className="progress-bar-fill" style={{ width: `${stepsPercent}%` }} />
-                  </div>
-                  <div className="row">
-                    {milestone.steps.map((step, index) => (
-                      <span
-                        key={`${step.title}-${index}`}
-                        className={`pill ${step.done === true ? "pill-done" : step.current === true ? "pill-active" : "pill-locked"}`}
-                      >
-                        {step.done === true ? "✓" : step.current === true ? "▸" : "○"} {step.title}
-                      </span>
-                    ))}
-                  </div>
+                  {milestone.steps.length === 0 ? (
+                    <p className="muted">Tasks not written yet</p>
+                  ) : (
+                    <>
+                      <div className="row">
+                        {milestone.steps.map((step, index) => (
+                          <span
+                            key={`${step.title}-${index}`}
+                            className={`pill ${step.done === true ? "pill-done" : step.current === true ? "pill-active" : "pill-locked"}`}
+                          >
+                            {step.done === true ? "✓" : step.current === true ? "▸" : "○"} {step.title}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="progress-bar">
+                        <div className="progress-bar-fill" style={{ width: `${stepsPercent}%` }} />
+                      </div>
+                    </>
+                  )}
                 </div>
               );
             })
@@ -232,10 +239,14 @@ function TopicCard({
               <span className={`pill ${statusPill(task.status)}`}>{task.status}</span>
               <div className="queue-item-body stack">
                 <div className="queue-item-title">{task.title}</div>
+                {task.status === "locked" && task.unlock !== undefined && (
+                  <p className="muted" data-testid="task-locked-reason">
+                    {task.unlock}
+                  </p>
+                )}
                 <div className="queue-item-meta">
                   {task.kind}
                   {task.effort !== undefined ? ` · ${task.effort}` : ""}
-                  {task.unit !== undefined ? ` · ${task.unit}` : ""}
                 </div>
                 {task.exercise !== undefined && <ExercisePreview task={task.id} />}
               </div>

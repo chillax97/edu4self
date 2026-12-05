@@ -1163,6 +1163,26 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+.gate-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+}
+
+.gate-dot[data-level="RED"] {
+  background: var(--rose);
+}
+
+.gate-dot[data-level="AMBER"] {
+  background: var(--amber);
+}
+
+.gate-dot[data-level="GREEN"] {
+  background: var(--emerald);
+}
+
 .milestone-path {
   display: flex;
   flex-direction: column;
