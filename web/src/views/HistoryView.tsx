@@ -21,7 +21,7 @@ function errorText(err: unknown): string {
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-function formatDate(value: string): string {
+function formatDate(value: string, weekday = true): string {
   const parts = value.slice(0, 10).split("-");
   if (parts.length !== 3) return value;
   const year = Number(parts[0]);
@@ -31,7 +31,8 @@ function formatDate(value: string): string {
   const date = new Date(year, month - 1, day);
   if (Number.isNaN(date.getTime())) return value;
   const suffix = year === new Date().getFullYear() ? "" : ` ${year}`;
-  return `${WEEKDAYS[date.getDay()] ?? ""} ${day} ${MONTHS[date.getMonth()] ?? ""}${suffix}`;
+  const dayMonth = `${day} ${MONTHS[date.getMonth()] ?? ""}${suffix}`;
+  return weekday ? `${WEEKDAYS[date.getDay()] ?? ""} ${dayMonth}` : dayMonth;
 }
 
 function trophyLabel(item: KeepsakeItem): string {
@@ -328,8 +329,7 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
                       <div className="trophy-shelf">
                         {items.map((item) => (
                           <div key={item.id} className="trophy" data-kind={item.kind}>
-                            <strong>{trophyLabel(item)}</strong>
-                            <span>· {formatDate(item.date)}</span>
+                            <strong>{trophyLabel(item)}</strong> · {formatDate(item.date, false)}
                           </div>
                         ))}
                       </div>
