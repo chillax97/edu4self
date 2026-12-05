@@ -415,7 +415,7 @@ async function openRecall(page, url) {
   await page.goto(url, { waitUntil: 'load' });
   await delay(800);
   await page.getByTestId('rail-recall').click();
-  await page.getByText('Warm-up recall', { exact: true }).last().waitFor({ state: 'visible', timeout: 20000 });
+  await page.locator('.card-title', { hasText: 'Warm-up Recall' }).waitFor({ state: 'visible', timeout: 20000 });
 }
 
 async function missingButtonIndex(block, name) {
@@ -472,7 +472,7 @@ async function checkMultiTopicSubmit(browser, root, env) {
       for (let index = 0; index < count; index += 1) {
         await areas.nth(index).fill('An answer from memory ' + index);
       }
-      await page.getByRole('button', { name: /submit recall/i }).click();
+      await page.getByRole('button', { name: /check answers/i }).click();
       await waitUntil(async () => (await page.getByTestId('grade-result').count()) >= 2, 60000, 250,
         'one grade result per topic');
       const entries = readJsonl(path.join(vault, '_system', 'inbox.jsonl'))
