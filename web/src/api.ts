@@ -20,7 +20,6 @@ import type {
   SocraticResponse,
   StampResponse,
   StatePayload,
-  TracesResponse,
   UnitResponse,
   WithdrawResponse,
 } from "./types";
@@ -151,10 +150,6 @@ export function postHint(taskId: string, n: number): Promise<HintResponse> {
 
 export function getAttempts(taskId: string): Promise<AttemptsResponse> {
   return getJson<AttemptsResponse>(`/api/attempts${query({ task: taskId })}`);
-}
-
-export function deleteTraces(): Promise<TracesResponse> {
-  return writeJson<TracesResponse>("/api/traces/delete", { confirm: true });
 }
 
 export function getAuthor(since = 0, recheck = false): Promise<AuthorState> {

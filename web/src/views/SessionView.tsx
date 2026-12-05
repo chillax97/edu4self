@@ -38,6 +38,7 @@ export interface SessionViewProps {
   data: StatePayload;
   activeTopicId: string | null;
   activeTaskId: string | null;
+  answerTaskId?: string | null;
   onSelectTask: (taskId: string) => void;
   onRefresh: () => void;
 }
@@ -870,16 +871,20 @@ function UnitRunner({
   response,
   onRefresh,
   onNextTask,
+  startAtAnswer = false,
 }: {
   response: Extract<UnitResponse, { mode: "unit" }>;
   onRefresh: () => void;
   onNextTask?: () => void;
+  startAtAnswer?: boolean;
 }) {
   const steps = response.unit.steps;
   const stepDraft = unitDraftKey(response.task, "step");
   const predictKey = (stepIndex: number) => unitDraftKey(response.task, `predict-${stepIndex}`);
   const workedKey = (stepIndex: number) => unitDraftKey(response.task, `worked-${stepIndex}`);
   const [index, setIndex] = useState(() => {
+    const answerStep = startAtAnswer ? steps.findIndex((item) => item.kind === "produce") : -1;
+    if (answerStep >= 0) return answerStep;
     const saved = readDraft(stepDraft);
     const parsed = saved === null ? Number.NaN : Number.parseInt(saved, 10);
     return Number.isInteger(parsed) && parsed >= 0 && parsed < steps.length ? parsed : 0;
@@ -1174,12 +1179,14 @@ function LegacyRunner({
   response,
   onRefresh,
   onNextTask,
+  startAtAnswer = false,
 }: {
   response: Extract<UnitResponse, { mode: "legacy" }>;
   onRefresh: () => void;
   onNextTask?: () => void;
+  startAtAnswer?: boolean;
 }) {
-  const [phase, setPhase] = useState<"study" | "produce">("study");
+  const [phase, setPhase] = useState<"study" | "produce">(startAtAnswer ? "produce" : "study");
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [iframeHeight, setIframeHeight] = useState<number | null>(null);
 
@@ -1573,6 +1580,7 @@ export function SessionView({
   data,
   activeTopicId,
   activeTaskId,
+  answerTaskId = null,
   onSelectTask,
   onRefresh,
 }: SessionViewProps) {
@@ -1730,6 +1738,7 @@ export function SessionView({
             <UnitRunner
               key={`unit-${unit.task}`}
               response={unit}
+              startAtAnswer={unit.task === answerTaskId}
               onRefresh={onRefresh}
               onNextTask={nextTask !== undefined ? () => startUnitTask(nextTask.id) : undefined}
             />
@@ -1737,6 +1746,7 @@ export function SessionView({
             <LegacyRunner
               key={`legacy-${unit.task}`}
               response={unit}
+              startAtAnswer={unit.task === answerTaskId}
               onRefresh={onRefresh}
               onNextTask={nextTask !== undefined ? () => startUnitTask(nextTask.id) : undefined}
             />

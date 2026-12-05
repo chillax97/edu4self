@@ -640,11 +640,6 @@ export interface AttemptsResponse {
   has_hints: boolean;
 }
 
-export interface TracesResponse {
-  ok: true;
-  deleted: number;
-}
-
 export interface AuthorEvent {
   n: number;
   kind: "you" | "text" | "tool" | "check" | "done" | "error";

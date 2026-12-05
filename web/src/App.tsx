@@ -20,6 +20,8 @@ export function App() {
   const [tab, setTab] = useState<NavTab>("session");
   const [topicId, setTopicId] = useState<string | null>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
+  const [submitTarget, setSubmitTarget] = useState<string | null>(null);
+  const [answerTaskId, setAnswerTaskId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [authorOpen, setAuthorOpen] = useState(false);
   const [authorKind, setAuthorKind] = useState<AuthorStart["kind"]>("chat");
@@ -44,6 +46,35 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    const read = () => {
+      if (!window.location.hash.startsWith("#submit=")) return;
+      let id = window.location.hash.slice("#submit=".length);
+      try {
+        id = decodeURIComponent(id);
+      } catch {
+        return;
+      }
+      if (id.length === 0) return;
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      setSubmitTarget(id);
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+
+  useEffect(() => {
+    if (submitTarget === null || data === null) return;
+    setSubmitTarget(null);
+    const owner = data.state.topics.find((topic) => topic.queue.some((task) => task.id === submitTarget));
+    if (owner === undefined) return;
+    setTopicId(owner.id);
+    setTaskId(submitTarget);
+    setAnswerTaskId(submitTarget);
+    setTab("session");
+  }, [submitTarget, data]);
 
   useEffect(() => {
     let live = true;
@@ -157,6 +188,8 @@ export function App() {
     );
   }
 
+  const configError = data.server.config_error?.trim() ?? "";
+
   return (
     <div className="app">
       <TopBar
@@ -175,6 +208,13 @@ export function App() {
         onBlockSaved={handleRefresh}
       />
       <main className="page">
+        {configError.length > 0 && (
+          <div className="card" data-testid="config-error-banner">
+            <div className="card-body">
+              Your settings file has a problem: {configError}. Using defaults until it's fixed.
+            </div>
+          </div>
+        )}
         {error !== null && (
           <div className="card">
             <div className="card-body">
@@ -187,6 +227,7 @@ export function App() {
             data={data}
             activeTopicId={topicId}
             activeTaskId={taskId}
+            answerTaskId={answerTaskId}
             onSelectTask={openTask}
             onRefresh={handleRefresh}
           />
