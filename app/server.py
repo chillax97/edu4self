@@ -1004,6 +1004,15 @@ MD_PAGE_CSS = (
 )
 
 
+HEIGHT_REPORT = (b"<script>(function(){var r=document.documentElement;function s(){parent.postMessage("
+                 b"{edu4selfHeight:r.scrollHeight},'*')}new ResizeObserver(s).observe(r);addEventListener('load',s);s()})()</script>")
+
+
+def with_height_report(page):
+    i = page.rfind(b"</body>")
+    return page[:i] + HEIGHT_REPORT + page[i:] if i >= 0 else page + HEIGHT_REPORT
+
+
 def md_page(text, name=""):
     m = re.match(r"\A---\r?\n.*?\r?\n---\r?\n?", text, re.S)
     if m:
@@ -1300,16 +1309,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with open(target, "rb") as fh:
                 page = md_page(fh.read().decode("utf-8", errors="replace"), parts[-1])
-            if not embed:
-                page = with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
+            page = with_height_report(page) if embed else with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
             return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": VAULT_CSP})
         # Pages in the vault (lessons, maybe shared by someone) run in a sandbox: their own blank
         # origin, so they can't read the API, change settings or start Claude. Their scripts still run.
         if target.endswith((".html", ".htm")):
             with open(target, "rb") as fh:
                 page = with_quiz_shuffle(fh.read())
-            if not embed:
-                page = with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
+            page = with_height_report(page) if embed else with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
             return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": VAULT_CSP})
         if target.endswith(".svg"):
             return self.send_file(target, {"Content-Security-Policy": VAULT_CSP})

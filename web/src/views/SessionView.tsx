@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   getAttempts,
@@ -1030,6 +1030,18 @@ function LegacyRunner({
   onRefresh: () => void;
 }) {
   const [phase, setPhase] = useState<"study" | "produce">("study");
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [iframeHeight, setIframeHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      const height = (event.data as { edu4selfHeight?: unknown } | null)?.edu4selfHeight;
+      if (typeof height === "number" && height > 0) setIframeHeight(Math.ceil(height));
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
 
   if (phase === "produce") {
     return (
@@ -1060,23 +1072,28 @@ function LegacyRunner({
             {response.kind}
             {response.effort.length > 0 ? ` · ${response.effort}` : ""}
           </span>
-          <h2 className="step-title">{response.title}</h2>
         </div>
         {response.href !== null && (
           <a className="btn btn-sm" href={response.href} target="_blank" rel="noreferrer">
-            Open source
+            Open in new tab
           </a>
         )}
       </div>
       <div className="card-body stack">
         {embeddable ? (
           <iframe
+            ref={iframeRef}
             className="step-body"
             data-testid="legacy-iframe"
             src={response.embed_href ?? ""}
             sandbox="allow-scripts"
             title={response.title}
-            style={{ width: "100%", height: "min(68vh, 640px)", border: "1px solid var(--border)", borderRadius: "var(--radius)" }}
+            style={{
+              width: "100%",
+              height: iframeHeight !== null ? `${iframeHeight}px` : "80vh",
+              border: "1px solid var(--border)",
+              borderRadius: "var(--radius)",
+            }}
           />
         ) : (
           <div className="stack">
@@ -1084,7 +1101,7 @@ function LegacyRunner({
             {response.rules.length > 0 && <div className="given-list">{response.rules}</div>}
           </div>
         )}
-        <div className="row">
+        <div className="row legacy-ready-bar">
           <button
             className="btn btn-primary"
             type="button"
@@ -1099,8 +1116,15 @@ function LegacyRunner({
   );
 }
 
+interface FrontierItem {
+  id: string;
+  label: string;
+  state: "done" | "active" | "next";
+  requires: string[];
+}
+
 function FrontierStrip({ data, topic }: { data: StatePayload; topic: Topic | null }) {
-  const items = useMemo(() => {
+  const items = useMemo<FrontierItem[]>(() => {
     if (topic === null) return [];
     const topicId = topic.id;
     const graph = data.derived.graphs[topicId];
@@ -1120,25 +1144,39 @@ function FrontierStrip({ data, topic }: { data: StatePayload; topic: Topic | nul
       const next = layout.nodes.find(
         (node) => node.state === "ready" && node.id !== current?.id,
       );
-      const out: Array<{ label: string; state: "done" | "active" | "next" }> = [];
+      const out: FrontierItem[] = [];
       const lastDone = done[done.length - 1];
-      if (lastDone !== undefined) out.push({ label: lastDone.skill.name, state: "done" });
-      if (current !== undefined) out.push({ label: current.skill.name, state: "active" });
-      if (next !== undefined) out.push({ label: next.skill.name, state: "next" });
+      if (lastDone !== undefined) {
+        out.push({ id: lastDone.id, label: lastDone.skill.name, state: "done", requires: lastDone.skill.requires });
+      }
+      if (current !== undefined) {
+        out.push({ id: current.id, label: current.skill.name, state: "active", requires: current.skill.requires });
+      }
+      if (next !== undefined) {
+        out.push({ id: next.id, label: next.skill.name, state: "next", requires: next.skill.requires });
+      }
       if (out.length === 0) {
         const first = layout.nodes[0];
-        if (first !== undefined) out.push({ label: first.skill.name, state: "next" });
+        if (first !== undefined) {
+          out.push({ id: first.id, label: first.skill.name, state: "next", requires: first.skill.requires });
+        }
       }
       return out;
     }
     const doneTasks = topic.queue.filter((task) => task.status === "done");
     const todo = topic.queue.find((task) => task.status === "todo");
     const locked = topic.queue.find((task) => task.status === "locked");
-    const out: Array<{ label: string; state: "done" | "active" | "next" }> = [];
+    const out: FrontierItem[] = [];
     const lastDone = doneTasks[doneTasks.length - 1];
-    if (lastDone !== undefined) out.push({ label: lastDone.title, state: "done" });
-    if (todo !== undefined) out.push({ label: todo.title, state: "active" });
-    if (locked !== undefined) out.push({ label: locked.title, state: "next" });
+    if (lastDone !== undefined) {
+      out.push({ id: lastDone.id, label: lastDone.title, state: "done", requires: [] });
+    }
+    if (todo !== undefined) {
+      out.push({ id: todo.id, label: todo.title, state: "active", requires: [] });
+    }
+    if (locked !== undefined) {
+      out.push({ id: locked.id, label: locked.title, state: "next", requires: [] });
+    }
     return out;
   }, [data, topic]);
 
@@ -1150,14 +1188,18 @@ function FrontierStrip({ data, topic }: { data: StatePayload; topic: Topic | nul
       {items.length === 0 ? (
         <span className="frontier-item">Nothing mapped yet.</span>
       ) : (
-        items.map((item, index) => (
-          <Fragment key={`${item.label}-${index}`}>
-            {index > 0 && <span className="frontier-arrow">→</span>}
-            <span className="frontier-item" data-state={item.state}>
-              {item.label}
-            </span>
-          </Fragment>
-        ))
+        items.map((item, index) => {
+          const previous = items[index - 1];
+          const joined = previous !== undefined && item.requires.includes(previous.id);
+          return (
+            <Fragment key={`${item.label}-${index}`}>
+              {index > 0 && <span className={joined ? "frontier-arrow" : "frontier-dot"}>{joined ? "→" : "·"}</span>}
+              <span className="frontier-item" data-state={item.state}>
+                {item.label}
+              </span>
+            </Fragment>
+          );
+        })
       )}
     </div>
   );
@@ -1410,6 +1452,14 @@ export function SessionView({
 
   return (
     <div className="stack">
+      {topic !== null && (
+        <header className="session-header">
+          <h1 className="session-topic" data-testid="session-topic">
+            {topic.title}
+          </h1>
+        </header>
+      )}
+
       <div className="session-rail" role="tablist" aria-label="Session mode">
         <button
           className="rail-pill"
