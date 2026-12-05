@@ -380,6 +380,8 @@ async function openUnit(page) {
 async function next(page) {
   const button = page.getByTestId('step-next');
   await button.waitFor({ state: 'visible', timeout: 15000 });
+  const worked = page.getByTestId('worked-next');
+  while (await worked.count()) await worked.click();
   await waitUntil(() => button.isEnabled(), 5000, 100, 'next button to enable');
   await button.click();
 }
