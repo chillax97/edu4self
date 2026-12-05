@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { getAuthor } from "../api";
 import type { ConfigData, FocusBlock, KeepsakeShelf, NavTab } from "../types";
 import { FocusTimer } from "./FocusTimer";
 
@@ -40,6 +42,37 @@ export function TopBar({
   onOpenSettings,
   onBlockSaved,
 }: TopBarProps): ReactElement {
+  const [authorRunning, setAuthorRunning] = useState(authorBusy);
+  const sinceRef = useRef(0);
+
+  useEffect(() => {
+    if (authorBusy) setAuthorRunning(true);
+  }, [authorBusy]);
+
+  useEffect(() => {
+    let live = true;
+    const tick = async (): Promise<void> => {
+      try {
+        const state = await getAuthor(sinceRef.current);
+        if (!live) return;
+        sinceRef.current = state.next;
+        setAuthorRunning(state.busy);
+      } catch {
+        return;
+      }
+    };
+    void tick();
+    const id = authorRunning
+      ? window.setInterval(() => {
+          void tick();
+        }, 1000)
+      : undefined;
+    return () => {
+      live = false;
+      if (id !== undefined) window.clearInterval(id);
+    };
+  }, [authorRunning]);
+
   return (
     <header className="topbar">
       <span className="brand">
@@ -85,12 +118,12 @@ export function TopBar({
         </span>
         <button
           type="button"
-          className={`btn btn-sm${authorBusy ? " btn-primary" : ""}`}
+          className={`btn btn-sm${authorRunning ? " btn-primary" : ""}`}
           data-testid="author-btn"
-          aria-busy={authorBusy}
+          aria-busy={authorRunning}
           onClick={onOpenAuthor}
         >
-          {authorBusy ? "Authoring…" : "Author"}
+          {authorRunning ? "Authoring…" : "Author"}
         </button>
         <button type="button" className="btn btn-sm" data-testid="settings-btn" onClick={onOpenSettings}>
           Settings

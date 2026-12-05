@@ -74,8 +74,10 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
   const [baseConfig, setBaseConfig] = useState<ConfigData | null>(null);
   const [form, setForm] = useState<SettingsForm | null>(null);
   const [providers, setProviders] = useState<ProvidersResponse | null>(null);
+  const [providerError, setProviderError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -83,6 +85,8 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setProviderError(null);
+    setConfirmReset(false);
     const load = async (): Promise<void> => {
       try {
         const response = await getConfig();
@@ -96,8 +100,11 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
       try {
         const status = await getProviders();
         if (!cancelled) setProviders(status);
-      } catch {
-        if (!cancelled) setProviders(null);
+      } catch (caught) {
+        if (!cancelled) {
+          setProviders(null);
+          setProviderError(messageFrom(caught));
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -158,12 +165,13 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
       setError(messageFrom(caught));
     } finally {
       setSaving(false);
+      setConfirmReset(false);
     }
   };
 
   return (
     <>
-      <div className="drawer-backdrop" data-state={drawer.state} onClick={onClose} />
+      <button type="button" className="drawer-backdrop" data-state={drawer.state} aria-label="Close" onClick={onClose} />
       <aside ref={drawer.ref} tabIndex={-1} className="drawer" data-state={drawer.state} data-testid="settings-drawer" aria-label="Settings">
         <header className="drawer-header">
           <h2 className="card-title">Settings</h2>
@@ -204,6 +212,10 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
                     </span>
                   ))}
                 </div>
+              ) : providerError !== null ? (
+                <p className="pill pill-warning" style={{ display: "flex" }} role="alert">
+                  {`Couldn't check the AI providers: ${providerError}`}
+                </p>
               ) : null}
               <div className="row">
                 <label className="field" style={{ flex: "1 1 180px" }}>
@@ -240,7 +252,23 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
           ) : null}
         </div>
         <footer className="drawer-footer">
-          <button type="button" className="btn" onClick={() => void reset()} disabled={saving || loading}>Reset</button>
+          {confirmReset ? (
+            <div className="drawer-confirm" data-testid="settings-reset-confirm">
+              <p className="drawer-confirm-text">
+                Reset every setting to its default? Your block kinds, goals and rest days will be lost.
+              </p>
+              <button type="button" className="btn" onClick={() => void reset()} disabled={saving}>
+                Reset
+              </button>
+              <button type="button" className="btn" onClick={() => setConfirmReset(false)} disabled={saving}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn" onClick={() => setConfirmReset(true)} disabled={saving || loading}>
+              Reset
+            </button>
+          )}
           <button type="button" className="btn btn-primary" data-testid="settings-save" onClick={() => void save()} disabled={saving || loading || form === null}>
             {saving ? "Saving…" : "Save"}
           </button>

@@ -51,6 +51,8 @@ export function AuthorDrawer({
   const [error, setError] = useState<string | null>(null);
   const [pollError, setPollError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const sinceRef = useRef(0);
   const busyRef = useRef<boolean | null>(null);
   const inFlightRef = useRef(false);
@@ -126,15 +128,21 @@ export function AuthorDrawer({
     }
   };
   const stop = async (): Promise<void> => {
+    if (stopping) return;
+    setStopping(true);
     setError(null);
     try {
       await stopAuthor();
       await refresh(false);
     } catch (caught) {
       setError(messageFrom(caught));
+    } finally {
+      setStopping(false);
     }
   };
   const reset = async (): Promise<void> => {
+    if (resetting) return;
+    setResetting(true);
     setError(null);
     try {
       await resetAuthor();
@@ -146,12 +154,14 @@ export function AuthorDrawer({
       await refresh(true);
     } catch (caught) {
       setError(messageFrom(caught));
+    } finally {
+      setResetting(false);
     }
   };
 
   return (
     <>
-      <div className="drawer-backdrop" data-state={drawer.state} onClick={onClose} />
+      <button type="button" className="drawer-backdrop" data-state={drawer.state} aria-label="Close" onClick={onClose} />
       <aside ref={drawer.ref} tabIndex={-1} className="drawer" data-state={drawer.state} data-testid="author-drawer" aria-label="Author">
         <header className="drawer-header">
           <h2 className="card-title">Author</h2>
@@ -182,10 +192,14 @@ export function AuthorDrawer({
             <div className="row">
               <span
                 className={`pill ${
-                  author.busy ? "pill-ready" : author.problem !== null ? "pill-warning" : "pill-done"
+                  author.busy ? "pill-ready" : unavailable ? "pill-warning" : "pill-done"
                 }`}
               >
-                {author.busy ? `Running ${author.kind ?? ""}`.trim() : author.problem ?? "Ready"}
+                {author.busy
+                  ? `Running ${author.kind ?? ""}`.trim()
+                  : unavailable
+                    ? `Not available${author.problem !== null ? ` · ${author.problem}` : ""}`
+                    : "Ready"}
               </span>
               <span className="pill">{kind}</span>
               {author.logged_in === false ? <span className="pill pill-warning">Not signed in</span> : null}
@@ -229,18 +243,28 @@ export function AuthorDrawer({
           </div>
         </div>
         <footer className="drawer-footer">
-          <button type="button" className="btn" onClick={() => void stop()} disabled={!busy}>
-            Stop
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void stop()}
+            disabled={!busy || stopping || resetting}
+          >
+            {stopping ? "Stopping…" : "Stop"}
           </button>
-          <button type="button" className="btn" onClick={() => void reset()}>
-            Reset
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void reset()}
+            disabled={stopping || resetting || sending}
+          >
+            {resetting ? "Resetting…" : "Reset"}
           </button>
           <button
             type="button"
             className="btn btn-primary"
             data-testid="author-run"
             onClick={() => void run()}
-            disabled={busy || sending || unavailable}
+            disabled={busy || sending || stopping || resetting || unavailable}
           >
             {sending ? "Starting…" : "Run"}
           </button>
