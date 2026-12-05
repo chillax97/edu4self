@@ -125,8 +125,12 @@ def _no_key(vault, state, entry, topic_path, kind, inbox, grades):
         if not ids:
             return True
         for rid in ids:
-            source = known.get(rid) if isinstance(rid, str) else None
-            task, _ = _split_key(source.get("key") if isinstance(source, dict) else None)
+            if not isinstance(rid, str):
+                return True
+            task, _ = progress.parse_auto_recall_id(rid)
+            if task is None:
+                source = known.get(rid)
+                task, _ = _split_key(source.get("key") if isinstance(source, dict) else None)
             if task is None or not _has_key_text(vault, topic_path, task):
                 return True
         return False
@@ -284,7 +288,7 @@ def _grade_schema(kind, sections, recall_items=None):
     }
 
 
-def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_reasons=None):
+def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_reasons=None, recall_map=None):
     kind = entry.get("kind")
     fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
     label = "Learner's reply" if kind == "follow-up" else "Learner's answers"
@@ -336,6 +340,8 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     parts.append('- Never include "passed", "outcome", "skill" or "level" anywhere.')
     if kind == "recall":
         parts.append('Return one question item per recall id, using "recall": <id> instead of "n".')
+        for rid, task, number in (recall_map or []):
+            parts.append("%s -> %s.md section %d" % (rid, task, number))
     elif kind == "follow-up":
         parts.append("Return exactly one question item for the follow-up section.")
     else:
@@ -387,21 +393,29 @@ def _recall_context(vault, state, tc, entry, topic_path):
     items = []
     texts = []
     seen = set()
+    mapping = []
     for rid in entry.get("recall") or []:
-        source = known.get(rid) if isinstance(rid, str) else None
-        if not isinstance(source, dict):
+        if not isinstance(rid, str):
             continue
-        task, number = _split_key(source.get("key"))
+        auto_task, auto_n = progress.parse_auto_recall_id(rid)
+        if auto_task is not None:
+            task, number = auto_task, auto_n
+        else:
+            source = known.get(rid)
+            if not isinstance(source, dict):
+                continue
+            task, number = _split_key(source.get("key"))
         if task is None:
             continue
         section = _section(keys.get(task), number)
         items.append({"recall": rid, "points": list(section.points) if section is not None else []})
+        mapping.append((rid, task, number))
         if task not in seen:
             seen.add(task)
             text = _read_key_text(vault, topic_path, task)
             if text:
                 texts.append(text)
-    return items, "\n\n".join(texts)
+    return items, "\n\n".join(texts), mapping
 
 
 def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
@@ -453,6 +467,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
     task_obj = _find_task(state, task)
     trace_text = _read_trace_summary(vault, task_obj)
     original_ctx = None
+    recall_map = None
     if kind == "follow-up":
         original = _find_entry(inbox, entry.get("ref"))
         original_grade = _latest_attempt_grade(grades, entry.get("ref"))
@@ -466,7 +481,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
         sections = [section] if section is not None else []
         key_text = _read_key_text(vault, topic_path, key_task) if key_task else None
     elif kind == "recall":
-        recall_items, key_text = _recall_context(vault, state, tc, entry, topic_path)
+        recall_items, key_text, recall_map = _recall_context(vault, state, tc, entry, topic_path)
         sections = []
     else:
         keys = tc.keys if tc is not None else {}
@@ -477,7 +492,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
     last_reasons = []
     for attempt in range(2):
         prompt = _build_grade_prompt(entry, key_text, trace_text, original_ctx=original_ctx,
-                                     retry_reasons=last_reasons if attempt else None)
+                                     retry_reasons=last_reasons if attempt else None, recall_map=recall_map)
         try:
             result = complete_fn(prompt, schema)
         except llm.LlmError as exc:

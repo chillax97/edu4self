@@ -761,7 +761,7 @@ def api_state():
             "linked_task_count": len(linked),
         }
     derived["recall"] = progress.pick_recall(state, entries, read_jsonl(BLOCKS), grades, now,
-                                             projection=projection, content_map=loaded)
+                                             projection=projection, content_map=loaded, vault=ROOT)
     cfg, cfg_err = load_config()
     return {
         "state": state,
@@ -850,8 +850,27 @@ def clean_submission(body, state):
         known = {q["id"] for q in progress.recall_questions(state)}
         ids = body.get("recall")
         if not isinstance(ids, list) or not 1 <= len(ids) <= progress.RECALL_PICK or len(set(ids)) != len(ids) or \
-                not all(isinstance(i, str) and i in known for i in ids):
+                not all(isinstance(i, str) for i in ids):
             raise ValueError("unknown recall questions")
+        auto_ids = [rid for rid in ids if rid not in known]
+        if auto_ids:
+            topic_item = next((t for t in state.get("topics") or []
+                               if isinstance(t, dict) and t.get("id") == topic), None)
+            queue_ids = {t.get("id") for t in (topic_item or {}).get("queue") or []
+                         if isinstance(t, dict) and isinstance(t.get("id"), str)}
+            try:
+                loaded = content.load_content(ROOT, state)
+            except content.ContentError as exc:
+                raise ValueError("the topic's content is invalid: %s" % exc)
+            tc = loaded.get(topic)
+            for rid in auto_ids:
+                task_id, n = progress.parse_auto_recall_id(rid)
+                if task_id is None or task_id not in queue_ids:
+                    raise ValueError("unknown recall questions")
+                sections = tc.keys.get(task_id) if tc is not None else None
+                section = next((s for s in (sections or []) if s.n == n), None)
+                if section is None or section.skill is None or not section.points:
+                    raise ValueError("unknown recall questions")
         entry["recall"] = ids
         if progress.pick_recall(state, inbox_entries(), read_jsonl(BLOCKS), read_jsonl(GRADES), datetime.now().astimezone())["comeback"]:
             entry["comeback"] = True

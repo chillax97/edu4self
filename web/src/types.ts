@@ -383,6 +383,15 @@ export interface RecallQuestion {
   calculator?: boolean;
   skill?: string;
   due?: string;
+  topic?: string;
+  auto?: boolean;
+}
+
+export interface RecallMissing {
+  topic: string;
+  skill: string;
+  name: string;
+  due: string;
 }
 
 export interface RecallState {
@@ -390,6 +399,7 @@ export interface RecallState {
   comeback: boolean;
   days_away: number | null;
   sent_today: boolean;
+  missing?: RecallMissing[];
 }
 
 export interface StuckInfo {

@@ -8,6 +8,7 @@ from datetime import datetime
 
 import content
 import mastery
+import progress
 
 INGEST_LOCK = threading.Lock()
 LOCK_WAIT = 5.0
@@ -273,6 +274,22 @@ def _recall_questions(questions, entry, tc, state, reasons):
         seen.add(rid)
         if rid not in wanted:
             reasons.append("recall question %s is not in this attempt" % rid)
+            continue
+        auto_task, auto_n = progress.parse_auto_recall_id(rid)
+        if auto_task is not None:
+            section = _section(tc.keys.get(auto_task), auto_n)
+            if section is None:
+                reasons.append("recall question %s points to a missing key section %s#%d" % (rid, auto_task, auto_n))
+                continue
+            if section.skill is None:
+                reasons.append("recall question %s names a section with no skill" % rid)
+                continue
+            if not section.points:
+                reasons.append("recall question %s names a section with no required points" % rid)
+                continue
+            stored.append(_section_question(item, section, "%s#%d" % (auto_task, auto_n),
+                                            "recall question %s" % rid, reasons))
+            stored[-1]["recall"] = rid
             continue
         source = known.get(rid)
         if source is None:

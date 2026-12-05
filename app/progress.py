@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -364,7 +365,141 @@ def _recall_skill(q, state, content_map):
     return None, None
 
 
-def pick_recall(state, entries, blocks, grades, now, projection=None, content_map=None):
+def parse_auto_recall_id(rid):
+    if not isinstance(rid, str) or not rid.startswith("auto:"):
+        return None, None
+    rest = rid[len("auto:"):]
+    task, sep, number = rest.rpartition("#")
+    if not sep or not task or "#" in task or not number.isdigit():
+        return None, None
+    n = int(number)
+    if n < 1:
+        return None, None
+    return task, n
+
+
+def _auto_section(task_id, n, state, content_map):
+    for item in state.get("topics") or []:
+        if not isinstance(item, dict):
+            continue
+        tasks = {t.get("id") for t in item.get("queue") or [] if isinstance(t, dict)}
+        if task_id not in tasks:
+            continue
+        for tid in (item.get("id"), item.get("path")):
+            if not isinstance(tid, str):
+                continue
+            tc = content_map.get(tid)
+            if tc is None:
+                continue
+            for section in tc.keys.get(task_id) or []:
+                if section.n == n:
+                    return tid, section
+    return None, None
+
+
+def _recall_id_skill(rid, state, content_map, manual_by_id):
+    task_id, n = parse_auto_recall_id(rid)
+    if task_id is not None:
+        tid, section = _auto_section(task_id, n, state, content_map)
+        if tid is not None and section is not None and section.skill is not None:
+            return tid, section.skill
+        return None, None
+    q = manual_by_id.get(rid)
+    if q is None:
+        return None, None
+    return _recall_skill(q, state, content_map)
+
+
+def _recall_id_section(rid, state, content_map, manual_by_id):
+    task_id, n = parse_auto_recall_id(rid)
+    if task_id is not None:
+        tid, _ = _auto_section(task_id, n, state, content_map)
+        return (tid, task_id, n) if tid is not None else (None, None, None)
+    q = manual_by_id.get(rid)
+    if q is None:
+        return None, None, None
+    key = q.get("key") if isinstance(q.get("key"), str) else ""
+    task, _, number = key.rpartition("#")
+    if not task or not number.isdigit():
+        return None, None, None
+    tid, _ = _recall_skill(q, state, content_map)
+    if tid is None:
+        return None, None, None
+    return tid, task, int(number)
+
+
+def _section_last_seen(topic_id, task_id, n, grades, entries, withdrawn, resolver):
+    best = 0.0
+    key = "%s#%d" % (task_id, n)
+    for grade in mastery.kept_grades(grades, topic_id):
+        if any(isinstance(q, dict) and q.get("q") == key for q in grade.get("questions") or []):
+            best = max(best, _when(grade))
+    for e in entries:
+        if not isinstance(e, dict) or e.get("kind") != "recall" or e.get("id") in withdrawn:
+            continue
+        for rid in e.get("recall") or []:
+            rt, rtask, rn = resolver(rid)
+            if rt == topic_id and rtask == task_id and rn == n:
+                best = max(best, _when(e))
+                break
+    return best
+
+
+def _manual_source_ready(q, topic_id, done, grades):
+    key = q.get("key") if isinstance(q.get("key"), str) else ""
+    key_task = key.rpartition("#")[0] if "#" in key else None
+    source = q.get("from") if isinstance(q.get("from"), str) else None
+    if source is not None and source in done:
+        return True
+    if key_task is not None and key_task in done:
+        return True
+    tasks = {t for t in (source, key_task) if t}
+    for grade in mastery.kept_grades(grades, topic_id):
+        if grade.get("task") in tasks:
+            return True
+    return False
+
+
+def _auto_question_text(vault, task, section_n):
+    text = None
+    calculator = False
+    if vault is not None and isinstance(task, dict):
+        unit_rel = task.get("unit")
+        if isinstance(unit_rel, str) and unit_rel:
+            try:
+                unit = content.load_unit(vault, unit_rel)
+            except content.ContentError:
+                unit = None
+            if isinstance(unit, dict):
+                for step in unit.get("steps") or []:
+                    if isinstance(step, dict) and step.get("kind") == "produce":
+                        for q in step.get("questions") or []:
+                            if isinstance(q, dict) and q.get("n") == section_n:
+                                prompt = q.get("prompt")
+                                if isinstance(prompt, str) and prompt.strip():
+                                    text = prompt.strip()
+                                    calculator = step.get("calculator") is True or task.get("calculator") is True
+                                break
+                        if text is not None:
+                            break
+    if text is None and isinstance(task, dict):
+        submit = task.get("submit")
+        fields = submit.get("fields") if isinstance(submit, dict) else None
+        if isinstance(fields, list) and 1 <= section_n <= len(fields):
+            value = fields[section_n - 1]
+            if isinstance(value, str) and value.strip():
+                text = re.sub(r"^\d+\.\s+", "", value.strip())
+                calculator = task.get("calculator") is True
+    if text is None:
+        return None, None
+    return text[:1000], bool(calculator)
+
+
+def _has_kept_grade(grades, topic, task):
+    return _latest_grade(grades, topic, task) is not None
+
+
+def pick_recall(state, entries, blocks, grades, now, projection=None, content_map=None, vault=None):
     entries = entries or []
     blocks = blocks or []
     today = now.date()
@@ -379,47 +514,160 @@ def pick_recall(state, entries, blocks, grades, now, projection=None, content_ma
     comeback = activity.away_step(last, now) is not None
     done = _done_tasks(state, grades)
     passed = _recall_passed_at(grades, entries)
-    due_map = None
+    manual = recall_questions(state)
+    manual_by_id = {q["id"]: q for q in manual}
+
+    asked_today_ids = set()
+    for e in sent:
+        if (activity.local_dt(e.get("ts") or "") or now).date() == today:
+            asked_today_ids.update(e.get("recall") or [])
+    remaining = max(0, RECALL_PICK - len(asked_today_ids))
+
+    manual_only = not isinstance(projection, dict) or content_map is None
     resolved = {}
-    if isinstance(projection, dict) and content_map is not None and not comeback:
+    asked_today_skills = set()
+    if not manual_only:
+        for q in manual:
+            resolved[q["id"]] = _recall_skill(q, state, content_map)
+        for rid in asked_today_ids:
+            pair = _recall_id_skill(rid, state, content_map, manual_by_id)
+            if pair[0] is not None and pair[1] is not None:
+                asked_today_skills.add(pair)
+
+    missing = []
+    picked = []
+
+    if manual_only:
+        qs = [q for q in manual if q["id"] not in asked_today_ids and _recall_due(q, done, passed, now)]
+        if comeback:
+            qs.sort(key=lambda q: passed[q["from"]].timestamp() if q.get("from") in passed else 0, reverse=True)
+        else:
+            qs.sort(key=lambda q: asked.get(q["id"], ""))
+        for q in qs[:remaining]:
+            item = dict({k: q.get(k) for k in ("id", "q", "from")},
+                        **({"calculator": True} if q.get("calculator") is True else {}))
+            picked.append(item)
+    else:
         due_map = {(row["topic"], row["skill"]): (row["due"], idx)
                    for idx, row in enumerate(projection.get("recall_due") or [])
                    if isinstance(row, dict)}
-        for q in recall_questions(state):
-            resolved[q.get("id")] = _recall_skill(q, state, content_map)
-    qs = []
-    for q in recall_questions(state):
-        pair = resolved.get(q.get("id"))
-        due_skill = due_map is not None and pair is not None and pair[1] is not None and pair in due_map
-        key_task = None
-        if due_skill:
-            key = q.get("key") if isinstance(q.get("key"), str) else ""
-            key_task = key.rpartition("#")[0] or None
-        if _recall_due(q, done, passed, now, due_skill, key_task):
-            qs.append(q)
-    if comeback:
-        qs.sort(key=lambda q: passed[q["from"]].timestamp() if q.get("from") in passed else 0, reverse=True)
-    elif due_map is not None:
-        qs.sort(key=lambda q: (0 if resolved.get(q.get("id")) in due_map else 1,
-                               due_map.get(resolved.get(q.get("id")), ("9999-99-99", 999999)),
-                               asked.get(q.get("id"), "")))
-    else:
-        qs.sort(key=lambda q: asked.get(q["id"], ""))
-    picked = []
-    for q in qs[:RECALL_PICK]:
-        item = dict({k: q.get(k) for k in ("id", "q", "from")},
-                    **({"calculator": True} if q.get("calculator") is True else {}))
-        pair = resolved.get(q.get("id"))
-        if due_map is not None and pair is not None and pair[1] is not None:
-            item["skill"] = pair[1]
-            if pair in due_map:
-                item["due"] = due_map[pair][0]
-        picked.append(item)
+        topics_by_id = {t.get("id"): t for t in state.get("topics") or []
+                        if isinstance(t, dict) and isinstance(t.get("id"), str)}
+        queue_tasks = {}
+        for topic in topics_by_id.values():
+            for task in topic.get("queue") or []:
+                if isinstance(task, dict) and isinstance(task.get("id"), str):
+                    queue_tasks.setdefault(task["id"], task)
+        manual_candidates = {}
+        for q in manual:
+            pair = resolved.get(q["id"])
+            if pair is not None and pair[0] is not None and pair[1] is not None:
+                manual_candidates.setdefault(pair, []).append(q)
+        resolver = lambda rid: _recall_id_section(rid, state, content_map, manual_by_id)
+        due_picks = []
+        for (tid, sid), (due, index) in due_map.items():
+            if (tid, sid) in asked_today_skills:
+                continue
+            candidates = []
+            covered = set()
+            for q in manual_candidates.get((tid, sid), []):
+                if not _manual_source_ready(q, tid, done, grades):
+                    continue
+                key = q.get("key") if isinstance(q.get("key"), str) else ""
+                task_id = key.rpartition("#")[0] if "#" in key else None
+                number = key.rpartition("#")[2] if "#" in key else ""
+                n = int(number) if number.isdigit() else None
+                last_seen = _section_last_seen(tid, task_id, n, grades, entries, withdrawn, resolver) \
+                    if task_id is not None and n is not None else 0.0
+                candidates.append((last_seen, 0, q["id"], q))
+                if "#" in key:
+                    covered.add(key)
+            tc = content_map.get(tid)
+            if tc is not None:
+                topic_item = topics_by_id.get(tid) or {}
+                queue_ids = {t.get("id") for t in topic_item.get("queue") or []
+                             if isinstance(t, dict) and isinstance(t.get("id"), str)}
+                for task_id, sections in (tc.keys or {}).items():
+                    if task_id not in queue_ids:
+                        continue
+                    if task_id not in done and not _has_kept_grade(grades, tid, task_id):
+                        continue
+                    task = queue_tasks.get(task_id) or {}
+                    for section in sections:
+                        if section.skill != sid or len(section.points) < 1:
+                            continue
+                        auto_key = "%s#%d" % (task_id, section.n)
+                        if auto_key in covered:
+                            continue
+                        text, calc = _auto_question_text(vault, task, section.n)
+                        if text is None:
+                            continue
+                        auto_id = "auto:%s" % auto_key
+                        last_seen = _section_last_seen(tid, task_id, section.n, grades, entries, withdrawn, resolver)
+                        auto = {"id": auto_id, "q": text, "from": task_id, "auto": True, "calculator": calc}
+                        candidates.append((last_seen, 1, auto_id, auto))
+            if not candidates:
+                name = sid
+                if tc is not None and tc.graph is not None:
+                    for skill in tc.graph.skills:
+                        if skill.id == sid:
+                            name = skill.name
+                            break
+                missing.append({"topic": tid, "skill": sid, "name": name, "due": due})
+                continue
+            candidates.sort(key=lambda c: (c[0], c[1], c[2]))
+            chosen = candidates[0]
+            if chosen[1] == 0:
+                q = chosen[3]
+                item = dict({k: q.get(k) for k in ("id", "q", "from")},
+                            **({"calculator": True} if q.get("calculator") is True else {}))
+                item["skill"] = sid
+                item["due"] = due
+            else:
+                auto = chosen[3]
+                item = {"id": auto["id"], "q": auto["q"], "from": auto["from"], "topic": tid,
+                        "skill": sid, "due": due, "auto": True}
+                if auto["calculator"] is True:
+                    item["calculator"] = True
+            due_picks.append((due, index, item))
+        due_picks.sort(key=lambda row: (row[0], row[1]))
+        due_picks = [row[2] for row in due_picks]
+
+        due_skill_pairs = set(due_map.keys())
+        manual_extra = []
+        for q in manual:
+            if q["id"] in asked_today_ids:
+                continue
+            pair = resolved.get(q["id"])
+            if pair is not None and pair[1] is not None and pair in due_skill_pairs:
+                continue
+            if pair is not None and pair[1] is not None and pair in asked_today_skills:
+                continue
+            if not _recall_due(q, done, passed, now):
+                continue
+            item = dict({k: q.get(k) for k in ("id", "q", "from")},
+                        **({"calculator": True} if q.get("calculator") is True else {}))
+            if pair is not None and pair[1] is not None:
+                item["skill"] = pair[1]
+            manual_extra.append(item)
+
+        if comeback:
+            combined = due_picks + manual_extra
+            combined.sort(key=lambda item: (
+                -(passed[item["from"]].timestamp() if item.get("from") in passed else 0),
+                item["id"],
+            ))
+            picked = combined[:remaining]
+        else:
+            manual_extra.sort(key=lambda item: asked.get(item["id"], ""))
+            picked = (due_picks + manual_extra)[:remaining]
+
     return {
         "questions": picked,
         "comeback": comeback,
         "days_away": (today - last.date()).days if last else None,
         "sent_today": any((activity.local_dt(e.get("ts") or "") or now).date() == today for e in sent),
+        "missing": missing,
     }
 
 

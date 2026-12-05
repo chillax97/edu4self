@@ -24,6 +24,7 @@ import type {
   GradeRecord,
   HintsResponse,
   ProduceQuestion,
+  RecallMissing,
   RecallQuestion,
   SkillProgress,
   SocraticTurn,
@@ -1397,6 +1398,7 @@ function RecallMode({
   onRefresh: () => void;
 }) {
   const questions = data.derived.recall.questions;
+  const missing = data.derived.recall.missing ?? [];
   const [answers, setAnswers] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
     for (const question of questions) {
@@ -1406,56 +1408,103 @@ function RecallMode({
     return initial;
   });
   const [grading, setGrading] = useState(false);
-  const [grade, setGrade] = useState<GradeRecord | null>(null);
+  const [grades, setGrades] = useState<GradeRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [requested, setRequested] = useState<Set<string>>(new Set());
+
+  function questionTopic(question: RecallQuestion): string {
+    if (question.topic !== undefined) return question.topic;
+    const owner = data.state.topics.find(
+      (item) =>
+        data.derived.graphs[item.id] !== undefined &&
+        item.queue.some((task) => task.id === question.from),
+    );
+    return owner?.id ?? topic?.id ?? data.state.topics[0]?.id ?? "general";
+  }
 
   async function submitRecall() {
     if (questions.length === 0) return;
-    const fields: Record<string, string> = {};
-    let answered = false;
+    const byTopic = new Map<string, { ids: string[]; fields: Record<string, string> }>();
+    const order: string[] = [];
     questions.forEach((question, index) => {
+      const groupTopic = questionTopic(question);
+      let group = byTopic.get(groupTopic);
+      if (group === undefined) {
+        group = { ids: [], fields: {} };
+        byTopic.set(groupTopic, group);
+        order.push(groupTopic);
+      }
       const base = question.q.trim().length > 0 ? question.q.trim() : `Recall ${index + 1}`;
       let key = base;
       let suffix = 2;
-      while (Object.prototype.hasOwnProperty.call(fields, key)) {
+      while (Object.prototype.hasOwnProperty.call(group.fields, key)) {
         key = `${base} (${suffix})`;
         suffix += 1;
       }
-      const value = answers[question.id] ?? "";
-      fields[key] = value;
-      if (value.trim().length > 0) answered = true;
+      group.fields[key] = answers[question.id] ?? "";
+      group.ids.push(question.id);
     });
-    if (!answered) {
+    const submitted: Array<{ topic: string; ids: string[]; fields: Record<string, string> }> = [];
+    for (const groupTopic of order) {
+      const group = byTopic.get(groupTopic);
+      if (group === undefined) continue;
+      if (Object.values(group.fields).some((value) => value.trim().length > 0)) {
+        submitted.push({ topic: groupTopic, ids: group.ids, fields: group.fields });
+      }
+    }
+    if (submitted.length === 0) {
       setError("Answer at least one question.");
       return;
     }
     setGrading(true);
     setError(null);
-    setGrade(null);
+    setGrades([]);
     try {
-      const receipt = await postInbox({
-        topic: pickRecallTopic(data, questions, topic),
-        task: "recall",
-        kind: "recall",
-        title: "Warm-up Recall",
-        fields,
-        recall: questions.map((question) => question.id),
-      });
-      const response = await postGrade(receipt.id);
-      if (response.ok === false) {
-        setError(response.message);
-        onRefresh();
-        return;
+      const nextGrades: GradeRecord[] = [];
+      for (const group of submitted) {
+        const receipt = await postInbox({
+          topic: group.topic,
+          task: "recall",
+          kind: "recall",
+          title: "Warm-up Recall",
+          fields: group.fields,
+          recall: group.ids,
+        });
+        const response = await postGrade(receipt.id);
+        if (response.ok === false) {
+          setError(response.message);
+          onRefresh();
+          return;
+        }
+        if (response.grade.type === "grade") {
+          nextGrades.push(response.grade);
+        }
       }
-      if (response.grade.type === "grade") {
-        setGrade(response.grade);
-        for (const question of questions) clearDraft(recallDraftKey(question.id));
+      setGrades(nextGrades);
+      for (const group of submitted) {
+        for (const id of group.ids) clearDraft(recallDraftKey(id));
       }
       onRefresh();
     } catch (err) {
       setError(errorText(err));
     } finally {
       setGrading(false);
+    }
+  }
+
+  async function requestQuestion(item: RecallMissing) {
+    try {
+      await postInbox({
+        topic: item.topic,
+        task: "recall",
+        kind: "note",
+        title: "Recall question needed",
+        note: [item.skill, item.name, item.due].join("\n"),
+      });
+      setRequested((current) => new Set(current).add(`${item.topic}\u0000${item.skill}`));
+      onRefresh();
+    } catch (err) {
+      setError(errorText(err));
     }
   }
 
@@ -1466,7 +1515,7 @@ function RecallMode({
         <span className="pill pill-due">{questions.length} due</span>
       </div>
       <div className="card-body answer-form">
-        {questions.length === 0 ? (
+        {questions.length === 0 && missing.length === 0 ? (
           <p className="muted">Nothing is due for recall right now.</p>
         ) : (
           questions.map((question, index) => (
@@ -1503,11 +1552,54 @@ function RecallMode({
           </div>
         )}
         {error !== null && <p className="pill pill-error">{error}</p>}
-        {grade !== null && (
-          <div className="stack" data-testid="grade-result">
+        {grades.map((grade) => (
+          <div className="stack" data-testid="grade-result" key={grade.id}>
             <VerdictBanner grade={grade} />
             <p>{grade.detail}</p>
             <GradeChecklist grade={grade} />
+          </div>
+        ))}
+        {missing.length > 0 && (
+          <div className="stack" data-testid="recall-missing">
+            {missing.map((item) => {
+              const itemTopic = data.state.topics.find((entry) => entry.id === item.topic);
+              const key = `${item.topic}\u0000${item.skill}`;
+              const alreadyPending = data.inbox.pending.some(
+                (entry) =>
+                  entry.kind === "note" &&
+                  entry.task === "recall" &&
+                  entry.topic === item.topic &&
+                  (entry.note ?? "").includes(item.skill),
+              );
+              const isRequested = requested.has(key) || alreadyPending;
+              return (
+                <div className="card" key={key}>
+                  <div className="card-body stack">
+                    <p>
+                      <strong>{item.name}</strong>
+                      <span className="muted">
+                        {" "}
+                        · {itemTopic?.title ?? item.topic} · due {item.due}
+                      </span>
+                    </p>
+                    <p className="muted">
+                      This skill is due for recall but has no recall question with an answer key yet.
+                    </p>
+                    <div className="row">
+                      <button
+                        className="btn"
+                        type="button"
+                        data-testid="recall-request-btn"
+                        disabled={isRequested}
+                        onClick={() => void requestQuestion(item)}
+                      >
+                        {isRequested ? "Requested" : "Ask tutor to write one"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

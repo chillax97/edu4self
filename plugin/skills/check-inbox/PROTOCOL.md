@@ -134,10 +134,11 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
    A `recall` entry is the dashboard's warm-up: `fields` maps each question to what the learner
    typed from memory, `recall` lists the question ids (section 3), and `comeback: true` marks the
    welcome back after a gap. Grade each answer against the key section that its recall question names
-   in `key`. A recall question without `key` can't be graded: give it one first (section 2, "Linking a
-   topic"). A missed one is knowledge that has faded: pull the next recall check on that material
-   forward in `PLAN.md` (the next slot of its track) and say so. Keep feedback on a comeback short and
-   warm.
+   in `key`. A recall id may instead be `auto:<task-id>#<n>`: it needs no entry in `state.json` and
+   grades directly against `<task-id>.md` section `<n>`. A recall question without `key` can't be
+   graded: give it one first (section 2, "Linking a topic"). A missed one is knowledge that has faded:
+   pull the next recall check on that material forward in `PLAN.md` (the next slot of its track) and
+   say so. Keep feedback on a comeback short and warm.
 3. **Write one grade request per attempt** to `_system/grading/<attempt-id>.json`, where the attempt id
    is the inbox entry's `id`. Write the whole file at once. For the answers above it is:
 
@@ -302,7 +303,9 @@ The old grades stay in the history and count for nothing until the skills are ch
   calculator?, added?}`. `id` is unique (`[A-Za-z0-9._-]`), `q` is one line (at most 300 characters)
   answerable from memory in under a minute, `from` is the id of the task it tests, and `key` is
   `"<task-id>#<n>"`, the section of that task's key it is graded against (so its task part is `from`).
-  `calculator` is as on a task; `added` is the day you wrote it, `YYYY-MM-DD`. Write them only from
+  `calculator` is as on a task; `added` is the day you wrote it, `YYYY-MM-DD`. The dashboard may also
+  generate recall questions itself with ids `auto:<task-id>#<n>`: they need no entry here and grade
+  directly against `<task-id>.md` section `<n>`. Write them only from
   passed work, a handful per lesson, and keep about 5 to 15. A question is never shown until its task
   passed at least 3 days ago (so you may write it right at grading; the page holds it back), and a task
   marked `done` without a graded submission (a reading) needs `added`, which counts from then. The page
