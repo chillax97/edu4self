@@ -269,20 +269,32 @@ function VerdictBanner({ grade }: { grade: GradeRecord }) {
   );
 }
 
-function GradeChecklist({ grade }: { grade: GradeRecord }) {
+function GradeChecklist({ grade, labels }: { grade: GradeRecord; labels?: string[] }) {
   if (grade.questions.length === 0) return null;
   return (
     <ul className="checklist">
       {grade.questions.map((question, index) => {
         const points = Object.entries(question.points);
-        const label =
-          question.recall !== undefined && question.recall !== null
-            ? question.recall
-            : question.q !== undefined
-              ? `Question ${question.q}`
-              : `Item ${index + 1}`;
+        const metPoints = points.filter(([, met]) => met).length;
+        let label: string;
+        if (question.recall !== undefined && question.recall !== null) {
+          label = question.recall;
+        } else {
+          const prompt = labels?.[index]?.trim() ?? "";
+          if (prompt.length === 0) {
+            label = `Q${index + 1}`;
+          } else {
+            const shown = prompt.length > 120 ? `${prompt.slice(0, 120)}…` : prompt;
+            label = `Q${index + 1} · ${shown}`;
+          }
+        }
         return (
-          <li key={`${label}-${index}`} className="checklist-item" data-outcome={question.outcome}>
+          <li
+            key={`${label}-${index}`}
+            className="checklist-item"
+            data-testid="grade-question"
+            data-outcome={question.outcome}
+          >
             <span className="checklist-mark">
               {question.outcome === "met" ? "✓" : question.outcome === "missed" ? "✗" : "?"}
             </span>
@@ -291,18 +303,9 @@ function GradeChecklist({ grade }: { grade: GradeRecord }) {
                 <strong>{label}</strong>
               </div>
               {points.length > 0 && (
-                <ul className="checklist">
-                  {points.map(([point, met]) => (
-                    <li
-                      key={point}
-                      className="checklist-item"
-                      data-outcome={met ? "met" : "missed"}
-                    >
-                      <span className="checklist-mark">{met ? "✓" : "✗"}</span>
-                      <span>{point}</span>
-                    </li>
-                  ))}
-                </ul>
+                <div className="muted" data-testid="grade-points">
+                  {metPoints} of {points.length} points met
+                </div>
               )}
               {question.errors.length > 0 && (
                 <div className="muted">{question.errors.join(" · ")}</div>
@@ -462,6 +465,7 @@ interface ProduceFormProps {
   submissionKind: "answers" | "done";
   onRefresh: () => void;
   onGraded?: () => void;
+  onNextTask?: () => void;
 }
 
 function ProduceForm({
@@ -476,6 +480,7 @@ function ProduceForm({
   submissionKind,
   onRefresh,
   onGraded,
+  onNextTask,
 }: ProduceFormProps) {
   const [answers, setAnswers] = useState<string[]>(() => {
     const saved = readDraft(unitDraftKey(task, "produce"));
@@ -491,7 +496,7 @@ function ProduceForm({
     }
     return labels.map(() => "");
   });
-  const [confidence, setConfidence] = useState<Confidence>("shaky");
+  const [confidence, setConfidence] = useState<Confidence | null>(null);
   const [honor, setHonor] = useState(false);
   const [calcExpr, setCalcExpr] = useState("");
   const [calc, setCalc] = useState<CalcEntry[]>([]);
@@ -506,6 +511,7 @@ function ProduceForm({
   const [socraticInput, setSocraticInput] = useState("");
   const [socraticHistory, setSocraticHistory] = useState<SocraticTurn[]>([]);
   const [socraticBusy, setSocraticBusy] = useState(false);
+  const [socraticDone, setSocraticDone] = useState(false);
   const [socraticError, setSocraticError] = useState<string | null>(null);
 
   const showHonor = kind === "probe" || kind === "checkpoint";
@@ -546,6 +552,7 @@ function ProduceForm({
   }
 
   async function checkAnswer() {
+    if (confidence === null) return;
     const fields = buildAnswerFields(labels, answers);
     const hasAnswer = Object.values(fields).some((value) => value.trim().length > 0);
     if (!hasAnswer) {
@@ -558,6 +565,7 @@ function ProduceForm({
     setPending(false);
     setFollowError(null);
     setSocraticError(null);
+    setSocraticDone(false);
     setSocraticHistory([]);
     setSocraticInput("");
     try {
@@ -624,6 +632,7 @@ function ProduceForm({
         { role: "tutor", text: response.probe },
       ];
       setSocraticHistory(nextTurns);
+      setSocraticDone(response.done);
     } catch (err) {
       setSocraticHistory(history);
       setSocraticInput(message);
@@ -640,6 +649,7 @@ function ProduceForm({
     setError(null);
     setFollowError(null);
     setSocraticError(null);
+    setSocraticDone(false);
     setSocraticHistory([]);
     setSocraticInput("");
   }
@@ -683,6 +693,11 @@ function ProduceForm({
                 </button>
               ))}
             </div>
+            {confidence === null && (
+              <p className="muted" data-testid="confidence-hint">
+                Pick how sure you are to check your answer.
+              </p>
+            )}
           </div>
           {showHonor && (
             <label className="honor-check">
@@ -691,7 +706,7 @@ function ProduceForm({
                 checked={honor}
                 onChange={(event) => setHonor(event.target.checked)}
               />
-              <span>I worked closed-book, without notes or hints.</span>
+              <span>I answered without notes. Unchecked, a pass is saved but does not count toward your level.</span>
             </label>
           )}
           {calculator && (
@@ -726,7 +741,7 @@ function ProduceForm({
               className="btn btn-primary"
               type="button"
               data-testid="check-answer-btn"
-              disabled={grading}
+              disabled={grading || confidence === null}
               onClick={() => void checkAnswer()}
             >
               {grading ? "Checking against answer key…" : "Check answer"}
@@ -748,14 +763,23 @@ function ProduceForm({
           )}
           {grade !== null && (
             <div className="stack grade-slot" data-testid="grade-result">
-              <VerdictBanner grade={grade} />
-              <p>{grade.detail}</p>
-              <GradeChecklist grade={grade} />
+              <div
+                className="verdict"
+                data-tone={grade.passed ? "passed" : grade.follow_up !== undefined ? "follow-up" : "failed"}
+              >
+                <strong>{grade.passed ? "Passed" : "Not yet"}</strong>
+                <span data-testid="grade-summary">
+                  {grade.questions.filter((question) => question.outcome === "met").length} of{" "}
+                  {grade.questions.length} questions met
+                </span>
+              </div>
+              <GradeChecklist grade={grade} labels={labels} />
+              <p className="muted">{grade.detail}</p>
               {grade.follow_up !== undefined && (
                 <div className="card">
                   <div className="card-body stack">
                     <span className="field-label">One quick follow-up</span>
-                    <p>{grade.follow_up.q}</p>
+                    <p data-testid="followup-question">{grade.follow_up.text}</p>
                     <label className="field">
                       <span className="field-label">Your answer</span>
                       <textarea
@@ -807,26 +831,41 @@ function ProduceForm({
                       …
                     </div>
                   )}
-                  <label className="field">
-                    <span className="field-label">Ask the tutor for a hint</span>
-                    <input
-                      className="text-input"
-                      data-testid="socratic-input"
-                      value={socraticInput}
-                      disabled={socraticBusy || learnerTurns >= 2}
-                      onChange={(event) => setSocraticInput(event.target.value)}
-                    />
-                  </label>
+                  {!socraticDone && (
+                    <label className="field">
+                      <span className="field-label">Ask the tutor for a hint</span>
+                      <textarea
+                        className="textarea"
+                        data-testid="socratic-input"
+                        value={socraticInput}
+                        disabled={socraticBusy || learnerTurns >= 2}
+                        onChange={(event) => setSocraticInput(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" && !event.shiftKey) {
+                            event.preventDefault();
+                            void sendSocratic();
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
+                  {socraticDone && (
+                    <p data-testid="socratic-done">
+                      The coach is done with this one. Try the question again.
+                    </p>
+                  )}
                   <div className="row">
-                    <button
-                      className="btn"
-                      type="button"
-                      data-testid="socratic-send"
-                      disabled={socraticBusy || learnerTurns >= 2 || socraticInput.trim().length === 0}
-                      onClick={() => void sendSocratic()}
-                    >
-                      Send
-                    </button>
+                    {!socraticDone && (
+                      <button
+                        className="btn"
+                        type="button"
+                        data-testid="socratic-send"
+                        disabled={socraticBusy || learnerTurns >= 2 || socraticInput.trim().length === 0}
+                        onClick={() => void sendSocratic()}
+                      >
+                        Send
+                      </button>
+                    )}
                     <button className="btn btn-ghost" type="button" onClick={resetForRetry}>
                       Try again
                     </button>
@@ -836,6 +875,16 @@ function ProduceForm({
               )}
               {grade.passed && (
                 <div className="row">
+                  {onNextTask !== undefined && (
+                    <button
+                      className="btn btn-primary"
+                      type="button"
+                      data-testid="grade-next-task"
+                      onClick={onNextTask}
+                    >
+                      Next task
+                    </button>
+                  )}
                   <button className="btn btn-ghost" type="button" onClick={resetForRetry}>
                     Answer again
                   </button>
@@ -858,9 +907,11 @@ function labelsFor(questions: ProduceQuestion[] | undefined, submit: SubmitSpec 
 function UnitRunner({
   response,
   onRefresh,
+  onNextTask,
 }: {
   response: Extract<UnitResponse, { mode: "unit" }>;
   onRefresh: () => void;
+  onNextTask?: () => void;
 }) {
   const steps = response.unit.steps;
   const stepDraft = unitDraftKey(response.task, "step");
@@ -1056,6 +1107,7 @@ function UnitRunner({
             submissionKind={response.submit?.type === "done" ? "done" : "answers"}
             onRefresh={onRefresh}
             onGraded={() => setProduceGraded(true)}
+            onNextTask={onNextTask}
           />
         );
       default:
@@ -1115,9 +1167,11 @@ function UnitRunner({
 function LegacyRunner({
   response,
   onRefresh,
+  onNextTask,
 }: {
   response: Extract<UnitResponse, { mode: "legacy" }>;
   onRefresh: () => void;
+  onNextTask?: () => void;
 }) {
   const [phase, setPhase] = useState<"study" | "produce">("study");
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -1146,6 +1200,7 @@ function LegacyRunner({
         exercise={response.exercise}
         submissionKind={response.submit?.type === "done" ? "done" : "answers"}
         onRefresh={onRefresh}
+        onNextTask={onNextTask}
       />
     );
   }
@@ -1556,6 +1611,9 @@ export function SessionView({
   }, [activeTaskId]);
 
   const recallDue = data.derived.recall.questions.length;
+  const nextTask = data.state.topics
+    .flatMap((topic) => topic.queue.filter((task) => task.status === "todo"))
+    .find((task) => task.id !== activeTaskId);
 
   const startUnitTask = useCallback(
     (taskId: string) => {
@@ -1658,9 +1716,19 @@ export function SessionView({
           </div>
         ) : unit !== null ? (
           unit.mode === "unit" ? (
-            <UnitRunner key={`unit-${unit.task}`} response={unit} onRefresh={onRefresh} />
+            <UnitRunner
+              key={`unit-${unit.task}`}
+              response={unit}
+              onRefresh={onRefresh}
+              onNextTask={nextTask !== undefined ? () => startUnitTask(nextTask.id) : undefined}
+            />
           ) : (
-            <LegacyRunner key={`legacy-${unit.task}`} response={unit} onRefresh={onRefresh} />
+            <LegacyRunner
+              key={`legacy-${unit.task}`}
+              response={unit}
+              onRefresh={onRefresh}
+              onNextTask={nextTask !== undefined ? () => startUnitTask(nextTask.id) : undefined}
+            />
           )
         ) : null)}
 
