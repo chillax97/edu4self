@@ -180,7 +180,7 @@ export type SkillAction =
       taskId: string;
       taskTitle: string;
       taskStatus: TaskStatus;
-      verb: "Open" | "Verify cold" | "Review";
+      verb: "Open" | "Check from memory" | "Review";
     }
   | { kind: "write-unit"; skillId: string; skillName: string }
   | { kind: "locked"; blockers: string[] };
@@ -217,7 +217,7 @@ export function resolveSkillAction(params: {
       taskId: done.id,
       taskTitle: done.title,
       taskStatus: "done",
-      verb: "Verify cold",
+      verb: "Check from memory",
     };
   }
   if (done !== undefined) {

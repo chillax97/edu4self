@@ -57,7 +57,7 @@ function badgeFor(status: ProviderStatus | undefined): string {
   if (status.logged_in === true) return "logged in";
   if (status.problem !== null) return status.problem;
   if (!status.installed) return "not installed";
-  return status.logged_in === false ? "signed out" : "not ready";
+  return status.logged_in === false ? "not signed in" : "not ready";
 }
 
 function providerBadge(providers: ProvidersResponse | null, id: ProviderName): string {

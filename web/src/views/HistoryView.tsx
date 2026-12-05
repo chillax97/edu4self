@@ -105,7 +105,7 @@ function AttemptRow({
   return (
     <div className="attempt">
       <span className={`pill ${entry.evidence ? "pill-passed" : "pill-failed"}`}>
-        {entry.evidence ? "passed" : legacy ? "not passed" : "not yet"}
+        {entry.evidence ? "Passed" : legacy ? "Not passed" : "Not yet"}
       </span>
       <div className="attempt-body stack">
         <div className="row">
@@ -265,7 +265,7 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
 
       <section className="card" data-testid="calibration-section">
         <div className="card-header">
-          <span className="card-title">Confidence calibration</span>
+          <span className="card-title">How sure vs how right</span>
           <span className="pill">{calibration.rated} rated</span>
         </div>
         <div className="card-body">

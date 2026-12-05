@@ -105,7 +105,7 @@ function skillStateLabel(node: DagNode): string {
   switch (node.state) {
     case "done": {
       if (node.progress !== null && node.progress.skipped) return "Proven";
-      return `Proven L${Math.max(0, Math.min(4, node.progress?.level ?? 0))}`;
+      return `Level ${Math.max(0, Math.min(4, node.progress?.level ?? 0))}`;
     }
     case "covered":
       return "Covered";
@@ -228,7 +228,7 @@ function ExercisePreview({ task }: { task: string }) {
           {error !== null && <p className="pill pill-error">{error}</p>}
           <div className="row">
             <span className="pill">
-              {attempts === null ? "No attempts yet" : `${attempts.fails_in_a_row} fails in a row`}
+              {attempts === null ? "No attempts yet" : `${attempts.fails_in_a_row} failed runs in a row`}
             </span>
             {attempts?.stuck === true && <span className="pill pill-warning">Stuck</span>}
             {nextHint !== null && (
@@ -721,7 +721,7 @@ function SkillSection({
             <div className="inspector-section">
               {selectedNode.state === "covered" && (
                 <span className="covered-badge">
-                  Covered — done in history, not yet verified cold
+                  Covered: done in a lesson, not yet checked from memory
                 </span>
               )}
               <div className="row">

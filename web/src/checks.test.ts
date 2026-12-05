@@ -647,7 +647,7 @@ describe("resolveSkillAction", () => {
       taskId: "t1",
       taskTitle: "Cold checkpoint",
       taskStatus: "done",
-      verb: "Verify cold",
+      verb: "Check from memory",
     });
   });
 

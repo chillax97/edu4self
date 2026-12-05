@@ -106,13 +106,13 @@ function stepLabel(kind: UnitStep["kind"]): string {
     case "predict":
       return "Predict";
     case "explain":
-      return "Explain";
+      return "Read";
     case "worked":
-      return "Worked";
+      return "Worked example";
     case "faded":
-      return "Faded";
+      return "Fill the gap";
     case "produce":
-      return "Produce";
+      return "Answer";
     default:
       return "Step";
   }
@@ -410,14 +410,14 @@ function ExercisePanel({ task }: { task: string }) {
   return (
     <div className="card">
       <div className="card-header">
-        <span className="card-title">Exercise attempts & hints</span>
+        <span className="card-title">Hints & attempts</span>
         {attempts?.stuck === true && <span className="pill pill-warning">Stuck</span>}
       </div>
       <div className="card-body stack">
         {error !== null && <p className="pill pill-error">{error}</p>}
         <div className="row">
           <span className="pill">
-            {attempts === null ? "Loading…" : `${attempts.fails_in_a_row} fails in a row`}
+            {attempts === null ? "Loading…" : `${attempts.fails_in_a_row} failed runs in a row`}
           </span>
           <span className="spacer" />
           <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void openHint()}>
@@ -1511,7 +1511,7 @@ function RecallMode({
   return (
     <div className="card">
       <div className="card-header">
-        <span className="card-title">Warm-up recall</span>
+        <span className="card-title">Warm-up Recall</span>
         <span className="pill pill-due">{questions.length} due</span>
       </div>
       <div className="card-body answer-form">
@@ -1547,7 +1547,7 @@ function RecallMode({
               disabled={grading}
               onClick={() => void submitRecall()}
             >
-              {grading ? "Checking against answer key…" : "Submit recall"}
+              {grading ? "Checking against answer key…" : "Check answers"}
             </button>
           </div>
         )}
