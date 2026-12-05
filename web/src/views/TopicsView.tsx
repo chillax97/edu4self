@@ -149,7 +149,7 @@ function GateBanner({ gate, nextTask }: { gate: Gate; nextTask: QueueTask | null
       <div className="gate-copy">
         <span className="gate-label">{goal}</span>
         <span className="gate-why">
-          {nextTask !== null ? `· Next: ${nextTask.title}` : "· All tasks are done."}
+          {nextTask !== null ? `Next: ${nextTask.title}` : "All tasks are done."}
         </span>
       </div>
     </div>
@@ -982,6 +982,9 @@ function TopicOverview({
       )}
       <MilestonePath topic={topic} onSelectTask={onSelectTask} />
       <TaskQueue topic={topic} onSelectTask={onSelectTask} />
+      {graph !== undefined && (graph.linked_task_count ?? 0) > 0 && (
+        <h2 className="topic-section-title">Skills</h2>
+      )}
       {graph !== undefined && (graph.linked_task_count ?? 0) > 0 ? (
         <SkillSection
           data={data}

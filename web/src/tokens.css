@@ -2382,3 +2382,8 @@ button.drawer-backdrop {
   background: var(--surface-sunken);
   color: var(--ink-muted);
 }
+
+.topic-section-title {
+  margin: var(--space-2) 0 calc(var(--space-2) * -1);
+  font-size: var(--text-lg);
+}
