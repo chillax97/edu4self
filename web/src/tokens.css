@@ -1933,6 +1933,33 @@ textarea {
   flex: 1 1 auto;
 }
 
+.timer-toasts {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: max-content;
+  max-width: 280px;
+}
+
+.timer-toast {
+  display: block;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--emerald);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  text-align: left;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+
 @media (max-width: 900px) {
   :root {
     --topbar-height: 58px;

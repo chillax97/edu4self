@@ -82,7 +82,10 @@ export function TodayCard({
         </div>
         <div className="stack" style={{ gap: "var(--space-2)" }}>
           <span data-testid="die-label">
-            Die #{die.number} · {die.etched}/{DIE_TILES}
+            Die {die.number}: {die.etched} of {DIE_TILES} tiles
+          </span>
+          <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
+            One tile per {TILE_MIN} focus minutes. Fill {DIE_TILES} to win the die.
           </span>
           <div
             className="die-grid"

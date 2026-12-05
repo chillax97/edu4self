@@ -62,6 +62,14 @@ function formatClock(ms: number): string {
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
+function keepsakeName(id: string): string {
+  const die = /^die-(\d+)$/.exec(id);
+  if (die !== null) return `Die ${die[1]}`;
+  if (id.startsWith("day-")) return "a focus day";
+  if (id.startsWith("week-")) return "a full week";
+  return id;
+}
+
 export function FocusTimer({ config, blocks, keepsakes, activeTaskId, onBlockSaved }: FocusTimerProps): ReactElement {
   const presets = config.blocks.presets.length > 0 ? config.blocks.presets : [25, 50];
   const kinds = config.blocks.kinds;
@@ -73,9 +81,12 @@ export function FocusTimer({ config, blocks, keepsakes, activeTaskId, onBlockSav
   const [kind, setKind] = useState<string>(() => fallbackKind);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [waterToast, setWaterToast] = useState(false);
+  const [blockToast, setBlockToast] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const savingRef = useRef(false);
   const completedRef = useRef(false);
+  const servedRef = useRef<number | null>(null);
 
   useEffect(() => storeTimer(timer), [timer]);
   useEffect(() => {
@@ -116,6 +127,31 @@ export function FocusTimer({ config, blocks, keepsakes, activeTaskId, onBlockSav
   const currentKind = timer?.kind ?? kind;
   const kindLabel = kinds.find((item) => item.id === currentKind)?.label ?? currentKind;
 
+  useEffect(() => {
+    if (timer === null || timer.paused) {
+      servedRef.current = null;
+      return;
+    }
+    if (servedRef.current === null) {
+      servedRef.current = waterServed;
+      return;
+    }
+    if (waterServed > servedRef.current) {
+      servedRef.current = waterServed;
+      setWaterToast(true);
+    }
+  }, [timer, waterServed]);
+  useEffect(() => {
+    if (!waterToast) return;
+    const id = window.setTimeout(() => setWaterToast(false), 20_000);
+    return () => window.clearTimeout(id);
+  }, [waterToast]);
+  useEffect(() => {
+    if (blockToast === null) return;
+    const id = window.setTimeout(() => setBlockToast(null), 20_000);
+    return () => window.clearTimeout(id);
+  }, [blockToast]);
+
   const commit = useCallback(
     async (snapshot: TimerSnapshot, totalMs: number): Promise<void> => {
       if (savingRef.current) return;
@@ -133,7 +169,10 @@ export function FocusTimer({ config, blocks, keepsakes, activeTaskId, onBlockSav
         submission.water_drunk = Math.min(snapshot.waterDrunk, served);
       }
       try {
-        await postBlock(submission);
+        const response = await postBlock(submission);
+        const label = kinds.find((item) => item.id === block)?.label ?? block;
+        const newKeepsakes = Array.isArray(response.keepsakes) ? response.keepsakes : [];
+        setBlockToast(`Block saved: ${minutes} min of ${label}.${newKeepsakes.map((id) => ` New: ${keepsakeName(id)}.`).join("")}`);
         setTimer(null);
         completedRef.current = false;
         onBlockSaved();
@@ -192,6 +231,18 @@ export function FocusTimer({ config, blocks, keepsakes, activeTaskId, onBlockSav
       <button type="button" className="timer-pill" data-testid="focus-timer-btn" data-running={timer !== null && !timer.paused ? "true" : "false"} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         {timer === null ? "Focus" : formatClock(remainingMs)}
       </button>
+      <div className="timer-toasts">
+        {waterToast ? (
+          <button type="button" className="timer-toast" data-testid="water-toast" onClick={() => setWaterToast(false)}>
+            Water break: drink a glass.
+          </button>
+        ) : null}
+        {blockToast !== null ? (
+          <button type="button" className="timer-toast" data-testid="block-toast" onClick={() => setBlockToast(null)}>
+            {blockToast}
+          </button>
+        ) : null}
+      </div>
       {open ? (
         <div className="timer-popover" data-testid="focus-popover">
           {timer === null ? (
@@ -202,25 +253,33 @@ export function FocusTimer({ config, blocks, keepsakes, activeTaskId, onBlockSav
                   <button key={minutes} type="button" className={`btn btn-sm${preset === minutes ? " btn-primary" : ""}`} onClick={() => setPreset(minutes)}>{minutes}m</button>
                 ))}
               </div>
-              <label className="field" style={{ marginBottom: "var(--space-3)" }}>
-                <span className="field-label">Block</span>
-                <div className="kind-picker">
-                  <span className="kind-swatch" data-testid="timer-kind-swatch" style={{ background: kindColor(kinds, kind) }} />
-                  <select className="select" value={kind} onChange={(event) => chooseKind(event.target.value)}>
-                    {kinds.map((item) => (
-                      <option key={item.id} value={item.id}>{item.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </label>
-              {every > 0 ? (
-                <p className="muted" style={{ fontSize: "var(--text-xs)", marginTop: 0 }}>
-                  Water reminder every {every} min.
+              {kinds.length === 0 ? (
+                <p className="muted" style={{ marginTop: 0 }}>
+                  Add a block kind in Settings to start.
                 </p>
-              ) : null}
-              <button type="button" className="btn btn-primary" data-testid="focus-start" style={{ width: "100%" }} onClick={start}>
-                Start
-              </button>
+              ) : (
+                <>
+                  <label className="field" style={{ marginBottom: "var(--space-3)" }}>
+                    <span className="field-label">Block</span>
+                    <div className="kind-picker">
+                      <span className="kind-swatch" data-testid="timer-kind-swatch" style={{ background: kindColor(kinds, kind) }} />
+                      <select className="select" value={kind} onChange={(event) => chooseKind(event.target.value)}>
+                        {kinds.map((item) => (
+                          <option key={item.id} value={item.id}>{item.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </label>
+                  {every > 0 ? (
+                    <p className="muted" style={{ fontSize: "var(--text-xs)", marginTop: 0 }}>
+                      Water reminder every {every} min.
+                    </p>
+                  ) : null}
+                  <button type="button" className="btn btn-primary" data-testid="focus-start" style={{ width: "100%" }} onClick={start}>
+                    Start
+                  </button>
+                </>
+              )}
             </>
           ) : (
             <>

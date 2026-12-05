@@ -109,12 +109,10 @@ export function TopBar({
         <span
           className="pill"
           data-testid="streak-pill"
-          title={`${streakDays} day streak · best ${bestStreak}`}
+          title={streakDays > 0 ? `${streakDays} day streak · best ${bestStreak}` : `best ${bestStreak}`}
         >
-          <span aria-hidden="true">🔥</span>
-          {streakDays}
-          <span aria-hidden="true">🏆</span>
-          {bestStreak}
+          <span aria-hidden="true">🔥</span>{" "}
+          {streakDays > 0 ? `${streakDays}-day streak · best ${bestStreak}` : `best ${bestStreak}`}
         </span>
         <button
           type="button"
