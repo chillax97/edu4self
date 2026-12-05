@@ -52,7 +52,7 @@ function truncate(text: string, max: number): string {
 }
 
 const DAG_TITLE_LEFT = 14;
-const DAG_BADGE_ROOM = 64;
+const DAG_BADGE_ROOM = 70;
 
 function glyphWidth(character: string): number {
   if (character === " ") return 3.4;
@@ -210,7 +210,7 @@ function MilestoneLane({
           ) : (
             <>
               <span className="milestone-count">
-                {done}/{total} steps
+                {done}/{total} tasks
               </span>
               {milestone.status === "active" && continueTask !== null && (
                 <button
