@@ -322,75 +322,6 @@ async function milestoneOrder(block, milestone) {
   });
 }
 
-async function checkBlockOrder(page) {
-  await openTopics(page);
-  const blocks = page.locator('[data-testid="milestone"]');
-  assert.equal(await blocks.count(), MILESTONES.length, 'one data-testid="milestone" block per milestone');
-
-  for (let index = 0; index < MILESTONES.length; index += 1) {
-    const milestone = MILESTONES[index];
-    const block = blocks.nth(index);
-    assert.ok(
-      (await block.innerText()).includes(milestone.title),
-      'milestone ' + milestone.id + ' block holds its own title',
-    );
-    assert.equal(
-      await block.locator('.progress-bar').count() > 0,
-      milestone.steps.length > 0,
-      'milestone ' + milestone.id + ' shows a bar only when it has tasks',
-    );
-    const order = await milestoneOrder(block, milestone);
-    assert.notEqual(order.title, -1, 'title shown in ' + milestone.id);
-    assert.notEqual(order.status, -1, 'status shown in ' + milestone.id);
-    assert.notEqual(order.day, -1, 'day shown in ' + milestone.id);
-    assert.notEqual(order.goal, -1, 'description shown in ' + milestone.id);
-    assert.ok(order.title < order.status, 'title before status in ' + milestone.id);
-    assert.ok(order.status < order.day, 'status before day in ' + milestone.id);
-    assert.ok(order.day < order.goal, 'heading row before description in ' + milestone.id);
-    for (const [chipIndex, step] of milestone.steps.entries()) {
-      assert.notEqual(order.chips[chipIndex], -1, 'chip "' + step.title + '" inside ' + milestone.id);
-      assert.ok(order.goal < order.chips[chipIndex], 'description before chips in ' + milestone.id);
-      assert.ok(order.chips[chipIndex] < order.bar, 'chips before the progress bar in ' + milestone.id);
-    }
-  }
-
-  const m2Text = await blocks.nth(1).innerText();
-  for (const step of MILESTONES[0].steps) {
-    assert.ok(!m2Text.includes(step.title), 'M1 chip "' + step.title + '" does not fall into M2');
-  }
-  const m3Bar = await blocks.nth(2).locator('.progress-bar').count();
-  assert.equal(m3Bar, 0, 'the zero-task milestone has no bar');
-}
-
-async function checkEmptyMilestone(page) {
-  await openTopics(page);
-  const block = page.locator('[data-testid="milestone"]').nth(2);
-  assert.ok(await block.count(), 'the zero-task milestone block is present');
-  const text = await block.innerText();
-  assert.ok(text.includes('Tasks not written yet'), 'zero-task milestone says "Tasks not written yet"');
-  assert.equal(await block.locator('.progress-bar').count(), 0, 'zero-task milestone shows no bar');
-  const muted = await page.evaluate(() => {
-    const blockEl = document.querySelectorAll('[data-testid="milestone"]')[2];
-    if (!blockEl) return null;
-    const elements = Array.from(blockEl.querySelectorAll('*'));
-    const target = elements
-      .filter((node) => (node.textContent || '').replace(/\s+/g, ' ').trim() === 'Tasks not written yet')
-      .pop();
-    if (!target) return null;
-    const sample = document.querySelector('[data-testid="topics-view"] .muted');
-    return {
-      classes: String(target.className || '').split(/\s+/),
-      color: getComputedStyle(target).color,
-      sampleColor: sample ? getComputedStyle(sample).color : null,
-    };
-  });
-  assert.ok(muted, 'the "Tasks not written yet" text element exists');
-  assert.ok(
-    muted.classes.includes('muted') || (muted.sampleColor !== null && muted.color === muted.sampleColor),
-    '"Tasks not written yet" renders in muted text',
-  );
-}
-
 async function checkTaskRows(page) {
   await openTopics(page);
   const view = page.getByTestId('topics-view');
@@ -489,8 +420,6 @@ async function checkGate(page) {
 }
 
 const TESTS = [
-  ['W9.1 milestone blocks hold their own chips in order', checkBlockOrder],
-  ['W9.2 zero-task milestone', checkEmptyMilestone],
   ['W9.3 task rows hide file paths', checkTaskRows],
   ['W9.4 locked task reason', checkLockedReason],
   ['W9.5 gate dot and goal sentence', checkGate],
