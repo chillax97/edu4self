@@ -234,6 +234,7 @@ export interface CoachNote {
   date: string;
   headline: string;
   body: string;
+  voices?: Array<{ voice?: string; text: string }>;
 }
 
 export interface Pace {

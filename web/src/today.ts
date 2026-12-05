@@ -1,4 +1,4 @@
-import type { BlockKind, FocusBlock } from "./types";
+import type { BlockKind, FocusBlock, RecallState } from "./types";
 
 export const TILE_MIN = 25;
 export const DIE_TILES = 24;
@@ -111,4 +111,24 @@ export function kindColor(kinds: BlockKind[], id: string): string {
   if (color !== undefined && /^#[0-9a-fA-F]{6}$/.test(color)) return color;
   if (color !== undefined && KIND_TOKENS.has(color)) return `var(--kind-${color})`;
   return "var(--kind-probe)";
+}
+
+export interface TodayLineInput {
+  due: number;
+  unit: string | null;
+  minutes: number;
+  goal: number;
+}
+
+export function todayLine(input: TodayLineInput): string {
+  const parts: string[] = [];
+  if (input.due > 0) parts.push(`${input.due} to review`);
+  const unit = input.unit?.trim() ?? "";
+  if (unit !== "") parts.push(unit);
+  if (input.goal > 0) parts.push(`${input.minutes} of ${input.goal} focus minutes today`);
+  return parts.join(" · ");
+}
+
+export function openingTab(recall: Pick<RecallState, "questions">): "recall" | "unit" {
+  return recall.questions.length > 0 ? "recall" : "unit";
 }

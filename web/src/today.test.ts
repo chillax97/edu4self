@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dieProgress, kindColor, minutesOn, tileModel, weekDays } from "./today";
+import { dieProgress, kindColor, minutesOn, openingTab, tileModel, todayLine, weekDays } from "./today";
 import type { BlockKind, FocusBlock } from "./types";
 
 function block(overrides: Partial<FocusBlock> = {}): FocusBlock {
@@ -192,6 +192,52 @@ describe("weekDays", () => {
       false,
       false,
     ]);
+  });
+});
+
+describe("todayLine", () => {
+  it("joins the review count, unit title and focus progress with the dot separator", () => {
+    expect(
+      todayLine({ due: 3, unit: "Retrieval beats rereading", minutes: 25, goal: 120 }),
+    ).toBe("3 to review · Retrieval beats rereading · 25 of 120 focus minutes today");
+  });
+
+  it("drops the review part when nothing is due", () => {
+    expect(todayLine({ due: 0, unit: "Retrieval beats rereading", minutes: 0, goal: 120 })).toBe(
+      "Retrieval beats rereading · 0 of 120 focus minutes today",
+    );
+  });
+
+  it("drops the unit part when there is no unit title", () => {
+    expect(todayLine({ due: 2, unit: null, minutes: 10, goal: 60 })).toBe(
+      "2 to review · 10 of 60 focus minutes today",
+    );
+  });
+
+  it("drops the unit part when the title is blank", () => {
+    expect(todayLine({ due: 0, unit: "  ", minutes: 10, goal: 60 })).toBe(
+      "10 of 60 focus minutes today",
+    );
+  });
+
+  it("drops the focus part when there is no goal", () => {
+    expect(todayLine({ due: 1, unit: "Fractions", minutes: 40, goal: 0 })).toBe(
+      "1 to review · Fractions",
+    );
+  });
+
+  it("returns an empty line when no part has anything in it", () => {
+    expect(todayLine({ due: 0, unit: null, minutes: 0, goal: 0 })).toBe("");
+  });
+});
+
+describe("openingTab", () => {
+  it("opens on Warm-up Recall when questions are due", () => {
+    expect(openingTab({ questions: [{ id: "q", q: "Question", from: "task" }] })).toBe("recall");
+  });
+
+  it("opens on Active Unit when nothing is due", () => {
+    expect(openingTab({ questions: [] })).toBe("unit");
   });
 });
 

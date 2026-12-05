@@ -11,6 +11,7 @@ import {
 } from "../api";
 import { checkFaded, evalCalcExpr } from "../checks";
 import { layoutSkillDag } from "../layoutGraph";
+import { minutesOn, openingTab, todayLine } from "../today";
 import { FormulaExplorer } from "../components/FormulaExplorer";
 import { Markdown } from "../components/Markdown";
 import { ExerciseTrace } from "../components/ExerciseTrace";
@@ -44,6 +45,8 @@ export interface SessionViewProps {
 }
 
 type SessionMode = "recall" | "unit" | "wrapup";
+
+let lastSessionMode: SessionMode | null = null;
 
 const CONFIDENCE_OPTIONS: Array<{ value: Confidence; label: string }> = [
   { value: "guessed", label: "Guessed" },
@@ -85,6 +88,16 @@ function unitDraftKey(task: string, part: string): string {
 
 function recallDraftKey(question: string): string {
   return `edu4self.recall.${question}`;
+}
+
+const COACH_HIDDEN_KEY = "edu4self.coach.hidden";
+
+function localDate(offset = 0): string {
+  const now = new Date();
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 function stepLabel(kind: UnitStep["kind"]): string {
@@ -730,8 +743,8 @@ function ProduceForm({
                 className="verdict"
                 data-tone={grade.passed ? "passed" : grade.follow_up !== undefined ? "follow-up" : "failed"}
               >
-                <strong>{grade.passed ? "Passed" : "Not yet"}</strong>
                 <span data-testid="grade-summary">
+                  <strong>{grade.passed ? "Passed" : "Not yet"}</strong> ·{" "}
                   {grade.questions.filter((question) => question.outcome === "met").length} of{" "}
                   {grade.questions.length} questions met
                 </span>
@@ -1584,10 +1597,21 @@ export function SessionView({
   onSelectTask,
   onRefresh,
 }: SessionViewProps) {
-  const [mode, setMode] = useState<SessionMode>("unit");
+  const [mode, setMode] = useState<SessionMode>(() =>
+    answerTaskId !== null ? "unit" : (lastSessionMode ?? openingTab(data.derived.recall)),
+  );
+
+  useEffect(() => {
+    lastSessionMode = mode;
+  }, [mode]);
   const [unit, setUnit] = useState<UnitResponse | null>(null);
   const [unitLoading, setUnitLoading] = useState(false);
   const [unitError, setUnitError] = useState<string | null>(null);
+  const [hiddenCoach, setHiddenCoach] = useState<string | null>(() => readDraft(COACH_HIDDEN_KEY));
+
+  useEffect(() => {
+    if (answerTaskId !== null) setMode("unit");
+  }, [answerTaskId]);
 
   const topics = data.state.topics;
   const topic = useMemo(() => {
@@ -1634,6 +1658,27 @@ export function SessionView({
     .flatMap((topic) => topic.queue.filter((task) => task.status === "todo"))
     .find((task) => task.id !== activeTaskId);
 
+  const recallDone = recallDue === 0 && data.derived.recall.sent_today;
+  const comebackDays =
+    data.derived.recall.comeback && typeof data.derived.recall.days_away === "number"
+      ? data.derived.recall.days_away
+      : null;
+
+  const activeUnit = topic?.queue.find((task) => task.id === activeTaskId) ?? null;
+  const todayKey = localDate();
+  const todayText = todayLine({
+    due: recallDue,
+    unit: activeUnit?.title ?? null,
+    minutes: minutesOn(data.blocks, todayKey),
+    goal: data.config.goals.day_minutes,
+  });
+
+  const coach = data.state.coach;
+  const coachShown =
+    coach !== undefined &&
+    (coach.date === todayKey || coach.date === localDate(-1)) &&
+    coach.date !== hiddenCoach;
+
   const startUnitTask = useCallback(
     (taskId: string) => {
       clearDraft(unitDraftKey(taskId, "step"));
@@ -1645,11 +1690,40 @@ export function SessionView({
 
   return (
     <div className="stack">
+      {coachShown && coach !== undefined && (
+        <section className="coach-note" data-testid="coach-note">
+          <div className="coach-note-head">
+            <strong>{coach.headline}</strong>
+            <button
+              className="btn btn-ghost btn-sm"
+              type="button"
+              onClick={() => {
+                setHiddenCoach(coach.date);
+                writeDraft(COACH_HIDDEN_KEY, coach.date);
+              }}
+            >
+              Hide
+            </button>
+          </div>
+          <p className="coach-note-body">{coach.body}</p>
+          {(coach.voices ?? []).map((voice, index) => (
+            <p className="coach-note-voice muted" key={index}>
+              {voice.text}
+            </p>
+          ))}
+        </section>
+      )}
+
       {topic !== null && (
         <header className="session-header">
           <h1 className="session-topic" data-testid="session-topic">
             {topic.title}
           </h1>
+          {todayText !== "" && (
+            <p className="today-line" data-testid="today-line">
+              {todayText}
+            </p>
+          )}
         </header>
       )}
 
@@ -1663,7 +1737,13 @@ export function SessionView({
           onClick={() => setMode("recall")}
         >
           Warm-up Recall
-          {recallDue > 0 && <span className="badge">{recallDue}</span>}
+          {recallDue > 0 ? (
+            <span className="badge">{recallDue}</span>
+          ) : recallDone ? (
+            <span className="recall-done" data-testid="recall-done">
+              Done for today
+            </span>
+          ) : null}
         </button>
         <button
           className="rail-pill"
@@ -1686,6 +1766,12 @@ export function SessionView({
           Wrap-up
         </button>
       </div>
+
+      {mode === "recall" && comebackDays !== null && (
+        <p className="recall-comeback" data-testid="recall-comeback">
+          Welcome back. You were away {comebackDays} days, so start with a few questions from memory.
+        </p>
+      )}
 
       <FrontierStrip data={data} topic={topic} />
 
