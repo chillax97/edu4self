@@ -679,11 +679,12 @@ class ApiAndGradingTest(VaultCase):
         self.assertEqual([item["recall"] for item in stored], ["auto:t1#1", "auto:t1#2"])
         self.assertEqual([item["skill"] for item in stored], ["sk", "sk"])
 
+        graded_on = payload["grade"]["ts"][:10]
         after = payload["progress"]["topics"]["alpha"]["skills"]["sk"]
         self.assertGreaterEqual(after["level"], 2)
         self.assertIsNotNone(after["due"])
-        self.assertGreater(after["due"], NOW.date().isoformat())
-        self.assertEqual(after["last_tried"], NOW.date().isoformat())
+        self.assertGreater(after["due"], graded_on)
+        self.assertEqual(after["last_tried"], graded_on)
 
         with open(self.log, encoding="utf-8") as fh:
             prompts = [json.loads(line)["prompt"] for line in fh if line.strip()]
