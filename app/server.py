@@ -44,6 +44,7 @@ import llm
 import mastery
 import migrate
 import progress
+from vault import Vault, now_iso, read_jsonl, read_text
 
 # The dashboard page itself: scripts only from this server (so nothing in a theme can run), styles and
 # images from here or inline/data:, audio from anywhere (a radio station the learner picks).
@@ -65,25 +66,27 @@ ROOT = SYSTEM = STATE = INBOX = BLOCKS = CONFIG = GRADES = GRADING = PROGRESS = 
 PORT = 4747
 ALLOWED_HOSTS = set()
 ALLOWED_ORIGINS = set()
+VAULT = None
 
 
 def configure(vault, port):
     """Point the server at a vault folder and a port."""
-    global ROOT, SYSTEM, STATE, INBOX, BLOCKS, CONFIG, GRADES, GRADING, PROGRESS, PORT, ALLOWED_HOSTS, ALLOWED_ORIGINS, KEEPSAKES
-    ROOT = os.path.abspath(os.path.expanduser(vault))
-    SYSTEM = os.path.join(ROOT, "_system")
-    STATE = os.path.join(SYSTEM, "state.json")
-    INBOX = os.path.join(SYSTEM, "inbox.jsonl")
-    BLOCKS = os.path.join(SYSTEM, "blocks.jsonl")
-    CONFIG = os.path.join(SYSTEM, "config.json")
-    GRADES = os.path.join(SYSTEM, "grades.jsonl")
-    GRADING = os.path.join(SYSTEM, "grading")
-    PROGRESS = os.path.join(SYSTEM, "progress.json")
-    KEEPSAKES = os.path.join(SYSTEM, "keepsakes.json")
-    PORT = int(port)
-    ALLOWED_HOSTS = {"127.0.0.1:%d" % PORT, "localhost:%d" % PORT}
-    ALLOWED_ORIGINS = {"http://" + h for h in ALLOWED_HOSTS}
-    install_trace_helper()
+    global VAULT, ROOT, SYSTEM, STATE, INBOX, BLOCKS, CONFIG, GRADES, GRADING, PROGRESS, PORT, ALLOWED_HOSTS, ALLOWED_ORIGINS, KEEPSAKES
+    VAULT = Vault(vault, port)
+    ROOT = VAULT.root
+    SYSTEM = VAULT.system
+    STATE = VAULT.state
+    INBOX = VAULT.inbox
+    BLOCKS = VAULT.blocks
+    CONFIG = VAULT.config
+    GRADES = VAULT.grades
+    GRADING = VAULT.grading
+    PROGRESS = VAULT.progress
+    KEEPSAKES = VAULT.keepsakes
+    PORT = VAULT.port
+    ALLOWED_HOSTS = VAULT.allowed_hosts
+    ALLOWED_ORIGINS = VAULT.allowed_origins
+    VAULT.install_trace_helper()
     llm.configure(ROOT, now_iso, lambda: evidence.pending(inbox_entries(), read_jsonl(GRADES)))
 
 
@@ -228,10 +231,6 @@ def block_kinds():
     return {k["id"] for k in load_config()[0]["blocks"]["kinds"]}
 
 
-def now_iso():
-    return datetime.now().astimezone().isoformat(timespec="seconds")
-
-
 # ---------------------------------------------------------------- the work record (see edu_trace.py)
 # A checker run saves its output and the learner's code into <exercise>/trace/; a hint opened in the
 # dashboard is saved there too. The tutor reads the folder when the task is handed in.
@@ -240,30 +239,6 @@ STUCK_RUNS = edu_trace.STUCK_RUNS
 fails_in_a_row = edu_trace.fails_in_a_row
 parse_hints = edu_trace.parse_hints
 hints_opened = edu_trace.hints_opened
-
-
-def install_trace_helper():
-    """Copy edu_trace.py into <vault>/_system/, where every checker looks for it, and note the dashboard's address."""
-    try:
-        with open(os.path.join(APP, "edu_trace.py"), encoding="utf-8") as fh:
-            src = fh.read()
-        dest = os.path.join(SYSTEM, "edu_trace.py")
-        if os.path.isdir(SYSTEM) and (not os.path.isfile(dest) or read_text(dest) != src):
-            with open(dest, "w", encoding="utf-8") as fh:
-                fh.write(src)
-        if os.path.isdir(SYSTEM):                     # where a stuck checker sends the learner (edu_trace.dashboard_link)
-            want = json.dumps({"url": "http://127.0.0.1:%d/" % PORT})
-            addr = os.path.join(SYSTEM, "dashboard.json")
-            try:
-                with open(addr, encoding="utf-8") as fh:
-                    have = fh.read()
-            except OSError:
-                have = None
-            if have != want:
-                with open(addr, "w", encoding="utf-8") as fh:
-                    fh.write(want)
-    except OSError:
-        pass
 
 
 def find_task_topic(state, task_id):
@@ -436,14 +411,6 @@ def delete_traces():
     return len(files)
 
 
-def read_text(path, limit=None):
-    try:
-        with open(path, encoding="utf-8") as fh:
-            return fh.read(limit) if limit else fh.read()
-    except (OSError, UnicodeDecodeError):
-        return ""
-
-
 def frontmatter(text):
     if not text.startswith("---"):
         return {}
@@ -532,19 +499,6 @@ def linked_topic(link):
         "lessons": len(lessons), "read": min(read, len(lessons)),
         "records": len(listing(os.path.join(root, "learning-records"), ".md")),
     }
-
-
-def read_jsonl(path):
-    entries = []
-    for line in read_text(path).splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            entries.append(json.loads(line))
-        except ValueError:
-            continue
-    return entries
 
 
 def inbox_entries():
@@ -1507,6 +1461,7 @@ def make_server(vault, port):
     migrate_before_serving()
     add_types()
     httpd = Server((HOST, PORT), Handler)
+    httpd.vault = VAULT
     httpd.daemon_threads = True
     return httpd
 
