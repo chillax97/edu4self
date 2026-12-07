@@ -45,6 +45,7 @@ import llm
 import mastery
 import migrate
 import progress
+import submissions
 from vault import Vault, now_iso, read_jsonl, read_text
 
 # The dashboard page itself: scripts only from this server (so nothing in a theme can run), styles and
@@ -56,8 +57,6 @@ VERSION = "2.0.0"
 
 HOST = "127.0.0.1"
 MAX_BODY = 64 * 1024
-KINDS = {"answers", "done", "note", "recall", "follow-up"}   # follow-up: the reply to the one question a grade asked
-CONFIDENCE = ("guessed", "shaky", "solid")   # "How sure are you?" on the submit form, asked for answers and done
 INBOX_LOCK = threading.Lock()
 BLOCKS_LOCK = threading.Lock()
 CONFIG_LOCK = threading.Lock()
@@ -597,191 +596,6 @@ def api_state():
     }
 
 
-# ---------------------------------------------------------------- validation
-
-# Longest question label a submission may carry. validate_state.py checks state.json against the same limit.
-FIELD_LABEL_MAX = 1000
-# The calculator's working sent with an answer: at most this many lines, each this long
-CALC_MAX, CALC_EXPR_MAX, CALC_RESULT_MAX = 50, 200, 100
-
-
-def clean_calc(calc):
-    """[{expr, result}] from the answer form's calculator, or ValueError."""
-    if not isinstance(calc, list) or len(calc) > CALC_MAX:
-        raise ValueError("bad calculator history")
-    out = []
-    for c in calc:
-        if not isinstance(c, dict) or set(c) != {"expr", "result"} or \
-                not isinstance(c["expr"], str) or not 0 < len(c["expr"]) <= CALC_EXPR_MAX or \
-                not isinstance(c["result"], str) or not 0 < len(c["result"]) <= CALC_RESULT_MAX:
-            raise ValueError("bad calculator history")
-        out.append({"expr": c["expr"], "result": c["result"]})
-    return out
-
-
-def clean_submission(body, state):
-    topics = {t["id"] for t in state.get("topics", [])} | {"general"}
-    topic = body.get("topic")
-    task = body.get("task")
-    kind = body.get("kind")
-    if topic not in topics:
-        raise ValueError("unknown topic")
-    if not isinstance(task, str) or not re.match(r"^[A-Za-z0-9._-]{1,80}$", task):
-        raise ValueError("bad task id")
-    if kind in ("dispute", "skip"):
-        return clean_episode(kind, body, topic, task, state)
-    if kind not in KINDS:
-        raise ValueError("bad kind")
-    fields = body.get("fields") or {}
-    if not isinstance(fields, dict) or len(fields) > 40:
-        raise ValueError("bad fields")
-    clean_fields = {}
-    for key, value in fields.items():
-        if not isinstance(key, str) or not isinstance(value, str) or len(key) > FIELD_LABEL_MAX or len(value) > 20000:
-            raise ValueError("bad field")
-        clean_fields[key] = value
-    note = body.get("note") or ""
-    title = body.get("title") or ""
-    if not isinstance(note, str) or len(note) > 8000 or not isinstance(title, str) or len(title) > 200:
-        raise ValueError("bad note or title")
-    if kind in ("answers", "recall", "follow-up") and not any(v.strip() for v in clean_fields.values()):
-        raise ValueError("no answers")
-    if kind == "note" and not note.strip():
-        raise ValueError("empty note")
-    entry = {
-        "id": uuid.uuid4().hex[:10], "ts": now_iso(), "topic": topic, "task": task, "kind": kind,
-        "title": title, "fields": clean_fields, "note": note, "honor": bool(body.get("honor")),
-    }
-    if body.get("calc"):                      # an empty history sends nothing
-        entry["calc"] = clean_calc(body["calc"])
-    if kind in ("answers", "done"):
-        if body.get("confidence") not in CONFIDENCE:
-            raise ValueError("say how sure you are: guessed, shaky or solid")
-        entry["confidence"] = body["confidence"]
-    if kind == "follow-up":
-        entry["ref"] = evidence.follow_up_target(body.get("ref"), topic, task, read_jsonl(GRADES), inbox_entries())
-        if len(clean_fields) != 1:
-            raise ValueError("a follow-up reply is one answer")
-    if kind == "recall":
-        known = {q["id"] for q in progress.recall_questions(state)}
-        ids = body.get("recall")
-        if not isinstance(ids, list) or not 1 <= len(ids) <= progress.RECALL_PICK or len(set(ids)) != len(ids) or \
-                not all(isinstance(i, str) for i in ids):
-            raise ValueError("unknown recall questions")
-        auto_ids = [rid for rid in ids if rid not in known]
-        if auto_ids:
-            topic_item = next((t for t in state.get("topics") or []
-                               if isinstance(t, dict) and t.get("id") == topic), None)
-            queue_ids = {t.get("id") for t in (topic_item or {}).get("queue") or []
-                         if isinstance(t, dict) and isinstance(t.get("id"), str)}
-            try:
-                loaded = content.load_content(ROOT, state)
-            except content.ContentError as exc:
-                raise ValueError("the topic's content is invalid: %s" % exc)
-            tc = loaded.get(topic)
-            for rid in auto_ids:
-                task_id, n = progress.parse_auto_recall_id(rid)
-                if task_id is None or task_id not in queue_ids:
-                    raise ValueError("unknown recall questions")
-                sections = tc.keys.get(task_id) if tc is not None else None
-                section = next((s for s in (sections or []) if s.n == n), None)
-                if section is None or section.skill is None or not section.points:
-                    raise ValueError("unknown recall questions")
-        entry["recall"] = ids
-        if progress.pick_recall(state, inbox_entries(), read_jsonl(BLOCKS), read_jsonl(GRADES), datetime.now().astimezone())["comeback"]:
-            entry["comeback"] = True
-    return entry
-
-
-def clean_episode(kind, body, topic, task, state):
-    note = body.get("note") or ""
-    if not isinstance(note, str) or len(note) > 8000:
-        raise ValueError("bad note")
-    entry = {"id": uuid.uuid4().hex[:10], "ts": now_iso(), "topic": topic, "task": task,
-             "kind": kind, "note": note, "fields": {}, "title": "", "honor": False}
-    entries = inbox_entries()
-    if topic == "general":
-        raise ValueError("unknown topic")
-    if kind == "dispute":
-        ref = body.get("ref")
-        if not isinstance(ref, str):
-            raise ValueError("bad grade id")
-        lines = mastery.kept_grades(read_jsonl(GRADES), topic, task)
-        if not any(line.get("id") == ref for line in lines):
-            raise ValueError("ref must be the latest grade of its attempt in this topic and task")
-        if any(e.get("kind") == "dispute" and e.get("ref") == ref for e in entries):
-            raise ValueError("that grade is already disputed")
-        entry["ref"] = ref
-        return entry
-    skill = body.get("skill")
-    if not isinstance(skill, str):
-        raise ValueError("bad skill id")
-    try:
-        loaded = content.load_content(ROOT, state)
-    except content.ContentError as exc:
-        raise ValueError("the topic's content is invalid: %s" % exc)
-    tc = loaded.get(topic)
-    graph = tc.graph if tc is not None else None
-    if graph is None:
-        raise ValueError("the topic has no graph.json")
-    found = next((s for s in graph.skills if s.id == skill), None)
-    if found is None:
-        raise ValueError("%s is not a skill in the topic's graph.json" % skill)
-    if found.retired:
-        raise ValueError("%s is retired" % skill)
-    if any(e.get("kind") == "skip" and e.get("topic") == topic and e.get("skill") == skill for e in entries):
-        raise ValueError("that skill is already skipped")
-    projection = progress.project(state, loaded, entries, read_jsonl(GRADES), datetime.now().astimezone(), topic)
-    row = (projection.get("topics") or {}).get(topic) or {}
-    if not any(skill in (t.get("needs") or []) for t in (row.get("tasks") or {}).values()):
-        raise ValueError("no task of this topic needs %s" % skill)
-    entry["skill"] = skill
-    return entry
-
-
-def clean_block(body):
-    block = body.get("block")
-    minutes = body.get("minutes")
-    started = body.get("started")
-    if block not in config.block_kinds(VAULT):
-        raise ValueError("unknown block kind (see Settings)")
-    if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= 240:
-        raise ValueError("minutes must be 1-240")
-    if not isinstance(started, str) or not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$", started):
-        raise ValueError("bad start time")
-    task = body.get("task")
-    if task is not None and (not isinstance(task, str) or not re.match(r"^[A-Za-z0-9._-]{1,80}$", task)):
-        raise ValueError("bad task id")
-    entry = {"id": uuid.uuid4().hex[:10], "ts": now_iso(), "started": started, "block": block, "minutes": minutes}
-    if task:
-        entry["task"] = task
-    # water rounds during the block: glasses served (one per interval) and glasses drunk
-    served, drunk = body.get("water_served"), body.get("water_drunk")
-    if served is not None or drunk is not None:
-        for v in (served, drunk):
-            if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 50:
-                raise ValueError("water counts must be 0-50")
-        if drunk > served:
-            raise ValueError("more glasses drunk than served")
-        entry["water_served"], entry["water_drunk"] = served, drunk
-    return entry
-
-
-def append_block(entry):
-    """Append a finished block unless one with the same start is already there (two tabs, retries)."""
-    with BLOCKS_LOCK:
-        if any(e.get("started") == entry["started"] for e in read_jsonl(BLOCKS)):
-            return False
-        with open(BLOCKS, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        return True
-
-
-def append_inbox(entry):
-    with INBOX_LOCK:
-        with open(INBOX, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-
 
 # ---------------------------------------------------------------- http
 
@@ -1223,23 +1037,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(404, {"error": str(exc)})
         if route == "/api/inbox":
             try:
-                entry = clean_submission(body, state)
+                entry = submissions.clean_submission(self.server.vault, body, state)
             except ValueError as exc:
                 return self.send_json(400, {"error": str(exc)})
-            append_inbox(entry)
+            submissions.append_inbox(self.server.vault, entry)
             return self.send_json(201, {"ok": True, "id": entry["id"], "ts": entry["ts"]})
         if route == "/api/withdraw":
             ref = body.get("id")
             if ref not in {e.get("id") for e in evidence.pending(inbox_entries(), read_jsonl(GRADES))}:
                 return self.send_json(404, {"error": "no pending submission with that id"})
-            append_inbox({"id": uuid.uuid4().hex[:10], "ts": now_iso(), "kind": "withdraw", "ref": ref})
+            submissions.append_inbox(self.server.vault, {"id": uuid.uuid4().hex[:10], "ts": now_iso(),
+                                                         "kind": "withdraw", "ref": ref})
             return self.send_json(200, {"ok": True})
         if route == "/api/blocks":
             try:
-                entry = clean_block(body)
+                entry = submissions.clean_block(self.server.vault, body)
             except ValueError as exc:
                 return self.send_json(400, {"error": str(exc)})
-            added = append_block(entry)
+            added = submissions.append_block(self.server.vault, entry)
             new = sync_keepsakes() if added else []
             return self.send_json(201 if added else 200, {"ok": True, "duplicate": not added,
                                                           "keepsakes": [i["id"] for i in new]})
@@ -1267,7 +1082,8 @@ class Handler(BaseHTTPRequestHandler):
                 payload["reasons"] = exc.reasons
             return self.send_json(exc.code, payload)
         if isinstance(res, dict) and res.get("ok") is False:
-            append_inbox({"id": uuid.uuid4().hex[:10], "ts": now_iso(), "kind": "withdraw", "ref": body.get("attempt")})
+            submissions.append_inbox(self.server.vault, {"id": uuid.uuid4().hex[:10], "ts": now_iso(),
+                                                         "kind": "withdraw", "ref": body.get("attempt")})
             return self.send_json(200, res)
         try:
             api_state()

@@ -15,6 +15,7 @@ sys.path.insert(0, APP)
 sys.path.insert(0, HERE)
 import progress  # noqa: E402
 import server  # noqa: E402
+import submissions  # noqa: E402
 from test_server import make_vault, read_json, write_json  # noqa: E402
 
 NOW = datetime(2026, 11, 6, 20, 0).astimezone()
@@ -182,25 +183,25 @@ class RecallSchemaTest(unittest.TestCase):
             self.assertIn(msg, r.stdout)
 
     def test_the_inbox_takes_recall_answers_for_known_questions_only(self):
-        server.configure(self.vault, 4799)
+        vault = server.Vault(self.vault, 4799)
         self.state["recall"] = [{"id": "r1", "q": "Q one?", "from": "hlw-lesson-01"}, {"id": "r2", "q": "Q two?", "from": "hlw-lesson-01"}]
         good = {"topic": "general", "task": "recall", "kind": "recall", "fields": {"Q one?": "an answer", "Q two?": ""}, "recall": ["r1", "r2"]}
-        e = server.clean_submission(good, self.state)
+        e = submissions.clean_submission(vault, good, self.state)
         self.assertEqual((e["kind"], e["recall"], "confidence" in e), ("recall", ["r1", "r2"], False))
         self.assertNotIn("comeback", e, "a fresh vault has no gap")
         for change, msg in (({"recall": ["r9"]}, "unknown recall questions"), ({"recall": []}, "unknown recall questions"),
                             ({"recall": "r1"}, "unknown recall questions"), ({"recall": ["r1", "r1"]}, "unknown recall questions"),
                             ({"fields": {"Q one?": " "}}, "no answers")):
             with self.assertRaises(ValueError) as cm:
-                server.clean_submission(dict(good, **change), self.state)
+                submissions.clean_submission(vault, dict(good, **change), self.state)
             self.assertEqual(str(cm.exception), msg)
 
     def test_a_recall_sent_after_a_gap_is_marked_as_the_comeback(self):
-        server.configure(self.vault, 4799)
+        vault = server.Vault(self.vault, 4799)
         with open(os.path.join(self.vault, "_system", "blocks.jsonl"), "w", encoding="utf-8") as fh:
             fh.write(json.dumps({"ts": (datetime.now().astimezone() - timedelta(days=5)).isoformat(), "minutes": 25}) + "\n")
         self.state["recall"] = [{"id": "r1", "q": "Q one?", "from": "hlw-lesson-01"}]
-        e = server.clean_submission({"topic": "general", "task": "recall", "kind": "recall", "fields": {"Q one?": "x"}, "recall": ["r1"]}, self.state)
+        e = submissions.clean_submission(vault, {"topic": "general", "task": "recall", "kind": "recall", "fields": {"Q one?": "x"}, "recall": ["r1"]}, self.state)
         self.assertTrue(e["comeback"])
 
 
