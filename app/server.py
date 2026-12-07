@@ -151,6 +151,9 @@ def clean_config(body):
     if not isinstance(body, dict):
         raise ValueError("settings must be an object")
     c = merged_config(body)
+    for section in ("goals", "blocks", "streak", "water", "obsidian", "llm"):
+        if not isinstance(c[section], dict):
+            raise ValueError("settings section %s must be an object" % section)
     out = {
         "name": _text(c["name"], 60, "name"),
         "goals": {"day_minutes": _int(c["goals"].get("day_minutes"), 10, 960, "daily goal"),
