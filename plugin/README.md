@@ -14,7 +14,7 @@ dashboard first by following the [main README](https://github.com/chillax97/edu4
 | `write-lesson` | writes one lesson in the dashboard's format |
 | `write-probe` | writes a short check of what you remember |
 | `check-inbox` | grades what you submitted in the dashboard and plans the next step |
-| `customize` | changes dashboard settings and rooms for you |
+| `customize` | changes dashboard settings for you |
 
 You rarely call them by name. Say "I want to learn Spanish", press **+ New topic** in the dashboard, or
 ask Claude to "check my inbox".

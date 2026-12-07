@@ -37,7 +37,7 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
      numbered questions answered from memory: explain, apply, predict. None of them can be answered
      by copying a line of the page.
    - Words: plain and kind, in the topic's glossary terms. Core words like Lesson 05, Exercises and
-     Submit answers stay plain.
+     Check answer stay plain.
 4. **Branches**, when they apply:
    - **Exercise with a checker** (code, calculations a script can check): a folder
      `<topic>/exercises/<task-id>/` with the learner's starter file, `check.py` beginning with the

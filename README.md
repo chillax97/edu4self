@@ -2,7 +2,7 @@
 
 A local web dashboard and a folder of plain files where you learn a technical topic by doing short lessons and answering questions from memory. A coding agent you already pay for writes the lessons and the answer keys.
 
-![The dashboard: a lesson's first step, with the top bar for Session, Skill Map, Topics, History, Focus, Author and Settings](docs/images/session.png)
+![The dashboard: a lesson's first step, with the top bar for Session, Topics, History, Focus, Author and Settings](docs/images/session.png)
 
 ## How it works
 
@@ -50,7 +50,7 @@ Other commands: `status`, `check`, `doctor`, `gate`, `serve`, `restart`. Run `./
 1. The example topic is ready to try first. Open Session, answer from memory, and press Check answer.
 2. To start your own topic in Claude Code, click Author, pick New topic, edit the text, then click Run. In a terminal you can instead run `cd ~/learn && claude` and then `/edu4self:new-topic`.
 3. With Codex or Gemini, run `cd ~/learn && codex` (or `gemini`) and type "I want to learn <topic>". Both read the vault's `AGENTS.md`.
-4. Open Skill Map to see your skills and their levels.
+4. Open Topics and pick a topic to see its skills and their levels.
 
 ## Your files
 

@@ -7,10 +7,10 @@ tags: [home, index]
 **Dashboard → <http://127.0.0.1:{{PORT}}>**
 
 ## How the loop works
-1. The dashboard's **Up next** card says what to do.
-2. Do it, then press **Submit answers** on the card.
-3. Press **✦ Grade** at the top of the dashboard. (Or, in Claude Code from this folder, say **"check my inbox"**.)
-4. Claude grades it and updates the dashboard.
+1. The dashboard's **Session** tab says what to do.
+2. Open the task and answer from memory, then press **Check answer**.
+3. A fast model grades the answer against the answer key and updates the dashboard. (Or, in Claude Code from this folder, say **"check my inbox"**.)
+4. The dashboard shows what's next.
 
 ## Topics
 Each topic is a folder here with a `MISSION.md`, `lessons/`, `probes/`, `reference/`,

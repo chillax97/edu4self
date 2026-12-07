@@ -6,9 +6,8 @@ argument-hint: "What do you want to change?"
 
 The learner wants to change: $ARGUMENTS
 
-Settings live in the vault's `_system/config.json`. The dashboard's Settings panel (⚙ in the top bar,
-or `http://127.0.0.1:<port>/#settings`) edits the same file, so first tell the learner they can do it
-there. Then, if they want you to do it:
+Settings live in the vault's `_system/config.json`. The dashboard's Settings panel (the Settings button
+in the top bar) edits the same file, so first tell the learner they can do it there. Then, if they want you to do it:
 
 1. Read `_system/config.json` (it may hold only some keys; missing keys use the defaults).
 2. Change only what was asked. The format and limits are below; values outside them make the server

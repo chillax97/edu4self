@@ -24,7 +24,7 @@ checkpoint on one passed lesson, a few units after it. Write it for: $ARGUMENTS
    - **What this measures**, in one line, and that "I don't know" is a useful answer;
    - **Rules**: from memory, nothing looked up, no running code, no AI, unless the rules say so;
    - **Questions**, numbered;
-   - a last line: submit the answers from the dashboard, then press Grade.
+   - a last line: answer on the dashboard, then press Check answer.
    Words stay plain. A probe is a measurement, so keep any jokes out; the dashboard supplies the
    page.
 4. **Write the answer key** at `_system/keys/<topic path>/<task-id>.md`, in the format of PROTOCOL.md
