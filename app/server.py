@@ -233,7 +233,6 @@ def now_iso():
 # A checker run saves its output and the learner's code into <exercise>/trace/; a hint opened in the
 # dashboard is saved there too. The tutor reads the folder when the task is handed in.
 TRACE_MARK = "edu4self_trace"
-HINT_FILE = edu_trace.HINT_FILE
 STUCK_RUNS = edu_trace.STUCK_RUNS
 fails_in_a_row = edu_trace.fails_in_a_row
 parse_hints = edu_trace.parse_hints

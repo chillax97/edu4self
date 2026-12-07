@@ -731,10 +731,6 @@ export interface StampResponse {
   stamp: string;
 }
 
-export interface WithdrawResponse {
-  ok: true;
-}
-
 export interface BlockResponse {
   ok: boolean;
   duplicate: boolean;

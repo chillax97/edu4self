@@ -4,7 +4,6 @@ import os
 import threading
 import time
 import uuid
-from datetime import datetime
 
 import content
 import mastery

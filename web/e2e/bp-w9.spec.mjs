@@ -288,40 +288,6 @@ async function openTopics(page) {
   await delay(300);
 }
 
-const blockOrder = (block, spec) => {
-  const elements = Array.from(block.querySelectorAll('*'));
-  const norm = (value) => (value || '').replace(/\s+/g, ' ').trim();
-  const lastIndex = (text, caseInsensitive) => {
-    let found = -1;
-    elements.forEach((node, index) => {
-      const value = norm(node.textContent);
-      const haystack = caseInsensitive ? value.toLowerCase() : value;
-      const needle = caseInsensitive ? text.toLowerCase() : text;
-      if (haystack.includes(needle)) found = index;
-    });
-    return found;
-  };
-  const bar = block.querySelector('.progress-bar');
-  return {
-    title: lastIndex(spec.title, false),
-    status: lastIndex(spec.status, true),
-    day: lastIndex(spec.day, false),
-    goal: lastIndex(spec.goal, false),
-    chips: spec.chips.map((chip) => lastIndex(chip, false)),
-    bar: bar ? elements.indexOf(bar) : -1,
-  };
-};
-
-async function milestoneOrder(block, milestone) {
-  return block.evaluate(blockOrder, {
-    title: milestone.title,
-    status: milestone.status,
-    day: milestone.day,
-    goal: milestone.goal,
-    chips: milestone.steps.map((step) => step.title),
-  });
-}
-
 async function checkTaskRows(page) {
   await openTopics(page);
   const view = page.getByTestId('topics-view');

@@ -21,7 +21,6 @@ import type {
   StampResponse,
   StatePayload,
   UnitResponse,
-  WithdrawResponse,
 } from "./types";
 
 export class ApiError extends Error {
@@ -122,10 +121,6 @@ export function postConfig(update: ConfigUpdate): Promise<ConfigSaveResponse> {
 
 export function postInbox(submission: InboxSubmission): Promise<InboxReceipt> {
   return writeJson<InboxReceipt>("/api/inbox", submission);
-}
-
-export function postWithdraw(id: string): Promise<WithdrawResponse> {
-  return writeJson<WithdrawResponse>("/api/withdraw", { id });
 }
 
 export function postGrade(attempt: string): Promise<GradeResponse> {

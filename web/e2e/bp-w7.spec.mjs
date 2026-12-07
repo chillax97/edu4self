@@ -10,7 +10,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
 const PYTHON = process.env.PYTHON || 'python3';
 const VIEWPORT = { width: 1440, height: 900 };
-const TIMER_KEY = 'edu.v2.timer';
 
 const FAKE_SOURCE = `
 import { writeSync } from "node:fs";

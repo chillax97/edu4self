@@ -3,8 +3,8 @@
 
 It records its arguments and working folder to $FAKE_CLAUDE_LOG, and acts out a tiny part of the job:
 it writes grade requests to _system/grading/ (an ack for the welcome card's "Grade only my first try",
-a full request for each pending answer), the way the real tutor would. For a gift it
-writes gifts/<id>.html. FAKE_CLAUDE_SLEEP makes it slow, to test the "one run at a time" rule.
+a full request for each pending answer), the way the real tutor would.
+FAKE_CLAUDE_SLEEP makes it slow, to test the "one run at a time" rule.
 It also answers the login check (see below).
 """
 import json
@@ -177,13 +177,6 @@ elif "check my inbox" in prompt:
         json.dump(state, fh, indent=1)
     say({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": os.path.abspath(path)}}]}})
     say({"type": "assistant", "message": {"content": [{"type": "text", "text": "Graded %d submission(s)." % len(ids)}]}})
-elif "A surprise for the learner" in prompt:
-    import re
-    gid = re.search(r"gifts/([A-Za-z0-9-]+)\.html", prompt).group(1)
-    os.makedirs("gifts", exist_ok=True)
-    with open(os.path.join("gifts", gid + ".html"), "w", encoding="utf-8") as fh:
-        fh.write("<!doctype html><title>A gift</title><p>A map of what you know.</p>")
-    say({"type": "assistant", "message": {"content": [{"type": "text", "text": "I made you a map."}]}})
 else:
     say({"type": "assistant", "message": {"content": [{"type": "text", "text": "You said: " + prompt[-200:]}]}})
 

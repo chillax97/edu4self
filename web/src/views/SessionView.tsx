@@ -118,22 +118,6 @@ function stepLabel(kind: UnitStep["kind"]): string {
   }
 }
 
-function pickRecallTopic(data: StatePayload, questions: RecallQuestion[], active: Topic | null): string {
-  const topics = data.state.topics;
-  for (const question of questions) {
-    const owner = topics.find(
-      (topic) =>
-        data.derived.graphs[topic.id] !== undefined &&
-        topic.queue.some((task) => task.id === question.from),
-    );
-    if (owner !== undefined) return owner.id;
-  }
-  const linked = topics.find((topic) => data.derived.graphs[topic.id] !== undefined);
-  if (linked !== undefined) return linked.id;
-  if (active !== null) return active.id;
-  return topics[0]?.id ?? "general";
-}
-
 function sanitizeSvg(raw: string): string {
   if (typeof DOMParser === "undefined" || raw.trim().length === 0) return "";
   const doc = new DOMParser().parseFromString(raw, "image/svg+xml");
