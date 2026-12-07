@@ -1,8 +1,21 @@
 # edu4self
 
+[![CI](https://github.com/chillax97/edu4self/actions/workflows/ci.yml/badge.svg)](https://github.com/chillax97/edu4self/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A local web dashboard and a folder of plain files where you learn a technical topic by doing short lessons and answering questions from memory. A coding agent you already pay for writes the lessons and the answer keys.
 
 ![The dashboard: a lesson's first step, with the top bar for Session, Topics, History, Focus, Author and Settings](docs/images/session.png)
+
+## Quick start
+
+```sh
+cd ~
+git clone --depth 1 https://github.com/chillax97/edu4self.git
+cd edu4self
+./edu4self setup --vault ~/learn --name "Kim"
+```
+
+It needs Python 3.9 or newer, a browser and one coding agent (see [What you need](#what-you-need)). `setup` opens the dashboard at `http://127.0.0.1:4747`. [Set it up](#set-it-up) has the details and the Windows form.
 
 ## How it works
 
