@@ -53,9 +53,10 @@ class SetupAgentTest(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="edu4self-agent-")
         self.bin = os.path.join(self.tmp, "bin")
         os.makedirs(self.bin)
-        codex = os.path.join(self.bin, "codex")
+        windows = os.name == "nt"
+        codex = os.path.join(self.bin, "codex.cmd" if windows else "codex")
         with open(codex, "w", encoding="utf-8") as fh:
-            fh.write("#!/bin/sh\nexit 0\n")
+            fh.write("@exit 0\n" if windows else "#!/bin/sh\nexit 0\n")
         os.chmod(codex, os.stat(codex).st_mode | stat.S_IXUSR)
         self.env = dict(os.environ)
         self.env.update(PATH=self.bin, HOME=self.tmp,
