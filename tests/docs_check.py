@@ -176,21 +176,16 @@ def allowed_numbers(fact):
 
 def http_facts(root):
     tree = ast.parse(read(os.path.join(root, "app", "server.py")))
-    methods = {}
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.FunctionDef) and node.name in ("do_GET", "do_POST")):
+    endpoints = set()
+    for node in tree.body:
+        if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict)):
             continue
-        verb = "GET" if node.name == "do_GET" else "POST"
-        for sub in ast.walk(node):
-            if not (isinstance(sub, ast.Compare) and isinstance(sub.left, ast.Name) and sub.left.id == "route"):
-                continue
-            for op, comp in zip(sub.ops, sub.comparators):
-                if not isinstance(op, (ast.Eq, ast.In, ast.NotIn)):
-                    continue
-                for value in comp.elts if isinstance(comp, ast.Tuple) else [comp]:
-                    if isinstance(value, ast.Constant) and isinstance(value.value, str) and value.value.startswith("/api/"):
-                        methods.setdefault(value.value.rstrip("/"), set()).add(verb)
-    return {"endpoints": sorted(methods)}
+        if not any(isinstance(t, ast.Name) and t.id in ("GET_ROUTES", "POST_ROUTES") for t in node.targets):
+            continue
+        for key in node.value.keys:
+            if isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value.startswith("/api/"):
+                endpoints.add(key.value.rstrip("/"))
+    return {"endpoints": sorted(endpoints)}
 
 
 def skill_facts(root):
