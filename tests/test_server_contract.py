@@ -374,6 +374,14 @@ class ServerContractTest(VaultServerTest):
         self.assertEqual(code, 404)
         self.assertEqual(set(d), {"error"})
 
+    def test_removed_claude_alias_is_gone(self):
+        code, d, _ = self.req("GET", "/api/claude")
+        self.assertEqual(code, 404)
+        self.assertEqual(set(d), {"error"})
+        code, d, _ = self.req("POST", "/api/claude", {"kind": "grade"})
+        self.assertEqual(code, 404)
+        self.assertEqual(set(d), {"error"})
+
     # ------------------------------------------------------------ POST routes
     def test_post_config_round_trip(self):
         _, got, _ = self.req("GET", "/api/config")

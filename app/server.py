@@ -1280,7 +1280,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(500, {"error": "state.json is unreadable"})
             code, payload = unit_payload(state, task_id)
             return self.send_json(code, payload)
-        if route in ("/api/claude", "/api/author"):
+        if route == "/api/author":
             q = urllib.parse.parse_qs(parsed.query)
             return self.send_json(200, llm.author_status(q.get("since", ["0"])[0], q.get("recheck", [""])[0] == "1"))
         if route == "/api/providers":
@@ -1355,7 +1355,7 @@ class Handler(BaseHTTPRequestHandler):
         if origin is not None and origin not in ALLOWED_ORIGINS:
             return self.send_json(403, {"error": "cross-origin request refused"})
         route = urllib.parse.urlsplit(self.path).path
-        if route not in ("/api/config", "/api/claude", "/api/claude/stop", "/api/claude/reset",
+        if route not in ("/api/config",
                          "/api/author", "/api/author/stop", "/api/author/reset",
                          "/api/traces/delete", "/api/hints", "/api/inbox", "/api/withdraw", "/api/blocks",
                          "/api/grade", "/api/socratic"):
@@ -1378,12 +1378,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": "invalid json"})
         if route == "/api/config":
             return self.post_config(body)
-        if route in ("/api/claude", "/api/author"):
+        if route == "/api/author":
             code, payload = llm.author_start(body)
             return self.send_json(code, payload)
-        if route in ("/api/claude/stop", "/api/author/stop"):
+        if route == "/api/author/stop":
             return self.send_json(200, llm.author_stop())
-        if route in ("/api/claude/reset", "/api/author/reset"):
+        if route == "/api/author/reset":
             return self.send_json(200, llm.author_reset())
         if route == "/api/grade":
             return self.post_grade(body)

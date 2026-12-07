@@ -198,7 +198,7 @@ NASTY = ('grade "this" & echo pwned %PATH% %dp0% ^ | < > !x! \\"quoted\\" end\\\
 
 @unittest.skipUnless(shutil.which("node"), "needs Node.js on the PATH (CI runners have it)")
 class NpmRoundTripTest(unittest.TestCase):
-    """The real server path: POST /api/claude -> claude_start -> Popen, with npm's layout and a real node.
+    """The real server path: POST /api/author -> claude_start -> Popen, with npm's layout and a real node.
     The fake cli.js writes the argv node gave it, so any quoting or shell on the way would show."""
     @classmethod
     def setUpClass(cls):
@@ -238,7 +238,7 @@ class NpmRoundTripTest(unittest.TestCase):
         return r.status, data
 
     def test_prompt_arrives_byte_for_byte(self):
-        self.assertTrue(self.req("GET", "/api/claude")[1]["available"])
+        self.assertTrue(self.req("GET", "/api/author")[1]["available"])
         real_popen = subprocess.Popen
         launched = []
 
@@ -246,10 +246,10 @@ class NpmRoundTripTest(unittest.TestCase):
             launched.append((args, kw))
             return real_popen(args, *a, **kw)
         with mock.patch.object(server.llm.subprocess, "Popen", spy):
-            code, d = self.req("POST", "/api/claude", {"kind": "chat", "text": NASTY})
+            code, d = self.req("POST", "/api/author", {"kind": "chat", "text": NASTY})
         self.assertEqual(code, 202, d)
         end = time.time() + 30
-        while self.req("GET", "/api/claude")[1]["busy"] and time.time() < end:
+        while self.req("GET", "/api/author")[1]["busy"] and time.time() < end:
             time.sleep(0.05)
         args, kw = launched[0]
         self.assertIsInstance(args, list)

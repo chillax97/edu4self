@@ -82,9 +82,9 @@ All routes require `Host: 127.0.0.1:<port>` or `localhost:<port>`. POSTs from an
 | POST | `/api/inbox` | `{topic, task, kind, title, fields, note, honor?, confidence?, recall?, ref?, calc?}` | 201 `{id}`; 400 on validation error |
 | POST | `/api/grade` | `{attempt}` | 200 `{grade, progress}` (fast JSON tier via `app/grader.py` → `evidence.record_grade`); 404/409/422/503 |
 | POST | `/api/socratic` | `{attempt, turn, message, history?}` | 200 `{probe, done}` (1–2 turn ungraded coaching after a miss, writes nothing to disk); 400/404/503 |
-| GET | `/api/author?since=N[&recheck=1]` | | deep authoring run state, events[N:], provider availability (aliased at `/api/claude`) |
-| POST | `/api/author` | `{kind: grade\|chat\|topic\|first, text}` | 202 `{ok, kind}` (aliased at `/api/claude`); 409 busy; 503 no ready provider |
-| POST | `/api/author/stop`, `/api/author/reset` | `{}` | stop active run / clear session (aliased at `/api/claude/stop`, `/api/claude/reset`) |
+| GET | `/api/author?since=N[&recheck=1]` | | deep authoring run state, events[N:], provider availability |
+| POST | `/api/author` | `{kind: grade\|chat\|topic\|first, text}` | 202 `{ok, kind}`; 409 busy; 503 no ready provider |
+| POST | `/api/author/stop`, `/api/author/reset` | `{}` | stop active run / clear session |
 | GET | `/api/traces` | | `{runs, hints, exercises, bytes}` |
 | GET | `/api/hints?task=` | | `{task, hints}` (bodies only once opened); 404 without `HINTS.md` |
 | POST | `/api/hints` | `{task, n}` | opens hint `n` and logs it in `trace/` |
@@ -104,8 +104,8 @@ All routes require `Host: 127.0.0.1:<port>` or `localhost:<port>`. POSTs from an
    - `gemini`: `gemini -p <prompt> -o json --approval-mode plan`
    - `api`: direct OpenAI-compatible or Anthropic HTTP POST via stdlib `urllib.request`.
 2. **Deep tier (`start_author`)** — asynchronous, vault-fenced authoring runs with streaming events
-   for creating topics, authoring lessons/probes, and free-form chat (`POST /api/author`, aliased at
-   `/api/claude`). Runs one at a time; runs `evidence.ingest()` and `edu4self check` after completion.
+   for creating topics, authoring lessons/probes, and free-form chat (`POST /api/author`). Runs one
+   at a time; runs `evidence.ingest()` and `edu4self check` after completion.
 
 `llm.provider` defaults to `"auto"` (prefers `claude` → `codex` → `gemini` → `api` among ready
 providers), or can be pinned to any one provider in `_system/config.json`.

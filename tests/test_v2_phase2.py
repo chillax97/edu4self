@@ -1054,7 +1054,7 @@ class ProviderRoutesTest(ServerTestBase):
         self.assertEqual(self.config()["config"]["llm"]["provider"], before)
 
     def test_author_and_claude_report_status(self):
-        for route in ("/api/author", "/api/claude"):
+        for route in ("/api/author",):
             code, data, _ = self.request("GET", route)
             self.assertEqual(code, 200, route)
             payload = self.json_body(data)

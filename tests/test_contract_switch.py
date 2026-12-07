@@ -467,7 +467,7 @@ class ContractSwitchTestBase(unittest.TestCase):
     def wait_claude_idle(self, port, timeout=15.0):
         deadline = time.time() + timeout
         while time.time() < deadline:
-            code, data = self.http_req(port, "GET", "/api/claude")
+            code, data = self.http_req(port, "GET", "/api/author")
             self.assertEqual(code, 200, data)
             if not data["busy"]:
                 return data
@@ -816,7 +816,7 @@ class PageRunContractTest(ContractSwitchTestBase):
             code_sub, sub_data = self.http_req(port, "POST", "/api/inbox", sub)
             self.assertEqual(code_sub, 201, sub_data)
 
-            code_run, run_start = self.http_req(port, "POST", "/api/claude", {"kind": "grade"})
+            code_run, run_start = self.http_req(port, "POST", "/api/author", {"kind": "grade"})
             self.assertEqual(code_run, 202, run_start)
             run_done = self.wait_claude_idle(port)
 
@@ -863,7 +863,7 @@ class PageRunContractTest(ContractSwitchTestBase):
                 "confidence": "solid",
             }
             self.assertEqual(self.http_req(port, "POST", "/api/inbox", sub)[0], 201)
-            code_run, run_start = self.http_req(port, "POST", "/api/claude", {"kind": "grade"})
+            code_run, run_start = self.http_req(port, "POST", "/api/author", {"kind": "grade"})
             self.assertEqual(code_run, 202, run_start)
             run_done = self.wait_claude_idle(port)
 
@@ -898,7 +898,7 @@ class PageRunContractTest(ContractSwitchTestBase):
             code_sub, first_data = self.http_req(port, "POST", "/api/inbox", first_sub)
             self.assertEqual(code_sub, 201, first_data)
 
-            code_run, run_start = self.http_req(port, "POST", "/api/claude", {"kind": "first"})
+            code_run, run_start = self.http_req(port, "POST", "/api/author", {"kind": "first"})
             self.assertEqual(code_run, 202, run_start)
             run_done = self.wait_claude_idle(port)
 

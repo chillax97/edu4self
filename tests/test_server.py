@@ -551,7 +551,7 @@ class ClaudeTest(unittest.TestCase):
     def wait_idle(self, timeout=10):
         end = time.time() + timeout
         while time.time() < end:
-            code, d, _ = self.req("GET", "/api/claude")
+            code, d, _ = self.req("GET", "/api/author")
             if not d["busy"]:
                 return d
             time.sleep(0.05)
@@ -564,9 +564,9 @@ class ClaudeTest(unittest.TestCase):
     def test_grade_runs_claude_in_the_vault_and_checks_after(self):
         sub = {"topic": "how-learning-works", "task": "hlw-lesson-01", "kind": "answers", "fields": {"1": "x"}, "confidence": "solid"}
         self.assertEqual(self.req("POST", "/api/inbox", sub)[0], 201)
-        code, d, _ = self.req("GET", "/api/claude")
+        code, d, _ = self.req("GET", "/api/author")
         self.assertTrue(d["available"])
-        code, d, _ = self.req("POST", "/api/claude", {"kind": "grade"})
+        code, d, _ = self.req("POST", "/api/author", {"kind": "grade"})
         self.assertEqual(code, 202, d)
         d = self.wait_idle()
         kinds = [e["kind"] for e in d["events"]]
@@ -606,7 +606,7 @@ class ClaudeTest(unittest.TestCase):
                    "confidence": "solid"}
             code, d, _ = self.req("POST", "/api/inbox", sub)
             self.assertEqual(code, 201, d)
-            self.assertEqual(self.req("POST", "/api/claude", {"kind": "grade"})[0], 202)
+            self.assertEqual(self.req("POST", "/api/author", {"kind": "grade"})[0], 202)
             d = self.wait_idle()
         finally:
             os.environ.pop("FAKE_CLAUDE_PASS_IF", None)
@@ -621,14 +621,14 @@ class ClaudeTest(unittest.TestCase):
     def test_first_try_grade_is_grade_only_and_fenced(self):
         # nothing to grade yet: refused, nothing runs
         before = len(self.calls()) if os.path.exists(self.log) else 0
-        code, d, _ = self.req("POST", "/api/claude", {"kind": "first"})
+        code, d, _ = self.req("POST", "/api/author", {"kind": "first"})
         self.assertEqual(code, 409, d)
         self.assertEqual(len(self.calls()) if os.path.exists(self.log) else 0, before)
         other = {"topic": "how-learning-works", "task": "hlw-lesson-01", "kind": "answers", "fields": {"1": "x"}, "confidence": "solid"}
         first = {"topic": "how-learning-works", "task": "first-try", "kind": "answers", "fields": {"Why?": "recall sticks"}, "confidence": "shaky"}
         _, o, _ = self.req("POST", "/api/inbox", other)
         _, f, _ = self.req("POST", "/api/inbox", first)
-        code, d, _ = self.req("POST", "/api/claude", {"kind": "first"})
+        code, d, _ = self.req("POST", "/api/author", {"kind": "first"})
         self.assertEqual(code, 202, d)
         d = self.wait_idle()
         self.assertEqual(d["events"][-1]["kind"], "check")
@@ -645,28 +645,28 @@ class ClaudeTest(unittest.TestCase):
         _, st, _ = self.req("GET", "/api/state")
         self.assertEqual([e["id"] for e in st["inbox"]["pending"]], [o["id"]])
         self.assertNotIn(f["id"], [e["id"] for e in st["inbox"]["pending"]])
-        self.req("POST", "/api/claude", {"kind": "grade"}); self.wait_idle()   # leave the inbox empty for the other tests
+        self.req("POST", "/api/author", {"kind": "grade"}); self.wait_idle()   # leave the inbox empty for the other tests
 
     def test_chat_keeps_one_conversation_until_reset(self):
-        self.assertEqual(self.req("POST", "/api/claude/reset", {})[0], 200)
-        self.assertEqual(self.req("POST", "/api/claude", {"kind": "chat", "text": "hello"})[0], 202)
+        self.assertEqual(self.req("POST", "/api/author/reset", {})[0], 200)
+        self.assertEqual(self.req("POST", "/api/author", {"kind": "chat", "text": "hello"})[0], 202)
         first = self.wait_idle()
         self.assertTrue(any(e["kind"] == "you" and e["text"] == "hello" for e in first["events"]))
-        self.assertEqual(self.req("POST", "/api/claude", {"kind": "chat", "text": "and again"})[0], 202)
+        self.assertEqual(self.req("POST", "/api/author", {"kind": "chat", "text": "and again"})[0], 202)
         self.wait_idle()
         a, b = self.calls()[-2:]
         self.assertNotIn("--resume", a["args"])
         self.assertIn("WebFetch", a["args"][a["args"].index("--allowedTools") + 1].split(","))   # chat may look things up
         self.assertIn("--resume", b["args"])
-        self.assertEqual(self.req("POST", "/api/claude/reset", {})[0], 200)
-        self.assertEqual(self.req("POST", "/api/claude", {"kind": "chat", "text": "fresh"})[0], 202)
+        self.assertEqual(self.req("POST", "/api/author/reset", {})[0], 200)
+        self.assertEqual(self.req("POST", "/api/author", {"kind": "chat", "text": "fresh"})[0], 202)
         self.wait_idle()
         self.assertNotIn("--resume", self.calls()[-1]["args"])
 
     def test_a_new_topic_starts_a_fresh_conversation_with_the_new_topic_skill(self):
-        self.assertEqual(self.req("POST", "/api/claude", {"kind": "chat", "text": "warm up"})[0], 202)
+        self.assertEqual(self.req("POST", "/api/author", {"kind": "chat", "text": "warm up"})[0], 202)
         self.wait_idle()
-        self.assertEqual(self.req("POST", "/api/claude", {"kind": "topic", "text": "Spanish for a move to Madrid"})[0], 202)
+        self.assertEqual(self.req("POST", "/api/author", {"kind": "topic", "text": "Spanish for a move to Madrid"})[0], 202)
         self.wait_idle()
         call = self.calls()[-1]
         prompt = call["args"][call["args"].index("-p") + 1]
@@ -678,27 +678,27 @@ class ClaudeTest(unittest.TestCase):
     def test_one_run_at_a_time_and_bad_requests(self):
         os.environ["FAKE_CLAUDE_SLEEP"] = "0.6"
         try:
-            self.assertEqual(self.req("POST", "/api/claude", {"kind": "chat", "text": "slow"})[0], 202)
-            code, d, _ = self.req("POST", "/api/claude", {"kind": "grade"})
+            self.assertEqual(self.req("POST", "/api/author", {"kind": "chat", "text": "slow"})[0], 202)
+            code, d, _ = self.req("POST", "/api/author", {"kind": "grade"})
             self.assertEqual(code, 409)
             self.assertIn("busy", d["error"])
             self.wait_idle()
         finally:
             os.environ.pop("FAKE_CLAUDE_SLEEP")
-        self.assertEqual(self.req("POST", "/api/claude", {"kind": "dance"})[0], 400)
-        self.assertEqual(self.req("POST", "/api/claude", {"kind": "chat", "text": ""})[0], 400)
-        self.assertEqual(self.req("POST", "/api/claude", {"kind": "chat", "text": "x" * 5001})[0], 400)
+        self.assertEqual(self.req("POST", "/api/author", {"kind": "dance"})[0], 400)
+        self.assertEqual(self.req("POST", "/api/author", {"kind": "chat", "text": ""})[0], 400)
+        self.assertEqual(self.req("POST", "/api/author", {"kind": "chat", "text": "x" * 5001})[0], 400)
         # another site, or a sandboxed page, can't start the agent
-        code, _, _ = self.req("POST", "/api/claude", {"kind": "grade"}, headers={"Origin": "null"})
+        code, _, _ = self.req("POST", "/api/author", {"kind": "grade"}, headers={"Origin": "null"})
         self.assertEqual(code, 403)
-        code, _, _ = self.req("GET", "/api/claude", headers={"Origin": "null"})
+        code, _, _ = self.req("GET", "/api/author", headers={"Origin": "null"})
         self.assertEqual(code, 403)
 
     def test_a_failed_run_says_so(self):
         self.login_env()
         os.environ["FAKE_CLAUDE_FAIL"] = "1"
         try:
-            self.assertEqual(self.req("POST", "/api/claude", {"kind": "chat", "text": "break"})[0], 202)
+            self.assertEqual(self.req("POST", "/api/author", {"kind": "chat", "text": "break"})[0], 202)
             d = self.wait_idle()
         finally:
             os.environ.pop("FAKE_CLAUDE_FAIL")
@@ -709,8 +709,8 @@ class ClaudeTest(unittest.TestCase):
         old = os.environ["EDU4SELF_CLAUDE"]
         os.environ["EDU4SELF_CLAUDE"] = os.path.join(self.tmp, "nope")
         try:
-            self.assertFalse(self.req("GET", "/api/claude")[1]["available"])
-            self.assertEqual(self.req("POST", "/api/claude", {"kind": "grade"})[0], 503)
+            self.assertFalse(self.req("GET", "/api/author")[1]["available"])
+            self.assertEqual(self.req("POST", "/api/author", {"kind": "grade"})[0], 503)
         finally:
             os.environ["EDU4SELF_CLAUDE"] = old
 
@@ -732,36 +732,36 @@ class ClaudeTest(unittest.TestCase):
 
     def test_signed_in_claude_is_ready_and_polls_share_one_check(self):
         self.login_env()
-        d = self.req("GET", "/api/claude")[1]
+        d = self.req("GET", "/api/author")[1]
         self.assertEqual((d["available"], d["logged_in"], d["problem"]), (True, True, None))
         for _ in range(5):
-            self.req("GET", "/api/claude")
+            self.req("GET", "/api/author")
         self.assertEqual(self.check_calls(), [["--help"], ["auth", "status"]], "one check for six polls")
         # a forced re-check (the page got focus) runs again, but not more than once every few seconds
         server.LOGIN["at"] -= server.LOGIN_RECHECK + 1
-        self.req("GET", "/api/claude?recheck=1")
-        self.req("GET", "/api/claude?recheck=1")
+        self.req("GET", "/api/author?recheck=1")
+        self.req("GET", "/api/author?recheck=1")
         self.assertEqual(len(self.check_calls()), 4)
 
     def test_signed_out_claude_says_so_and_wont_start(self):
         self.login_env(FAKE_CLAUDE_SIGNED_OUT="1")
-        d = self.req("GET", "/api/claude")[1]
+        d = self.req("GET", "/api/author")[1]
         self.assertEqual((d["available"], d["logged_in"], d["problem"]), (True, False, "signed_out"))
-        code, d, _ = self.req("POST", "/api/claude", {"kind": "chat", "text": "hi"})
+        code, d, _ = self.req("POST", "/api/author", {"kind": "chat", "text": "hi"})
         self.assertEqual(code, 503)
         self.assertIn("claude auth login", d["error"])
         self.assertFalse(os.path.exists(self.log) and any("hi" in c["args"] for c in self.calls()), "no run was started")
         # signing in is picked up by the next start, without waiting for the cache
         os.environ.pop("FAKE_CLAUDE_SIGNED_OUT")
         server.LOGIN["at"] -= server.LOGIN_RECHECK + 1
-        self.assertEqual(self.req("POST", "/api/claude", {"kind": "chat", "text": "signed in now"})[0], 202)
+        self.assertEqual(self.req("POST", "/api/author", {"kind": "chat", "text": "signed in now"})[0], 202)
         self.wait_idle()
-        self.assertIsNone(self.req("GET", "/api/claude")[1]["problem"])
+        self.assertIsNone(self.req("GET", "/api/author")[1]["problem"])
 
     def test_a_claude_without_auth_status_is_never_handed_it_as_a_prompt(self):
         self.login_env(FAKE_CLAUDE_OLD="1")
         before = len(self.calls()) if os.path.exists(self.log) else 0
-        d = self.req("GET", "/api/claude")[1]
+        d = self.req("GET", "/api/author")[1]
         self.assertEqual((d["available"], d["logged_in"], d["problem"]), (True, None, None), "unknown counts as usable")
         self.assertEqual(self.check_calls(), [["--help"]])
         self.assertEqual(len(self.calls()) if os.path.exists(self.log) else 0, before, "no run was started")
@@ -771,7 +771,7 @@ class ClaudeTest(unittest.TestCase):
         old = os.environ["EDU4SELF_CLAUDE"]
         os.environ["EDU4SELF_CLAUDE"] = os.path.join(self.tmp, "nope")
         try:
-            d = self.req("GET", "/api/claude")[1]
+            d = self.req("GET", "/api/author")[1]
         finally:
             os.environ["EDU4SELF_CLAUDE"] = old
         self.assertEqual((d["available"], d["problem"]), (False, "missing"))
