@@ -15,6 +15,7 @@ BAR = 0.8
 LEARNED_BAR = 0.5
 SPACING_DAYS = 3
 PERMANENT_DAYS = 30
+MAX_STABILITY_DAYS = 3650
 DAY_SECONDS = 86400.0
 
 
@@ -113,7 +114,7 @@ def estimate(obs, now_day: float) -> Estimate:
         pc = p * (1 - P_SLIP) + (1 - p) * P_GUESS
         if observation.met:
             p = p * (1 - P_SLIP) / pc
-            stability *= GROW
+            stability = min(stability * GROW, MAX_STABILITY_DAYS)
             anchor = observation.day
         else:
             p = p * P_SLIP / (1 - pc)
