@@ -47,6 +47,7 @@ import migrate
 import progress
 import submissions
 import traces
+import vault_pages
 from vault import Vault, now_iso, read_jsonl, read_text
 
 # The dashboard page itself: scripts only from this server (so nothing in a theme can run), styles and
@@ -131,95 +132,6 @@ def unit_payload(state, task_id):
                  "embed_href": embed_href, "content_type": content_type, "submit": task.get("submit"),
                  "exercise": task.get("exercise"), "calculator": task.get("calculator") is True}
 
-
-def frontmatter(text):
-    if not text.startswith("---"):
-        return {}
-    end = text.find("\n---", 3)
-    meta = {}
-    for line in text[3:end].splitlines():
-        key, sep, value = line.partition(":")
-        if sep and not line.startswith(" "):
-            meta[key.strip()] = value.strip()
-    return meta
-
-
-def html_title(path):
-    m = re.search(r"<title>(.*?)</title>", read_text(path, 4096), re.S | re.I)
-    return html.unescape(re.sub(r"\s+", " ", m.group(1)).strip()) if m else os.path.basename(path)
-
-
-def listing(folder, exts):
-    try:
-        names = sorted(n for n in os.listdir(folder) if not n.startswith(".") and n.endswith(exts))
-    except OSError:
-        return []
-    return names
-
-
-# ---------------------------------------------------------------- derived data
-
-def local_topic(topic):
-    """Facts computed from the topic folder, so counts can never drift from disk."""
-    base = os.path.join(ROOT, topic["path"])
-    rel = topic["path"]
-
-    def item(sub, name):
-        path = os.path.join(base, sub, name)
-        return {"file": name, "title": html_title(path), "href": "/vault/%s/%s/%s" % (rel, sub, name)}
-
-    probes = listing(os.path.join(base, "probes"), ".md")
-    probes_done = 0
-    for name in probes:
-        status = frontmatter(read_text(os.path.join(base, "probes", name), 2048)).get("status", "open")
-        if not status.startswith("open"):
-            probes_done += 1
-    glossary = read_text(os.path.join(base, "GLOSSARY.md"))
-    return {
-        "stats": {
-            "lessons": len(listing(os.path.join(base, "lessons"), ".html")),
-            "probes_done": probes_done,
-            "probes_total": len(probes),
-            "records": len(listing(os.path.join(base, "learning-records"), ".md")),
-            "glossary": len(re.findall(r"^\*\*[^*\n]+\*\*:\s*$", glossary, re.M)),
-        },
-        "library": {
-            "lessons": [item("lessons", n) for n in listing(os.path.join(base, "lessons"), ".html")],
-            "reference": [item("reference", n) for n in listing(os.path.join(base, "reference"), ".html")],
-        },
-    }
-
-
-def linked_topic(link):
-    """Read-only facts about a topic that lives outside this vault (e.g. an older course folder)."""
-    root = link["root"]
-    mission = read_text(os.path.join(root, "MISSION.md"))
-    title = link.get("title")
-    if not title:
-        m = re.search(r"^#\s+(.+)$", mission, re.M)
-        title = re.sub(r"^Mission:\s*", "", m.group(1)).strip() if m else os.path.basename(root)
-    blurb = ""
-    why = re.search(r"^##\s+Why\s*\n+(.+?)(?:\n\s*\n|\n##)", mission, re.S | re.M)
-    if why:
-        blurb = re.sub(r"\s+", " ", why.group(1)).strip()
-        blurb = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", blurb)
-        if len(blurb) > 240:
-            blurb = blurb[:237].rsplit(" ", 1)[0] + "…"
-    lessons = listing(os.path.join(root, "lessons"), (".html", ".md"))
-    read = 0
-    if link.get("read_state"):
-        try:
-            state = json.loads(read_text(link["read_state"]) or "{}")
-            prefix = os.path.basename(root) + "/lessons/"
-            read = sum(1 for k in state if k.startswith(prefix))
-        except ValueError:
-            pass
-    return {
-        "id": link["id"], "title": title, "blurb": blurb, "url": link["url"],
-        "color": link.get("color"), "exists": os.path.isdir(root),
-        "lessons": len(lessons), "read": min(read, len(lessons)),
-        "records": len(listing(os.path.join(root, "learning-records"), ".md")),
-    }
 
 
 def inbox_entries():
@@ -373,9 +285,9 @@ def api_state():
     grades = read_jsonl(GRADES)
     write_progress(projection, report, entries, grades, now)
     for topic in state.get("topics", []):
-        derived["topics"][topic["id"]] = local_topic(topic)
+        derived["topics"][topic["id"]] = vault_pages.local_topic(VAULT, topic)
     for link in state.get("linked_topics", []):
-        derived["linked"].append(linked_topic(link))
+        derived["linked"].append(vault_pages.linked_topic(VAULT, link))
     try:
         mtime = datetime.fromtimestamp(os.path.getmtime(STATE)).astimezone().isoformat(timespec="seconds")
     except OSError:
@@ -463,7 +375,6 @@ def api_state():
 
 ENGINE = os.path.dirname(APP)
 FONT_TYPES = (".woff2", ".woff", ".ttf", ".otf")
-VAULT_CSP = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"
 FENCED = llm.FENCED
 LOGIN = llm.LOGIN
 LOGIN_RECHECK = llm.LOGIN_RECHECK
@@ -479,139 +390,6 @@ def task_for_path(path):
                 return task
     return None
 
-
-def with_back_bar(page, task):
-    if not task:
-        return page
-    links = '<a href="/" target="_top">← Dashboard</a>'
-    if "submit" in task:
-        links += ' <a href="/#submit=%s" target="_top">Submit answers →</a>' % urllib.parse.quote(task["id"], safe="")
-    snippet = ('<style>body{padding-bottom:48px}nav[data-edu-back]{font-family:system-ui,sans-serif;'
-               "position:fixed;bottom:0;left:0;right:0;background:#ffffff;color:#1a1a1a;"
-               "border-top:1px solid #d0d0d0;padding:8px 16px;font-size:14px;z-index:2147483647}"
-               "nav[data-edu-back] a{color:#1a1a1a;text-decoration:underline}</style>"
-               '<nav data-edu-back>' + links + "</nav>").encode("utf-8")
-    i = page.lower().rfind(b"</body>")
-    return page[:i] + snippet + page[i:] if i >= 0 else page + snippet
-
-
-MD_PAGE_CSS = (
-    "body{margin:0;background:#f8f7f4;color:#1c1917;"
-    'font-family:"Inter","Segoe UI",system-ui,-apple-system,sans-serif;'
-    "font-size:1rem;line-height:1.6;-webkit-font-smoothing:antialiased}"
-    ".wrap{max-width:72ch;margin:0 auto;padding:48px 24px 64px}"
-    "h1,h2,h3{margin:1.6em 0 .6em;color:#1c1917;font-weight:600;line-height:1.2;letter-spacing:-.01em;"
-    'font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}'
-    "h1{font-size:2rem}h2{font-size:1.5rem}h3{font-size:1.25rem}"
-    "p{margin:0 0 1rem}"
-    "a{color:#2563eb;text-decoration:none}a:hover{text-decoration:underline}"
-    'code{font-family:ui-monospace,"SFMono-Regular","Cascadia Code",Menlo,monospace;'
-    "font-size:.92em;background:#f2f0eb;padding:.1em .35em;border-radius:6px}"
-    "pre{overflow-x:auto;margin:0 0 1rem;padding:1rem;border-radius:9px;background:#f2f0eb;"
-    'font-family:ui-monospace,"SFMono-Regular","Cascadia Code",Menlo,monospace;'
-    "font-size:.875rem;line-height:1.6}"
-    "pre code{background:none;padding:0;font-size:inherit}"
-    "ul,ol{margin:0 0 1rem;padding-left:1.4em}li{margin:.25em 0}"
-)
-
-
-HEIGHT_REPORT = (b"<script>(function(){var r=document.documentElement;function s(){parent.postMessage("
-                 b"{edu4selfHeight:r.scrollHeight},'*')}new ResizeObserver(s).observe(r);addEventListener('load',s);s()})()</script>")
-
-
-def with_height_report(page):
-    i = page.rfind(b"</body>")
-    return page[:i] + HEIGHT_REPORT + page[i:] if i >= 0 else page + HEIGHT_REPORT
-
-
-def md_page(text, name=""):
-    m = re.match(r"\A---\r?\n.*?\r?\n---\r?\n?", text, re.S)
-    if m:
-        text = text[m.end():]
-
-    def inline(s):
-        s = html.escape(s)
-        s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
-        return re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
-
-    out, para, items, kind = [], [], [], None
-    title = ""
-    in_fence = False
-    fence = []
-
-    def flush():
-        nonlocal para, items, kind
-        if para:
-            out.append("<p>" + " ".join(para) + "</p>")
-        if items:
-            tag = "ol" if kind == "ol" else "ul"
-            out.append("<%s>%s</%s>" % (tag, "".join(items), tag))
-        para, items, kind = [], [], None
-
-    for line in text.splitlines():
-        if line.startswith("```"):
-            if in_fence:
-                out.append("<pre><code>" + "\n".join(fence) + "</code></pre>")
-                fence = []
-            else:
-                flush()
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            fence.append(html.escape(line))
-            continue
-        line = line.strip()
-        if not line:
-            flush()
-            continue
-        hm = re.match(r"^(#{1,3})\s+(.*)$", line)
-        if hm:
-            flush()
-            level = len(hm.group(1))
-            if level == 1 and not title:
-                title = html.escape(hm.group(2))
-            out.append("<h%d>%s</h%d>" % (level, inline(hm.group(2)), level))
-            continue
-        om = re.match(r"^\d+\.\s+(.*)$", line)
-        if om:
-            if kind != "ol":
-                flush()
-                kind = "ol"
-            items.append("<li>" + inline(om.group(1)) + "</li>")
-            continue
-        um = re.match(r"^[-*]\s+(.*)$", line)
-        if um:
-            if kind != "ul":
-                flush()
-                kind = "ul"
-            items.append("<li>" + inline(um.group(1)) + "</li>")
-            continue
-        if kind:
-            flush()
-        para.append(inline(line))
-    if in_fence and fence:
-        out.append("<pre><code>" + "\n".join(fence) + "</code></pre>")
-    flush()
-    page = ('<!doctype html><html><head><meta charset="utf-8"><title>' + (title or html.escape(name) or "Markdown") +
-            "</title><style>" + MD_PAGE_CSS + '</style></head><body><div class="wrap">' +
-            "".join(out) + "</div></body></html>")
-    return page.encode("utf-8")
-
-
-# Hand-written quizzes put the right answer in the same place most of the time (second, in one real vault:
-# 19 of 27), and a learner learns the place instead of the answer. So every lesson page shuffles each
-# quiz's options when it opens. A quiz with data-fixed keeps its order ("all of the above" and the like).
-QUIZ_SHUFFLE = (b'<script data-edu-shuffle>document.addEventListener("DOMContentLoaded",function(){'
-                b'[].forEach.call(document.querySelectorAll(".quiz:not([data-fixed])"),function(q){'
-                b'var o=[].slice.call(q.querySelectorAll("button.opt"));if(o.length<2)return;'
-                b'var s=o.map(function(b){var m=document.createComment("");b.parentNode.insertBefore(m,b);return m});'
-                b'for(var i=o.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=o[i];o[i]=o[j];o[j]=t}'
-                b's.forEach(function(m,k){m.parentNode.replaceChild(o[k],m)})})})</script>')
-
-
-def with_quiz_shuffle(page):
-    i = page.lower().find(b"</head>")
-    return page[:i] + QUIZ_SHUFFLE + page[i:] if i >= 0 else QUIZ_SHUFFLE + page
 
 
 # ---------------------------------------------------------------- trophies
@@ -819,18 +597,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             with open(target, "rb") as fh:
-                page = md_page(fh.read().decode("utf-8", errors="replace"), parts[-1])
-            page = with_height_report(page) if embed else with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
-            return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": VAULT_CSP})
+                page = vault_pages.md_page(fh.read().decode("utf-8", errors="replace"), parts[-1])
+            page = vault_pages.with_height_report(page) if embed else vault_pages.with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
+            return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": vault_pages.VAULT_CSP})
         # Pages in the vault (lessons, maybe shared by someone) run in a sandbox: their own blank
         # origin, so they can't read the API, change settings or start Claude. Their scripts still run.
         if target.endswith((".html", ".htm")):
             with open(target, "rb") as fh:
-                page = with_quiz_shuffle(fh.read())
-            page = with_height_report(page) if embed else with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
-            return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": VAULT_CSP})
+                page = vault_pages.with_quiz_shuffle(fh.read())
+            page = vault_pages.with_height_report(page) if embed else vault_pages.with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
+            return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": vault_pages.VAULT_CSP})
         if target.endswith(".svg"):
-            return self.send_file(target, {"Content-Security-Policy": VAULT_CSP})
+            return self.send_file(target, {"Content-Security-Policy": vault_pages.VAULT_CSP})
         # Browsers fetch fonts with CORS, and a sandboxed page's origin is "null", so its own fonts
         # (KaTeX's, for the maths) were refused. Allow exactly that: font files, to sandboxed pages.
         if target.lower().endswith(FONT_TYPES) and self.headers.get("Origin") == "null":

@@ -21,6 +21,7 @@ CLI = os.path.join(ENGINE, "edu4self")
 TOKENS = os.path.join(ENGINE, "web", "src", "tokens.css")
 sys.path.insert(0, APP)
 import server  # noqa: E402
+import vault_pages  # noqa: E402
 
 PROBE = "/vault/how-learning-works/probes/0001-how-you-study-now.md"
 LESSON = "/vault/how-learning-works/lessons/0002-a-lesson.md"
@@ -166,8 +167,6 @@ class W12Test(unittest.TestCase):
                 print("NOTE: local port binding is blocked here; reading md_page's output directly")
             else:
                 threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
-        if cls.direct:
-            server.configure(cls.vault, cls.port)
 
     @classmethod
     def tearDownClass(cls):
@@ -181,7 +180,7 @@ class W12Test(unittest.TestCase):
             rel = path[len("/vault/"):]
             target = os.path.join(self.vault, *rel.split("/"))
             with open(target, "rb") as fh:
-                page = server.md_page(fh.read().decode("utf-8", errors="replace"), rel.rsplit("/", 1)[-1])
+                page = vault_pages.md_page(fh.read().decode("utf-8", errors="replace"), rel.rsplit("/", 1)[-1])
             return 200, page.decode("utf-8", errors="replace")
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         conn.request("GET", path, headers={"Host": "127.0.0.1:%d" % self.port})
