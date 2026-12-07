@@ -6,20 +6,24 @@ If the file has a mistake, the dashboard uses the defaults, and `./edu4self chec
 
 ## Settings
 
+<!-- settings:start -->
+
 | key | what it does | values | default |
 |---|---|---|---|
 | `name` | your name, saved in config | text up to 60 characters; empty uses the name in the plan | `""` |
 | `goals.day_minutes` | focused minutes a day | whole number 10 to 960 | `60` |
 | `goals.week_days` | days a week with a block | whole number 1 to 7 | `4` |
+| `water.every` | minutes between glasses during a block | 15, 30, or 0 for off | `15` |
 | `streak.rest_days` | weekdays that never break your streak | a list of `"mon"`, `"tue"`, `"wed"`, `"thu"`, `"fri"`, `"sat"`, `"sun"`, never all seven | `[]` |
 | `blocks.presets` | durations in the focus timer | 1 to 4 whole numbers, each 1 to 240 minutes | `[25, 50, 90]` |
 | `blocks.kinds` | kinds of focus block | 1 to 8, see below | Lessons, Practice, Reading, Free, Play |
-| `water.every` | minutes between glasses during a block | 15, 30, or 0 for off | `15` |
 | `obsidian.enabled` | open `.md` links in Obsidian | `true` or `false` | `false` |
 | `obsidian.vault` | Obsidian vault name | text up to 120 characters | `""` |
 | `llm.provider` | the agent used to grade answers | `auto`, `claude`, `codex`, `gemini` or `api` | `"auto"` |
 | `llm.fast_model` | model name for grading | text up to 80 characters; empty uses the provider's default | `""` |
 | `llm.deep_model` | model for the author panel's Claude Code runs (writing lessons and probes) | text up to 80 characters; empty uses Claude Code's default | `""` |
+
+<!-- settings:end -->
 
 ### Rest days
 

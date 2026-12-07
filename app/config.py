@@ -2,6 +2,7 @@ import copy
 import json
 import os
 import re
+from collections import namedtuple
 
 import llm
 
@@ -84,19 +85,45 @@ BLOCK_KINDS = [
     {"id": "play", "label": "Play", "color": "checkpoint"},
 ]
 
+Setting = namedtuple("Setting", "path default check ts_type summary values")
+
 SETTINGS = (
-    ("name", "", lambda v: _text(v, 60, "name")),
-    ("goals.day_minutes", 60, lambda v: _int(v, 10, 960, "daily goal")),
-    ("goals.week_days", 4, lambda v: _int(v, 1, 7, "weekly goal")),
-    ("water.every", 15, _water_every),
-    ("streak.rest_days", [], _rest_days),
-    ("blocks.presets", [25, 50, 90], _presets),
-    ("blocks.kinds", BLOCK_KINDS, _kinds),
-    ("obsidian.enabled", False, bool),
-    ("obsidian.vault", "", lambda v: _text(v or "", 120, "Obsidian vault name")),
-    ("llm.provider", "auto", _provider),
-    ("llm.fast_model", "", lambda v: _text(v or "", 80, "fast model")),
-    ("llm.deep_model", "", lambda v: _text(v or "", 80, "deep model")),
+    Setting("name", "", lambda v: _text(v, 60, "name"), "string",
+            "your name, saved in config",
+            "text up to 60 characters; empty uses the name in the plan"),
+    Setting("goals.day_minutes", 60, lambda v: _int(v, 10, 960, "daily goal"), "number",
+            "focused minutes a day",
+            "whole number 10 to 960"),
+    Setting("goals.week_days", 4, lambda v: _int(v, 1, 7, "weekly goal"), "number",
+            "days a week with a block",
+            "whole number 1 to 7"),
+    Setting("water.every", 15, _water_every, "number",
+            "minutes between glasses during a block",
+            "15, 30, or 0 for off"),
+    Setting("streak.rest_days", [], _rest_days, "string[]",
+            "weekdays that never break your streak",
+            'a list of `"mon"`, `"tue"`, `"wed"`, `"thu"`, `"fri"`, `"sat"`, `"sun"`, never all seven'),
+    Setting("blocks.presets", [25, 50, 90], _presets, "number[]",
+            "durations in the focus timer",
+            "1 to 4 whole numbers, each 1 to 240 minutes"),
+    Setting("blocks.kinds", BLOCK_KINDS, _kinds, "BlockKind[]",
+            "kinds of focus block",
+            "1 to 8, see below"),
+    Setting("obsidian.enabled", False, bool, "boolean",
+            "open `.md` links in Obsidian",
+            "`true` or `false`"),
+    Setting("obsidian.vault", "", lambda v: _text(v or "", 120, "Obsidian vault name"), "string",
+            "Obsidian vault name",
+            "text up to 120 characters"),
+    Setting("llm.provider", "auto", _provider, "ProviderName",
+            "the agent used to grade answers",
+            "`auto`, `claude`, `codex`, `gemini` or `api`"),
+    Setting("llm.fast_model", "", lambda v: _text(v or "", 80, "fast model"), "string",
+            "model name for grading",
+            "text up to 80 characters; empty uses the provider's default"),
+    Setting("llm.deep_model", "", lambda v: _text(v or "", 80, "deep model"), "string",
+            "model for the author panel's Claude Code runs (writing lessons and probes)",
+            "text up to 80 characters; empty uses Claude Code's default"),
 )
 
 
@@ -115,8 +142,8 @@ def _take(source, path):
 
 def _defaults():
     out = {}
-    for path, default, _ in SETTINGS:
-        _put(out, path, copy.deepcopy(default))
+    for setting in SETTINGS:
+        _put(out, setting.path, copy.deepcopy(setting.default))
     return out
 
 
@@ -143,8 +170,8 @@ def clean_config(body):
         if not isinstance(c[section], dict):
             raise ValueError("settings section %s must be an object" % section)
     out = {}
-    for path, _, check in SETTINGS:
-        _put(out, path, check(_take(c, path)))
+    for setting in SETTINGS:
+        _put(out, setting.path, setting.check(_take(c, setting.path)))
     return out
 
 

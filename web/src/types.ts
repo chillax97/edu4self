@@ -1,3 +1,5 @@
+import type { SettingsConfig } from "./settings.generated";
+
 export type NavTab = "session" | "topics" | "history";
 
 export type Confidence = "guessed" | "shaky" | "solid";
@@ -444,15 +446,7 @@ export interface BlockKind {
   minutes?: number;
 }
 
-export interface ConfigData {
-  name: string;
-  goals: { day_minutes: number; week_days: number };
-  blocks: { presets: number[]; kinds: BlockKind[] };
-  streak: { rest_days: string[] };
-  water: { every: number };
-  obsidian: { enabled: boolean; vault: string };
-  llm: { provider: ProviderName; fast_model: string; deep_model: string };
-}
+export type ConfigData = SettingsConfig;
 
 export interface ConfigResponse {
   config: ConfigData;
