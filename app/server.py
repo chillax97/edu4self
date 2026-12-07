@@ -46,6 +46,7 @@ import mastery
 import migrate
 import progress
 import submissions
+import traces
 from vault import Vault, now_iso, read_jsonl, read_text
 
 # The dashboard page itself: scripts only from this server (so nothing in a theme can run), styles and
@@ -90,16 +91,6 @@ def configure(vault, port):
     llm.configure(ROOT, now_iso, lambda: evidence.pending(inbox_entries(), read_jsonl(GRADES)))
 
 
-# ---------------------------------------------------------------- the work record (see edu_trace.py)
-# A checker run saves its output and the learner's code into <exercise>/trace/; a hint opened in the
-# dashboard is saved there too. The tutor reads the folder when the task is handed in.
-TRACE_MARK = "edu4self_trace"
-STUCK_RUNS = edu_trace.STUCK_RUNS
-fails_in_a_row = edu_trace.fails_in_a_row
-parse_hints = edu_trace.parse_hints
-hints_opened = edu_trace.hints_opened
-
-
 def find_task_topic(state, task_id):
     for t in state.get("topics", []):
         for q in t.get("queue", []):
@@ -139,135 +130,6 @@ def unit_payload(state, task_id):
                  "effort": task.get("effort") or "", "rules": task.get("rules") or "", "href": href,
                  "embed_href": embed_href, "content_type": content_type, "submit": task.get("submit"),
                  "exercise": task.get("exercise"), "calculator": task.get("calculator") is True}
-
-
-def exercise_dir(task):
-    """The task's exercise folder inside the vault, or None. Never outside it, never into _system."""
-    rel = task.get("exercise") if task else None
-    if not isinstance(rel, str) or not rel or rel.startswith("/"):
-        return None
-    parts = [p for p in rel.split("/") if p]
-    if not parts or parts[0] == "_system" or any(p.startswith(".") for p in parts):
-        return None
-    target = os.path.realpath(os.path.join(ROOT, *parts))
-    root = os.path.realpath(ROOT)
-    return target if target.startswith(root + os.sep) and os.path.isdir(target) else None
-
-
-def hints_for(task):
-    folder = exercise_dir(task)
-    path = os.path.join(folder, "HINTS.md") if folder else None
-    if not path or not os.path.isfile(path):
-        return None
-    opened = hints_opened(folder)
-    hints = parse_hints(read_text(path))
-    for h in hints:
-        h["opened"] = opened.get(h["n"])
-        if not h["opened"]:
-            del h["body"]                 # a hint is only sent once it's opened, and opening it is noted
-    return hints
-
-
-def open_hint(task, n):
-    folder = exercise_dir(task)
-    hints = parse_hints(read_text(os.path.join(folder, "HINTS.md")))
-    hint = next((h for h in hints if h["n"] == n), None)
-    if not hint:
-        raise ValueError("no hint %r for this task" % n)
-    if n not in hints_opened(folder):
-        tdir = os.path.join(folder, "trace")
-        os.makedirs(tdir, exist_ok=True)
-        now = datetime.now().astimezone()
-        with open(edu_trace.free_name(tdir, edu_trace.stamp(now), "hint-%d" % n), "w", encoding="utf-8") as fh:
-            json.dump({TRACE_MARK: 1, "kind": "hint", "ts": now.isoformat(timespec="seconds"), "task": task.get("id"),
-                       "hint": n, "title": hint["title"]}, fh, ensure_ascii=False, indent=1)
-    hint["opened"] = hints_opened(folder).get(n)
-    return hint
-
-
-def attempts(task):
-    """The exercise's work record as a timeline for the learner: each run (passed or not, and the time since
-    the run before) and each hint opened, in time order. Plus the stuck nudge: after STUCK_RUNS failing runs
-    in a row, the next hint not opened yet. Reads only; nothing here writes."""
-    folder = exercise_dir(task)
-    if not folder:
-        return None
-    tdir, events, exits, prev = os.path.join(folder, "trace"), [], [], None
-    for name in sorted(os.listdir(tdir)) if os.path.isdir(tdir) else []:
-        if not name.endswith(".json"):
-            continue
-        try:
-            rec = json.loads(read_text(os.path.join(tdir, name)))
-        except ValueError:
-            continue
-        if not isinstance(rec, dict) or not rec.get(TRACE_MARK):
-            continue
-        if rec.get("kind") == "run":
-            code = rec.get("exit") if isinstance(rec.get("exit"), int) else 1
-            t = activity.local_dt(rec.get("ts") or "")
-            events.append({"kind": "run", "ts": rec.get("ts"), "passed": code == 0,
-                           "since": round((t - prev).total_seconds()) if t and prev else None})
-            exits.append(code)
-            prev = t or prev
-        elif rec.get("kind") == "hint":
-            events.append({"kind": "hint", "ts": rec.get("ts"), "n": rec.get("hint"), "title": str(rec.get("title") or "")[:120]})
-    fails = fails_in_a_row(exits)
-    hints = hints_for(task) or []
-    nxt = next(({"n": h["n"], "title": h["title"]} for h in hints if not h["opened"]), None)
-    return {"task": task.get("id"), "events": events, "fails_in_a_row": fails, "stuck": fails >= STUCK_RUNS,
-            "next_hint": nxt, "has_hints": bool(hints)}
-
-
-def stuck_tasks(state):
-    """{task id: {fails, next_hint}} for open tasks whose last STUCK_RUNS+ runs all failed."""
-    out = {}
-    for t in state.get("topics", []):
-        for q in t.get("queue", []):
-            if q.get("status") == "todo" and q.get("exercise"):
-                a = attempts(q)
-                if a and a["stuck"]:
-                    out[q["id"]] = {"fails": a["fails_in_a_row"], "next_hint": a["next_hint"]}
-    return out
-
-
-def trace_files():
-    """Every file the work record wrote: (path, kind), in vault folders named trace/."""
-    out = []
-    for base, dirs, files in os.walk(ROOT):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and not (base == ROOT and d == "_system")]
-        if os.path.basename(base) != "trace":
-            continue
-        for name in sorted(files):
-            if not name.endswith(".json"):
-                continue
-            path = os.path.join(base, name)
-            try:
-                rec = json.loads(read_text(path))
-            except (OSError, ValueError):
-                continue
-            if isinstance(rec, dict) and rec.get(TRACE_MARK):
-                out.append((path, rec.get("kind")))
-    return out
-
-
-def trace_summary():
-    files = trace_files()
-    return {"runs": len([f for f in files if f[1] == "run"]), "hints": len([f for f in files if f[1] == "hint"]),
-            "exercises": len({os.path.dirname(os.path.dirname(f[0])) for f in files}),
-            "bytes": sum(os.path.getsize(f[0]) for f in files)}
-
-
-def delete_traces():
-    """Delete only files the work record wrote; an emptied trace/ folder goes too."""
-    files = trace_files()
-    for path, _ in files:
-        os.remove(path)
-    for d in {os.path.dirname(p) for p, _ in files}:
-        try:
-            os.rmdir(d)
-        except OSError:
-            pass
-    return len(files)
 
 
 def frontmatter(text):
@@ -521,7 +383,7 @@ def api_state():
     sync_keepsakes()
     withdrawn = {e.get("ref") for e in entries if e.get("kind") == "withdraw"}
     derived["calibration"] = progress.calibration(entries, grades)
-    derived["stuck"] = stuck_tasks(state)
+    derived["stuck"] = traces.stuck_tasks(VAULT, state)
     try:
         loaded = content.load_content(ROOT, state)
     except content.ContentError:
@@ -879,13 +741,13 @@ class Handler(BaseHTTPRequestHandler):
         if route.startswith("/api/") and origin is not None and origin not in ALLOWED_ORIGINS:
             return self.send_json(403, {"error": "cross-origin request refused"})
         if route == "/api/traces":
-            return self.send_json(200, trace_summary())
+            return self.send_json(200, traces.trace_summary(self.server.vault))
         if route == "/api/hints":
             try:
                 task = find_task(load_view(), urllib.parse.parse_qs(parsed.query).get("task", [""])[0])
             except ValueError:
                 return self.send_json(500, {"error": "state.json is unreadable"})
-            hints = hints_for(task)
+            hints = traces.hints_for(self.server.vault, task)
             if hints is None:
                 return self.send_json(404, {"error": "this task has no hints"})
             return self.send_json(200, {"task": task["id"], "hints": hints})
@@ -894,7 +756,7 @@ class Handler(BaseHTTPRequestHandler):
                 task = find_task(load_view(), urllib.parse.parse_qs(parsed.query).get("task", [""])[0])
             except ValueError:
                 return self.send_json(500, {"error": "state.json is unreadable"})
-            a = attempts(task)
+            a = traces.attempts(self.server.vault, task)
             if a is None:
                 return self.send_json(404, {"error": "this task has no exercise"})
             return self.send_json(200, a)
@@ -1025,14 +887,14 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/traces/delete":
             if body.get("confirm") is not True:
                 return self.send_json(400, {"error": "say confirm: true"})
-            return self.send_json(200, {"ok": True, "deleted": delete_traces()})
+            return self.send_json(200, {"ok": True, "deleted": traces.delete_traces(self.server.vault)})
         if route == "/api/hints":
             task = find_task(state, body.get("task"))
             n = body.get("n")
-            if hints_for(task) is None or not isinstance(n, int):
+            if traces.hints_for(self.server.vault, task) is None or not isinstance(n, int):
                 return self.send_json(404, {"error": "no such hint"})
             try:
-                return self.send_json(200, {"ok": True, "hint": open_hint(task, n)})
+                return self.send_json(200, {"ok": True, "hint": traces.open_hint(self.server.vault, task, n)})
             except ValueError as exc:
                 return self.send_json(404, {"error": str(exc)})
         if route == "/api/inbox":

@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "app"))
 sys.path.insert(0, HERE)
 import edu_trace  # noqa: E402
 import server  # noqa: E402
+import traces  # noqa: E402
 from test_server import make_vault, free_port, read_json  # noqa: E402
 
 # the lines docs/PROTOCOL.md tells the tutor to put at the top of every checker
@@ -182,8 +183,8 @@ class TraceTest(unittest.TestCase):
 
     def test_an_exercise_folder_must_stay_inside_the_vault(self):
         for bad in ("../outside", "/etc", "_system", ".hidden", "", None, 3, "no/such/folder"):
-            self.assertIsNone(server.exercise_dir({"exercise": bad}), bad)
-        self.assertEqual(server.exercise_dir({"exercise": "topic/exercises/e1"}), os.path.realpath(self.ex))
+            self.assertIsNone(traces.exercise_dir(self.httpd.vault, {"exercise": bad}), bad)
+        self.assertEqual(traces.exercise_dir(self.httpd.vault, {"exercise": "topic/exercises/e1"}), os.path.realpath(self.ex))
         validator = os.path.join(os.path.dirname(HERE), "app", "validate_state.py")
         path = os.path.join(self.vault, "_system", "state.json")
         good = read_json(path)
@@ -287,15 +288,15 @@ class TerminalNudgeTest(unittest.TestCase):
     def test_after_a_hint_is_opened_the_offer_moves_to_the_next_one(self):
         self.fail_runs(3, 3)
         self.solve(3, "def double(x):\n    return x\n")
-        server.open_hint(self.tasks[3], 1)
+        traces.open_hint(self.httpd.vault, self.tasks[3], 1)
         fourth = self.check(3)
         self.assertEqual(fourth.returncode, 1)
         self.assertIn("Hint 2 is ready: 2 · edge cases", fourth.stdout)
 
     def test_no_offer_once_every_hint_is_open(self):
         self.fail_runs(4, 3)
-        server.open_hint(self.tasks[4], 1)
-        server.open_hint(self.tasks[4], 2)
+        traces.open_hint(self.httpd.vault, self.tasks[4], 1)
+        traces.open_hint(self.httpd.vault, self.tasks[4], 2)
         fifth = self.check(4)
         self.assertEqual(fifth.returncode, 1)
         self.assertNotIn("Stuck?", fifth.stdout)
@@ -333,8 +334,8 @@ class TerminalNudgeTest(unittest.TestCase):
         self.assertNotIn("Stuck?", third.stdout)
 
     def test_the_server_uses_the_one_failing_run_count(self):
-        self.assertIs(server.fails_in_a_row, edu_trace.fails_in_a_row)
-        self.assertEqual(server.fails_in_a_row([0, 1, 1]), 2)
+        self.assertIs(traces.fails_in_a_row, edu_trace.fails_in_a_row)
+        self.assertEqual(traces.fails_in_a_row([0, 1, 1]), 2)
 
 
 class TeeTest(unittest.TestCase):
