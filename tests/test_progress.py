@@ -430,7 +430,7 @@ class ProgressCliTest(unittest.TestCase):
         alpha = data["topics"]["spanish"]["skills"]["skill-alpha"]
         self.assertEqual(alpha["level"], 2)
         self.assertEqual(alpha["p_learned"], 0.925)
-        self.assertEqual(alpha["stability_days"], 18.75)
+        self.assertEqual(alpha["stability_days"], 7.5)
         self.assertEqual(alpha["met"], 2)
         self.assertEqual(alpha["missed"], 0)
 

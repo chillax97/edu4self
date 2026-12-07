@@ -110,11 +110,14 @@ def estimate(obs, now_day: float) -> Estimate:
     p = P_INIT
     stability = STABILITY0
     anchor = None
+    last_growth_day = None
     for observation in counted:
         pc = p * (1 - P_SLIP) + (1 - p) * P_GUESS
         if observation.met:
             p = p * (1 - P_SLIP) / pc
-            stability = min(stability * GROW, MAX_STABILITY_DAYS)
+            if last_growth_day is None or observation.day - last_growth_day >= 1.0:
+                stability = min(stability * GROW, MAX_STABILITY_DAYS)
+                last_growth_day = observation.day
             anchor = observation.day
         else:
             p = p * P_SLIP / (1 - pc)
