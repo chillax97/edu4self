@@ -35,6 +35,7 @@ APP = os.path.dirname(os.path.abspath(__file__))
 DASH = os.path.join(APP, "static")
 sys.path.insert(0, APP)
 import activity  # noqa: E402
+import config
 import content
 import edu_trace  # noqa: E402  (app/edu_trace.py: what a checker run saves for the tutor)
 import evidence
@@ -88,147 +89,6 @@ def configure(vault, port):
     ALLOWED_ORIGINS = VAULT.allowed_origins
     VAULT.install_trace_helper()
     llm.configure(ROOT, now_iso, lambda: evidence.pending(inbox_entries(), read_jsonl(GRADES)))
-
-
-# ---------------------------------------------------------------- settings
-# Everything a learner may want to change without code. The dashboard's Settings panel edits it;
-# people can also edit _system/config.json by hand. Missing keys fall back to these defaults.
-DEFAULT_CONFIG = {
-    "name": "",                     # what the dashboard calls you; empty = state.json "learner"
-    "goals": {"day_minutes": 60, "week_days": 4},
-    "blocks": {
-        "presets": [25, 50, 90],
-        "kinds": [
-            {"id": "lessons", "label": "Lessons", "color": "lesson"},
-            {"id": "practice", "label": "Practice", "color": "mock", "minutes": 60},
-            {"id": "reading", "label": "Reading", "color": "reading"},
-            {"id": "free", "label": "Free", "color": "probe"},
-            {"id": "play", "label": "Play", "color": "checkpoint"},
-        ],
-    },
-    "streak": {"rest_days": []},    # weekdays ("mon".."sun") that neither break nor add to the streak; a block there still counts
-    "water": {"every": 15},         # minutes between glasses during a block: 15, 30 or 0 (off)
-    "obsidian": {"enabled": False, "vault": ""},
-    "llm": {"provider": "auto", "fast_model": "", "deep_model": ""},
-}
-WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-COLOR_TOKENS = {"lesson", "probe", "checkpoint", "reading", "project", "mock", "coral", "amber", "green"}
-HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
-ID = re.compile(r"^[a-z][a-z0-9_-]{0,23}$")
-
-
-def _text(v, limit, what):
-    if not isinstance(v, str) or len(v) > limit:
-        raise ValueError("%s must be text of at most %d characters" % (what, limit))
-    return v.strip()
-
-
-def _int(v, lo, hi, what):
-    if not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi:
-        raise ValueError("%s must be a whole number from %d to %d" % (what, lo, hi))
-    return v
-
-
-def _water_every(v):
-    if not isinstance(v, int) or isinstance(v, bool) or v not in (0, 15, 30):
-        raise ValueError("water reminder must be 0 (off), 15 or 30 minutes")
-    return v
-
-
-def _rest_days(v):
-    if not isinstance(v, list):
-        raise ValueError("rest days must be a list of weekdays: %s" % ", ".join(WEEKDAYS))
-    days = set()
-    for d in v:
-        d = d.strip().lower() if isinstance(d, str) else d
-        if d not in WEEKDAYS:
-            raise ValueError("rest days are weekdays written %s" % ", ".join(WEEKDAYS))
-        days.add(d)
-    if len(days) == len(WEEKDAYS):
-        raise ValueError("rest days: leave at least one day that counts")
-    return [d for d in WEEKDAYS if d in days]
-
-
-def clean_config(body):
-    """Validate a full config object. Raises ValueError with a message a person can act on."""
-    if not isinstance(body, dict):
-        raise ValueError("settings must be an object")
-    c = merged_config(body)
-    for section in ("goals", "blocks", "streak", "water", "obsidian", "llm"):
-        if not isinstance(c[section], dict):
-            raise ValueError("settings section %s must be an object" % section)
-    out = {
-        "name": _text(c["name"], 60, "name"),
-        "goals": {"day_minutes": _int(c["goals"].get("day_minutes"), 10, 960, "daily goal"),
-                  "week_days": _int(c["goals"].get("week_days"), 1, 7, "weekly goal")},
-        "water": {"every": _water_every(c["water"].get("every"))},
-        "streak": {"rest_days": _rest_days(c["streak"].get("rest_days", []) if isinstance(c["streak"], dict) else None)},
-    }
-    b = c["blocks"]
-    presets = b.get("presets")
-    if not isinstance(presets, list) or not 1 <= len(presets) <= 4:
-        raise ValueError("block presets: give 1 to 4 durations")
-    kinds = b.get("kinds")
-    if not isinstance(kinds, list) or not 1 <= len(kinds) <= 8:
-        raise ValueError("block kinds: give 1 to 8")
-    seen, ck = set(), []
-    for k in kinds:
-        if not isinstance(k, dict) or not isinstance(k.get("id"), str) or not ID.match(k["id"]):
-            raise ValueError("block kind ids are lowercase letters, digits, - or _ (max 24)")
-        if k["id"] in seen:
-            raise ValueError("block kind %s appears twice" % k["id"])
-        seen.add(k["id"])
-        color = k.get("color", "lesson")
-        if color not in COLOR_TOKENS and not (isinstance(color, str) and HEX.match(color)):
-            raise ValueError("block kind %s: color must be #rrggbb or one of %s" % (k["id"], ", ".join(sorted(COLOR_TOKENS))))
-        item = {"id": k["id"], "label": _text(k.get("label") or k["id"], 24, "block label") or k["id"], "color": color}
-        if k.get("minutes") not in (None, "", 0):
-            item["minutes"] = _int(k["minutes"], 1, 240, "block minutes")
-        ck.append(item)
-    out["blocks"] = {"presets": [_int(p, 1, 240, "preset") for p in presets], "kinds": ck}
-    o = c["obsidian"]
-    out["obsidian"] = {"enabled": bool(o.get("enabled")), "vault": _text(o.get("vault") or "", 120, "Obsidian vault name")}
-    l = c["llm"] if isinstance(c["llm"], dict) else {}
-    if l.get("provider") not in llm.CONFIG_PROVIDERS:
-        raise ValueError("llm provider must be one of %s" % ", ".join(llm.CONFIG_PROVIDERS))
-    out["llm"] = {"provider": l["provider"], "fast_model": _text(l.get("fast_model") or "", 80, "fast model"),
-                  "deep_model": _text(l.get("deep_model") or "", 80, "deep model")}
-    return out
-
-
-def merged_config(user):
-    """Defaults, overlaid one level deep with what the user set."""
-    c = copy.deepcopy(DEFAULT_CONFIG)
-    for k, v in (user or {}).items():
-        if k in c and isinstance(c[k], dict) and isinstance(v, dict):
-            c[k].update(v)
-        elif k in c:
-            c[k] = v
-    return c
-
-
-def load_config():
-    """The effective config. A broken file never breaks the dashboard: it falls back to defaults."""
-    raw = read_text(CONFIG)
-    if not raw.strip():
-        return merged_config({}), None
-    try:
-        return clean_config(json.loads(raw)), None
-    except ValueError as exc:
-        return merged_config({}), "config.json ignored: %s" % exc
-
-
-def save_config(cfg):
-    with CONFIG_LOCK:
-        tmp = CONFIG + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(cfg, fh, indent=2, ensure_ascii=False)
-            fh.write("\n")
-        os.replace(tmp, CONFIG)
-
-
-def block_kinds():
-    return {k["id"] for k in load_config()[0]["blocks"]["kinds"]}
 
 
 # ---------------------------------------------------------------- the work record (see edu_trace.py)
@@ -635,13 +495,13 @@ def api_state():
     try:
         state = json.loads(raw)
     except ValueError as exc:
-        return {"error": "state.json could not be parsed: %s" % exc, "config": load_config()[0],
+        return {"error": "state.json could not be parsed: %s" % exc, "config": config.load_config(VAULT)[0],
                 "grading": grading,
                 "server": {"now": now_iso(), "version": VERSION, "port": PORT}}
     if not isinstance(state, dict) or state.get("schema") != 2:
         got = state.get("schema") if isinstance(state, dict) else type(state).__name__
         return {"error": "state.json is on schema %r; run edu4self migrate or restart the server" % (got,),
-                "config": load_config()[0],
+                "config": config.load_config(VAULT)[0],
                 "grading": grading,
                 "server": {"now": now_iso(), "version": VERSION, "port": PORT}}
     now = datetime.now().astimezone()
@@ -718,7 +578,7 @@ def api_state():
         }
     derived["recall"] = progress.pick_recall(state, entries, read_jsonl(BLOCKS), grades, now,
                                              projection=projection, content_map=loaded, vault=ROOT)
-    cfg, cfg_err = load_config()
+    cfg, cfg_err = config.load_config(VAULT)
     return {
         "state": state,
         "derived": derived,
@@ -883,7 +743,7 @@ def clean_block(body):
     block = body.get("block")
     minutes = body.get("minutes")
     started = body.get("started")
-    if block not in block_kinds():
+    if block not in config.block_kinds(VAULT):
         raise ValueError("unknown block kind (see Settings)")
     if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= 240:
         raise ValueError("minutes must be 1-240")
@@ -1086,7 +946,7 @@ def shelf_for_page():
 
 
 def sync_keepsakes():
-    cfg = load_config()[0]
+    cfg = config.load_config(VAULT)[0]
     return keepsakes.sync(KEEPSAKES, read_jsonl(BLOCKS), cfg["goals"]["day_minutes"], cfg["goals"]["week_days"])
 
 
@@ -1238,7 +1098,7 @@ class Handler(BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(parsed.query)
             return self.send_json(200, llm.author_status(q.get("since", ["0"])[0], q.get("recheck", [""])[0] == "1"))
         if route == "/api/providers":
-            cfg = load_config()[0]
+            cfg = config.load_config(VAULT)[0]
             return self.send_json(200, {"providers": llm.detect_providers(), "active": llm.resolve_provider(cfg),
                                         "configured": cfg["llm"]["provider"]})
         if route in ("/", "/index.html"):
@@ -1252,8 +1112,8 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/health":
             return self.send_json(200, {"ok": True, "now": now_iso(), "version": VERSION})
         if route == "/api/config":
-            cfg, err = load_config()
-            return self.send_json(200, {"config": cfg, "defaults": DEFAULT_CONFIG, "error": err})
+            cfg, err = config.load_config(VAULT)
+            return self.send_json(200, {"config": cfg, "defaults": config.DEFAULT_CONFIG, "error": err})
         if route.startswith("/vault/"):
             return self.serve_vault(route[len("/vault/"):], parsed.query)
         if route.startswith("/api/"):
@@ -1271,7 +1131,7 @@ class Handler(BaseHTTPRequestHandler):
         target = self.within(ROOT, "/".join(parts))
         if not target or not os.path.isfile(target):
             return self.send_error(404)
-        obs = load_config()[0]["obsidian"]
+        obs = config.load_config(VAULT)[0]["obsidian"]
         embed = urllib.parse.parse_qs(query).get("embed", [""])[0] == "1"
         if target.endswith(".md") and (embed or "raw=1" not in query):
             if not embed and obs["enabled"]:
@@ -1389,17 +1249,17 @@ class Handler(BaseHTTPRequestHandler):
         """Save settings. {"reset": true} goes back to the defaults."""
         try:
             if body.get("reset"):
-                cfg = merged_config({})
+                cfg = config.merged_config({})
             else:
-                cfg = clean_config(body.get("config"))
+                cfg = config.clean_config(body.get("config"))
         except ValueError as exc:
             return self.send_json(400, {"error": str(exc)})
-        save_config(cfg)
+        config.save_config(VAULT, cfg)
         return self.send_json(200, {"ok": True, "config": cfg})
 
     def post_grade(self, body):
         try:
-            res = grader.grade_attempt(ROOT, body.get("attempt"), load_config()[0],
+            res = grader.grade_attempt(ROOT, body.get("attempt"), config.load_config(VAULT)[0],
                                        datetime.now().astimezone())
         except grader.GraderError as exc:
             payload = {"error": str(exc)}
@@ -1419,7 +1279,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             res = grader.socratic_turn(ROOT, body.get("attempt"), body.get("message"),
                                        body.get("history") if "history" in body else [],
-                                       load_config()[0])
+                                       config.load_config(VAULT)[0])
         except grader.GraderError as exc:
             return self.send_json(exc.code, {"error": str(exc)})
         return self.send_json(200, {"ok": True, "probe": res["probe"], "turn": res["turn"], "done": res["done"]})

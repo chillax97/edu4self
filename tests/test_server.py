@@ -19,6 +19,7 @@ ENGINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ENGINE, "app")
 CLI = os.path.join(ENGINE, "edu4self")
 sys.path.insert(0, APP)
+import config  # noqa: E402
 import server  # noqa: E402
 
 
@@ -111,16 +112,16 @@ class ServerTest(unittest.TestCase):
         code, _, r = self.req("GET", "/vault/how-learning-works/MISSION.md")
         self.assertEqual(code, 200)
         self.assertTrue(r.getheader("Content-Type").startswith("text/html"))
-        cfg = server.load_config()[0]
+        cfg = config.load_config(self.httpd.vault)[0]
         cfg["obsidian"] = {"enabled": True, "vault": "My Vault"}
-        server.save_config(cfg)
+        config.save_config(self.httpd.vault, cfg)
         try:
             code, _, r = self.req("GET", "/vault/how-learning-works/MISSION.md")
             self.assertEqual(code, 302)
             self.assertEqual(r.getheader("Location"), "obsidian://open?vault=My%20Vault&file=how-learning-works%2FMISSION")
         finally:
             cfg["obsidian"] = {"enabled": False, "vault": ""}
-            server.save_config(cfg)
+            config.save_config(self.httpd.vault, cfg)
 
     def test_fonts_are_served(self):
         assets_dir = os.path.join(server.DASH, "assets")
@@ -298,14 +299,14 @@ class ServerTest(unittest.TestCase):
             self.assertIn(msg, d["error"])
 
     def test_rest_days_default_to_none_and_are_validated(self):
-        self.assertEqual(server.clean_config({})["streak"], {"rest_days": []}, "off unless chosen")
-        self.assertEqual(server.clean_config({"streak": {"rest_days": ["sun", "SAT", " sat "]}})["streak"],
+        self.assertEqual(config.clean_config({})["streak"], {"rest_days": []}, "off unless chosen")
+        self.assertEqual(config.clean_config({"streak": {"rest_days": ["sun", "SAT", " sat "]}})["streak"],
                          {"rest_days": ["sat", "sun"]}, "lowercased, deduplicated, in week order")
-        self.assertEqual(len(server.clean_config({"streak": {"rest_days": list(server.WEEKDAYS[:6])}})["streak"]["rest_days"]), 6)
+        self.assertEqual(len(config.clean_config({"streak": {"rest_days": list(config.WEEKDAYS[:6])}})["streak"]["rest_days"]), 6)
         for bad, msg in (("sat", "list"), (["saturday"], "mon, tue"), ([6], "mon, tue"), ([None], "mon, tue"),
-                         (list(server.WEEKDAYS), "at least one")):
+                         (list(config.WEEKDAYS), "at least one")):
             with self.assertRaises(ValueError, msg=bad) as cm:
-                server.clean_config({"streak": {"rest_days": bad}})
+                config.clean_config({"streak": {"rest_days": bad}})
             self.assertIn(msg, str(cm.exception))
         code, d, _ = self.req("POST", "/api/config", {"config": {"streak": {"rest_days": ["funday"]}}})
         self.assertEqual(code, 400)
@@ -322,7 +323,7 @@ class ServerTest(unittest.TestCase):
                  "music": {"source": "file", "scape": "rain", "stream": {"url": "", "name": ""},
                            "files": [{"file": "missing.mp3", "title": "Missing"}], "file": "missing.mp3",
                            "title": "Missing", "subtitle": "", "autoplay": True}}
-        now = server.clean_config(json.loads(json.dumps(saved)))
+        now = config.clean_config(json.loads(json.dumps(saved)))
         self.assertEqual(now["name"], "Ada")
         self.assertEqual(now["goals"], {"day_minutes": 45, "week_days": 6})
         self.assertEqual(now["blocks"], saved["blocks"])
@@ -331,7 +332,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(now["streak"], {"rest_days": ["sat", "sun"]})
         for k in ("music", "view", "theme", "theme_lessons", "room_sounds", "gifts", "bar", "reminders"):
             self.assertNotIn(k, now)
-        self.assertEqual(now, server.clean_config(saved))
+        self.assertEqual(now, config.clean_config(saved))
 
     def test_config_round_trip_and_new_block_kind(self):
         cfg = {"name": "Ada", "blocks": {"presets": [30], "kinds": [{"id": "deep", "label": "Deep", "color": "#123456", "minutes": 45}]}}
@@ -397,9 +398,9 @@ class ServerTest(unittest.TestCase):
             self.req("POST", "/api/config", {"config": {}})
 
     def test_a_redirect_says_it_has_no_body(self):
-        cfg = server.load_config()[0]
+        cfg = config.load_config(self.httpd.vault)[0]
         cfg["obsidian"] = {"enabled": True, "vault": "My Vault"}
-        server.save_config(cfg)
+        config.save_config(self.httpd.vault, cfg)
         try:
             c = self.keepalive()
             r, body = self.on(c, "GET", "/vault/how-learning-works/MISSION.md")
@@ -409,7 +410,7 @@ class ServerTest(unittest.TestCase):
             c.close()
         finally:
             cfg["obsidian"] = {"enabled": False, "vault": ""}
-            server.save_config(cfg)
+            config.save_config(self.httpd.vault, cfg)
 
     def test_a_plain_404_closes_and_the_next_request_still_works(self):
         c = self.keepalive()

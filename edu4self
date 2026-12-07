@@ -248,15 +248,17 @@ def check_grading(vault):
 def check_config(vault, quiet=False):
     """config.json with the same rules the server uses. A bad file doesn't break the dashboard (it falls
     back to defaults), so without this an agent's mistake would go unnoticed."""
-    import server
-    server.configure(vault, DEFAULT_PORT)
-    raw = server.read_text(server.CONFIG)
+    import config
+    from vault import Vault
+    v = Vault(vault, DEFAULT_PORT)
+    v.install_trace_helper()
+    raw = v.read_text(v.config)
     if not raw.strip():
         if not quiet:
             print("config.json: none, defaults in use")
         return True
     try:
-        server.clean_config(json.loads(raw))
+        config.clean_config(json.loads(raw))
     except ValueError as exc:
         if not quiet:
             print("config.json: FAILED: %s" % exc)
