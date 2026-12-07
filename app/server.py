@@ -45,6 +45,7 @@ import llm
 import mastery
 import migrate
 import progress
+import state_view
 import submissions
 import traces
 import vault_pages
@@ -92,283 +93,8 @@ def configure(vault, port):
     llm.configure(ROOT, now_iso, lambda: evidence.pending(inbox_entries(), read_jsonl(GRADES)))
 
 
-def find_task_topic(state, task_id):
-    for t in state.get("topics", []):
-        for q in t.get("queue", []):
-            if q.get("id") == task_id:
-                return t, q
-    return None, None
-
-
-def find_task(state, task_id):
-    return find_task_topic(state, task_id)[1]
-
-
-def unit_payload(state, task_id):
-    topic, task = find_task_topic(state, task_id)
-    if task is None:
-        return 404, {"error": "task not found"}
-    rel = task.get("unit")
-    if "unit" in task and rel is not None:
-        try:
-            unit = content.load_unit(ROOT, rel)
-        except content.ContentError as exc:
-            return 422, {"error": "invalid unit", "reasons": exc.problems}
-        return 200, {"mode": "unit", "topic": topic.get("id"), "task": task_id, "unit": unit,
-                     "submit": task.get("submit"), "exercise": task.get("exercise"),
-                     "calculator": task.get("calculator") is True, "kind": task.get("kind")}
-    href = task.get("href") if isinstance(task.get("href"), str) else None
-    if href and href.endswith((".html", ".htm")):
-        content_type = "html"
-    elif href and href.endswith(".md"):
-        content_type = "markdown"
-    else:
-        content_type = "none"
-    embed_href = href + ("&" if "?" in href else "?") + "embed=1" \
-        if content_type in ("html", "markdown") else None
-    return 200, {"mode": "legacy", "topic": topic.get("id"), "task": task_id, "kind": task.get("kind"),
-                 "title": task.get("title"), "label": task.get("label") or "", "why": task.get("why") or "",
-                 "effort": task.get("effort") or "", "rules": task.get("rules") or "", "href": href,
-                 "embed_href": embed_href, "content_type": content_type, "submit": task.get("submit"),
-                 "exercise": task.get("exercise"), "calculator": task.get("calculator") is True}
-
-
-
 def inbox_entries():
     return read_jsonl(INBOX)
-
-
-def read_state_safe():
-    """state.json as a dict, or {} when it's missing or unreadable."""
-    try:
-        return json.loads(read_text(STATE) or "{}")
-    except ValueError:
-        return {}
-
-
-def project_state(state, now):
-    try:
-        loaded = content.load_content(ROOT, state)
-    except content.ContentError:
-        loaded = {}
-    grades = read_jsonl(GRADES)
-    projection = progress.envelope(state, loaded, inbox_entries(), grades, now)
-    return progress.view(state, grades, projection), projection
-
-
-def load_view():
-    state = json.loads(read_text(STATE) or "{}")
-    if not isinstance(state, dict) or state.get("schema") != 2:
-        raise ValueError("state.json is not schema 2")
-    return project_state(state, datetime.now().astimezone())[0]
-
-
-def load_view_safe():
-    try:
-        return load_view()
-    except ValueError:
-        return {}
-
-
-STAMP_SKIP = {"node_modules", "venv", "__pycache__", "target"}
-
-
-def keys_and_graphs():
-    paths = []
-    for base, dirs, files in os.walk(os.path.join(SYSTEM, "keys")):
-        dirs.sort()
-        paths += [os.path.join(base, name) for name in sorted(files)]
-    for topic in read_state_safe().get("topics") or []:
-        if isinstance(topic, dict) and isinstance(topic.get("path"), str):
-            paths.append(os.path.join(ROOT, topic["path"], "graph.json"))
-    return paths
-
-
-def unit_paths():
-    paths = []
-    for topic in read_state_safe().get("topics") or []:
-        if not isinstance(topic, dict):
-            continue
-        for task in topic.get("queue") or []:
-            if isinstance(task, dict) and isinstance(task.get("unit"), str):
-                paths.append(os.path.join(ROOT, task["unit"]))
-    return paths
-
-
-def change_stamp_paths():
-    paths = [STATE, INBOX, BLOCKS, CONFIG, GRADES, GRADING]
-    try:
-        paths += [os.path.join(GRADING, name) for name in sorted(os.listdir(GRADING))]
-    except OSError:
-        pass
-    return paths + keys_and_graphs() + unit_paths()
-
-
-def progress_stamp():
-    h = hashlib.sha1()
-    paths = [STATE, INBOX, GRADES, GRADING]
-    try:
-        paths += [os.path.join(GRADING, name) for name in sorted(os.listdir(GRADING))]
-    except OSError:
-        pass
-    for path in paths + keys_and_graphs():
-        try:
-            st = os.stat(path)
-            h.update(("%s %d %d\n" % (path, st.st_mtime_ns, st.st_size)).encode())
-        except OSError:
-            h.update(("%s -\n" % path).encode())
-    return h.hexdigest()[:16]
-
-
-def change_stamp():
-    """A short fingerprint of everything the page shows: state.json, the inbox, the blocks, the settings and the
-    checker runs in trace/ folders (size and time of each), plus the hour, for what turns with the clock. The page
-    asks for it every few seconds and fetches /api/state only when it moves."""
-    h = hashlib.sha1(datetime.now().astimezone().strftime("%Y-%m-%d %H").encode())
-    paths = change_stamp_paths()
-    for base, dirs, files in os.walk(ROOT):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in STAMP_SKIP
-                   and not (base == ROOT and d == "_system")]
-        if os.path.basename(base) == "trace":
-            paths += [os.path.join(base, n) for n in sorted(files) if n.endswith(".json")]
-    for path in paths:
-        try:
-            st = os.stat(path)
-            h.update(("%s %d %d\n" % (path, st.st_mtime_ns, st.st_size)).encode())
-        except OSError:
-            h.update(("%s -\n" % path).encode())
-    return h.hexdigest()[:16]
-
-
-def write_progress(projection, report, entries, grades, now):
-    stamp = progress_stamp()
-    try:
-        stored = json.loads(read_text(PROGRESS) or "{}")
-    except ValueError:
-        stored = {}
-    if isinstance(stored, dict) and stored.get("inputs") == stamp \
-            and str(stored.get("computed") or "")[:10] == now.date().isoformat():
-        return
-    payload = dict(projection)
-    payload["inputs"] = stamp
-    payload["pending"] = {"attempts": [e.get("id") for e in evidence.pending(entries, grades)]}
-    payload["rejected"] = [{"file": name, "reasons": reasons}
-                           for name, reasons in sorted(report["rejected"].items())]
-    tmp = PROGRESS + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, indent=1, ensure_ascii=False)
-        fh.write("\n")
-    os.replace(tmp, PROGRESS)
-
-
-def api_state():
-    report = evidence.ingest(ROOT, datetime.now().astimezone())
-    grading = {"rejected": report["rejected"], "waiting": report["waiting"]}
-    raw = read_text(STATE)
-    try:
-        state = json.loads(raw)
-    except ValueError as exc:
-        return {"error": "state.json could not be parsed: %s" % exc, "config": config.load_config(VAULT)[0],
-                "grading": grading,
-                "server": {"now": now_iso(), "version": VERSION, "port": PORT}}
-    if not isinstance(state, dict) or state.get("schema") != 2:
-        got = state.get("schema") if isinstance(state, dict) else type(state).__name__
-        return {"error": "state.json is on schema %r; run edu4self migrate or restart the server" % (got,),
-                "config": config.load_config(VAULT)[0],
-                "grading": grading,
-                "server": {"now": now_iso(), "version": VERSION, "port": PORT}}
-    now = datetime.now().astimezone()
-    derived = {"topics": {}, "linked": [], "graphs": {}}
-    state, projection = project_state(state, now)
-    derived["progress"] = projection
-    entries = inbox_entries()
-    grades = read_jsonl(GRADES)
-    write_progress(projection, report, entries, grades, now)
-    for topic in state.get("topics", []):
-        derived["topics"][topic["id"]] = vault_pages.local_topic(VAULT, topic)
-    for link in state.get("linked_topics", []):
-        derived["linked"].append(vault_pages.linked_topic(VAULT, link))
-    try:
-        mtime = datetime.fromtimestamp(os.path.getmtime(STATE)).astimezone().isoformat(timespec="seconds")
-    except OSError:
-        mtime = None
-    sync_keepsakes()
-    withdrawn = {e.get("ref") for e in entries if e.get("kind") == "withdraw"}
-    derived["calibration"] = progress.calibration(entries, grades)
-    derived["stuck"] = traces.stuck_tasks(VAULT, state)
-    try:
-        loaded = content.load_content(ROOT, state)
-    except content.ContentError:
-        loaded = {}
-    queues = {}
-    for topic in state.get("topics", []):
-        tid = topic.get("id") if isinstance(topic.get("id"), str) else topic.get("path")
-        if isinstance(tid, str):
-            queues[tid] = topic.get("queue") or []
-    for tid, tc in loaded.items():
-        if tc.graph is None:
-            continue
-        active = {s.id for s in tc.graph.skills if not s.retired}
-        skill_tasks = {}
-        linked = set()
-        for task in queues.get(tid, []):
-            if not isinstance(task, dict) or not isinstance(task.get("id"), str):
-                continue
-            task_id = task["id"]
-            task_skill_ids = []
-            for skill_id in content.task_skills(tc, task_id):
-                if skill_id in active and skill_id not in task_skill_ids:
-                    task_skill_ids.append(skill_id)
-            unit_rel = task.get("unit")
-            if isinstance(unit_rel, str):
-                try:
-                    unit = content.load_unit(ROOT, unit_rel)
-                except (content.ContentError, OSError):
-                    unit = {}
-                unit_skills = unit.get("skills")
-                if isinstance(unit_skills, list):
-                    for skill_id in unit_skills:
-                        if isinstance(skill_id, str) and skill_id in active \
-                                and skill_id not in task_skill_ids:
-                            task_skill_ids.append(skill_id)
-                single_skill = unit.get("skill")
-                if isinstance(single_skill, str) and single_skill in active \
-                        and single_skill not in task_skill_ids:
-                    task_skill_ids.append(single_skill)
-            for skill_id in task_skill_ids:
-                ids = skill_tasks.setdefault(skill_id, [])
-                if task_id not in ids:
-                    ids.append(task_id)
-            if task_skill_ids:
-                linked.add(task_id)
-        derived["graphs"][tid] = {
-            "regions": [{"code": r.code, "name": r.name} for r in tc.graph.regions],
-            "skills": {s.id: {"id": s.id, "name": s.name, "can": s.can, "region": s.region,
-                              "requires": list(s.requires), "retired": s.retired}
-                       for s in tc.graph.skills},
-            "skill_tasks": skill_tasks,
-            "linked_task_count": len(linked),
-        }
-    derived["recall"] = progress.pick_recall(state, entries, read_jsonl(BLOCKS), grades, now,
-                                             projection=projection, content_map=loaded, vault=ROOT)
-    cfg, cfg_err = config.load_config(VAULT)
-    return {
-        "state": state,
-        "derived": derived,
-        "inbox": {"pending": evidence.pending(entries, grades), "all_submissions": [
-            dict({"id": e.get("id"), "ts": e.get("ts"), "task": e.get("task"), "kind": e.get("kind")},
-                 **({"ref": e.get("ref")} if e.get("kind") in ("follow-up", "dispute") else {}),
-                 **({"skill": e.get("skill")} if e.get("kind") == "skip" else {}))
-            for e in entries if e.get("kind") != "withdraw" and e.get("id") not in withdrawn]},
-        "blocks": [{k: e.get(k) for k in ("ts", "started", "block", "minutes", "task", "water_served", "water_drunk") if k in e}
-                   for e in read_jsonl(BLOCKS)],
-        "config": cfg,
-        "keepsakes": shelf_for_page(),
-        "grading": grading,
-        "server": {"now": now_iso(), "state_mtime": mtime, "version": VERSION, "port": PORT,
-                   "vault": os.path.basename(ROOT), "config_error": cfg_err},
-    }
-
 
 
 # ---------------------------------------------------------------- http
@@ -381,27 +107,6 @@ LOGIN_RECHECK = llm.LOGIN_RECHECK
 claude_cmd = llm.claude_cmd
 claude_ready = llm.claude_ready
 claude_args = llm.claude_args
-
-
-def task_for_path(path):
-    for topic in load_view_safe().get("topics", []):
-        for task in topic.get("queue", []):
-            if task.get("status") != "done" and urllib.parse.unquote(task.get("href") or "") == path:
-                return task
-    return None
-
-
-
-# ---------------------------------------------------------------- trophies
-# keepsakes.py decides what was won; the server only hands it the blocks.
-
-def shelf_for_page():
-    return {"items": (keepsakes.load(KEEPSAKES) or {"items": []})["items"]}
-
-
-def sync_keepsakes():
-    cfg = config.load_config(VAULT)[0]
-    return keepsakes.sync(KEEPSAKES, read_jsonl(BLOCKS), cfg["goals"]["day_minutes"], cfg["goals"]["week_days"])
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -522,7 +227,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, traces.trace_summary(self.server.vault))
         if route == "/api/hints":
             try:
-                task = find_task(load_view(), urllib.parse.parse_qs(parsed.query).get("task", [""])[0])
+                task = state_view.find_task(state_view.load_view(self.server.vault),
+                                            urllib.parse.parse_qs(parsed.query).get("task", [""])[0])
             except ValueError:
                 return self.send_json(500, {"error": "state.json is unreadable"})
             hints = traces.hints_for(self.server.vault, task)
@@ -531,7 +237,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"task": task["id"], "hints": hints})
         if route == "/api/attempts":
             try:
-                task = find_task(load_view(), urllib.parse.parse_qs(parsed.query).get("task", [""])[0])
+                task = state_view.find_task(state_view.load_view(self.server.vault),
+                                            urllib.parse.parse_qs(parsed.query).get("task", [""])[0])
             except ValueError:
                 return self.send_json(500, {"error": "state.json is unreadable"})
             a = traces.attempts(self.server.vault, task)
@@ -543,10 +250,10 @@ class Handler(BaseHTTPRequestHandler):
             if not task_id:
                 return self.send_json(400, {"error": "missing task"})
             try:
-                state = load_view()
+                state = state_view.load_view(self.server.vault)
             except ValueError:
                 return self.send_json(500, {"error": "state.json is unreadable"})
-            code, payload = unit_payload(state, task_id)
+            code, payload = state_view.unit_payload(self.server.vault, state, task_id)
             return self.send_json(code, payload)
         if route == "/api/author":
             q = urllib.parse.parse_qs(parsed.query)
@@ -558,9 +265,9 @@ class Handler(BaseHTTPRequestHandler):
         if route in ("/", "/index.html"):
             return self.send_file(os.path.join(DASH, "index.html"), {"Content-Security-Policy": PAGE_CSP})
         if route == "/api/state":
-            return self.send_json(200, api_state())
+            return self.send_json(200, state_view.api_state(self.server.vault, VERSION))
         if route == "/api/stamp":
-            return self.send_json(200, {"stamp": change_stamp()})
+            return self.send_json(200, {"stamp": state_view.change_stamp(self.server.vault)})
         if route == "/favicon.ico":
             return self.send_file(os.path.join(DASH, "favicon.svg"))
         if route == "/api/health":
@@ -598,14 +305,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with open(target, "rb") as fh:
                 page = vault_pages.md_page(fh.read().decode("utf-8", errors="replace"), parts[-1])
-            page = vault_pages.with_height_report(page) if embed else vault_pages.with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
+            page = vault_pages.with_height_report(page) if embed else vault_pages.with_back_bar(page, state_view.task_for_path(self.server.vault, "/vault/" + "/".join(parts)))
             return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": vault_pages.VAULT_CSP})
         # Pages in the vault (lessons, maybe shared by someone) run in a sandbox: their own blank
         # origin, so they can't read the API, change settings or start Claude. Their scripts still run.
         if target.endswith((".html", ".htm")):
             with open(target, "rb") as fh:
                 page = vault_pages.with_quiz_shuffle(fh.read())
-            page = vault_pages.with_height_report(page) if embed else vault_pages.with_back_bar(page, task_for_path("/vault/" + "/".join(parts)))
+            page = vault_pages.with_height_report(page) if embed else vault_pages.with_back_bar(page, state_view.task_for_path(self.server.vault, "/vault/" + "/".join(parts)))
             return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": vault_pages.VAULT_CSP})
         if target.endswith(".svg"):
             return self.send_file(target, {"Content-Security-Policy": vault_pages.VAULT_CSP})
@@ -658,7 +365,7 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/socratic":
             return self.post_socratic(body)
         try:
-            state = load_view()
+            state = state_view.load_view(self.server.vault)
         except ValueError:
             return self.send_json(500, {"error": "state.json is unreadable"})
 
@@ -667,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"error": "say confirm: true"})
             return self.send_json(200, {"ok": True, "deleted": traces.delete_traces(self.server.vault)})
         if route == "/api/hints":
-            task = find_task(state, body.get("task"))
+            task = state_view.find_task(state, body.get("task"))
             n = body.get("n")
             if traces.hints_for(self.server.vault, task) is None or not isinstance(n, int):
                 return self.send_json(404, {"error": "no such hint"})
@@ -684,7 +391,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(201, {"ok": True, "id": entry["id"], "ts": entry["ts"]})
         if route == "/api/withdraw":
             ref = body.get("id")
-            if ref not in {e.get("id") for e in evidence.pending(inbox_entries(), read_jsonl(GRADES))}:
+            if ref not in {e.get("id") for e in evidence.pending(self.server.vault.inbox_entries(),
+                                                                read_jsonl(self.server.vault.grades))}:
                 return self.send_json(404, {"error": "no pending submission with that id"})
             submissions.append_inbox(self.server.vault, {"id": uuid.uuid4().hex[:10], "ts": now_iso(),
                                                          "kind": "withdraw", "ref": ref})
@@ -695,7 +403,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self.send_json(400, {"error": str(exc)})
             added = submissions.append_block(self.server.vault, entry)
-            new = sync_keepsakes() if added else []
+            new = state_view.sync_keepsakes(self.server.vault) if added else []
             return self.send_json(201 if added else 200, {"ok": True, "duplicate": not added,
                                                           "keepsakes": [i["id"] for i in new]})
         return self.send_json(404, {"error": "no such endpoint"})
@@ -726,7 +434,7 @@ class Handler(BaseHTTPRequestHandler):
                                                          "kind": "withdraw", "ref": body.get("attempt")})
             return self.send_json(200, res)
         try:
-            api_state()
+            state_view.refresh_progress(self.server.vault)
         except (OSError, ValueError):
             pass
         return self.send_json(200, {"ok": True, "grade": res["grade"], "progress": res["progress"]})
