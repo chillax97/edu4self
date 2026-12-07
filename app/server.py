@@ -15,9 +15,6 @@ Files it writes:  _system/inbox.jsonl and _system/blocks.jsonl (append-only),
                   _system/progress.json (a schema-2 vault's computed progress). Nothing else.
 """
 import argparse
-import copy
-import hashlib
-import html
 import json
 import mimetypes
 import os
@@ -25,7 +22,6 @@ import posixpath
 import re
 import socketserver
 import sys
-import threading
 import urllib.parse
 import uuid
 from datetime import datetime
@@ -34,22 +30,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 APP = os.path.dirname(os.path.abspath(__file__))
 DASH = os.path.join(APP, "static")
 sys.path.insert(0, APP)
-import activity  # noqa: E402
 import config
-import content
-import edu_trace  # noqa: E402  (app/edu_trace.py: what a checker run saves for the tutor)
 import evidence
 import grader
-import keepsakes
 import llm
-import mastery
 import migrate
 import progress
 import state_view
 import submissions
 import traces
 import vault_pages
-from vault import Vault, now_iso, read_jsonl, read_text
+from vault import Vault, now_iso, read_jsonl
 
 # The dashboard page itself: scripts only from this server (so nothing in a theme can run), styles and
 # images from here or inline/data:, audio from anywhere (a radio station the learner picks).
@@ -60,42 +51,6 @@ VERSION = "2.0.0"
 
 HOST = "127.0.0.1"
 MAX_BODY = 64 * 1024
-INBOX_LOCK = threading.Lock()
-BLOCKS_LOCK = threading.Lock()
-CONFIG_LOCK = threading.Lock()
-
-# Set by configure(); module-level so the handler and the tests share them.
-ROOT = SYSTEM = STATE = INBOX = BLOCKS = CONFIG = GRADES = GRADING = PROGRESS = None
-PORT = 4747
-ALLOWED_HOSTS = set()
-ALLOWED_ORIGINS = set()
-VAULT = None
-
-
-def configure(vault, port):
-    """Point the server at a vault folder and a port."""
-    global VAULT, ROOT, SYSTEM, STATE, INBOX, BLOCKS, CONFIG, GRADES, GRADING, PROGRESS, PORT, ALLOWED_HOSTS, ALLOWED_ORIGINS, KEEPSAKES
-    VAULT = Vault(vault, port)
-    ROOT = VAULT.root
-    SYSTEM = VAULT.system
-    STATE = VAULT.state
-    INBOX = VAULT.inbox
-    BLOCKS = VAULT.blocks
-    CONFIG = VAULT.config
-    GRADES = VAULT.grades
-    GRADING = VAULT.grading
-    PROGRESS = VAULT.progress
-    KEEPSAKES = VAULT.keepsakes
-    PORT = VAULT.port
-    ALLOWED_HOSTS = VAULT.allowed_hosts
-    ALLOWED_ORIGINS = VAULT.allowed_origins
-    VAULT.install_trace_helper()
-    llm.configure(ROOT, now_iso, lambda: evidence.pending(inbox_entries(), read_jsonl(GRADES)))
-
-
-def inbox_entries():
-    return read_jsonl(INBOX)
-
 
 # ---------------------------------------------------------------- http
 
@@ -203,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
 
     def host_ok(self):
-        if self.headers.get("Host", "") not in ALLOWED_HOSTS:
+        if self.headers.get("Host", "") not in self.server.vault.allowed_hosts:
             self.send_error(403, "bad host")
             return False
         return True
@@ -213,6 +168,21 @@ class Handler(BaseHTTPRequestHandler):
         base_real = os.path.realpath(base)
         return target if target == base_real or target.startswith(base_real + os.sep) else None
 
+    def dispatch(self, spec, parsed, body):
+        handler, needs_state, needs_task = spec
+        state = None
+        task = None
+        if needs_state:
+            try:
+                state = state_view.load_view(self.server.vault)
+            except ValueError:
+                return self.send_json(500, {"error": "state.json is unreadable"})
+        if needs_task:
+            task_id = body.get("task") if body is not None else \
+                urllib.parse.parse_qs(parsed.query).get("task", [""])[0]
+            task = state_view.find_task(state, task_id)
+        return handler(self, parsed, body, state, task)
+
     # routes
     def do_GET(self):
         if not self.host_ok():
@@ -221,60 +191,11 @@ class Handler(BaseHTTPRequestHandler):
         raw_path = urllib.parse.unquote(parsed.path)
         route = posixpath.normpath(raw_path)
         origin = self.headers.get("Origin")
-        if route.startswith("/api/") and origin is not None and origin not in ALLOWED_ORIGINS:
+        if route.startswith("/api/") and origin is not None and origin not in self.server.vault.allowed_origins:
             return self.send_json(403, {"error": "cross-origin request refused"})
-        if route == "/api/traces":
-            return self.send_json(200, traces.trace_summary(self.server.vault))
-        if route == "/api/hints":
-            try:
-                task = state_view.find_task(state_view.load_view(self.server.vault),
-                                            urllib.parse.parse_qs(parsed.query).get("task", [""])[0])
-            except ValueError:
-                return self.send_json(500, {"error": "state.json is unreadable"})
-            hints = traces.hints_for(self.server.vault, task)
-            if hints is None:
-                return self.send_json(404, {"error": "this task has no hints"})
-            return self.send_json(200, {"task": task["id"], "hints": hints})
-        if route == "/api/attempts":
-            try:
-                task = state_view.find_task(state_view.load_view(self.server.vault),
-                                            urllib.parse.parse_qs(parsed.query).get("task", [""])[0])
-            except ValueError:
-                return self.send_json(500, {"error": "state.json is unreadable"})
-            a = traces.attempts(self.server.vault, task)
-            if a is None:
-                return self.send_json(404, {"error": "this task has no exercise"})
-            return self.send_json(200, a)
-        if route == "/api/unit":
-            task_id = urllib.parse.parse_qs(parsed.query).get("task", [""])[0]
-            if not task_id:
-                return self.send_json(400, {"error": "missing task"})
-            try:
-                state = state_view.load_view(self.server.vault)
-            except ValueError:
-                return self.send_json(500, {"error": "state.json is unreadable"})
-            code, payload = state_view.unit_payload(self.server.vault, state, task_id)
-            return self.send_json(code, payload)
-        if route == "/api/author":
-            q = urllib.parse.parse_qs(parsed.query)
-            return self.send_json(200, llm.author_status(q.get("since", ["0"])[0], q.get("recheck", [""])[0] == "1"))
-        if route == "/api/providers":
-            cfg = config.load_config(VAULT)[0]
-            return self.send_json(200, {"providers": llm.detect_providers(), "active": llm.resolve_provider(cfg),
-                                        "configured": cfg["llm"]["provider"]})
-        if route in ("/", "/index.html"):
-            return self.send_file(os.path.join(DASH, "index.html"), {"Content-Security-Policy": PAGE_CSP})
-        if route == "/api/state":
-            return self.send_json(200, state_view.api_state(self.server.vault, VERSION))
-        if route == "/api/stamp":
-            return self.send_json(200, {"stamp": state_view.change_stamp(self.server.vault)})
-        if route == "/favicon.ico":
-            return self.send_file(os.path.join(DASH, "favicon.svg"))
-        if route == "/api/health":
-            return self.send_json(200, {"ok": True, "now": now_iso(), "version": VERSION})
-        if route == "/api/config":
-            cfg, err = config.load_config(VAULT)
-            return self.send_json(200, {"config": cfg, "defaults": config.DEFAULT_CONFIG, "error": err})
+        spec = GET_ROUTES.get(route)
+        if spec is not None:
+            return self.dispatch(spec, parsed, None)
         if route.startswith("/vault/"):
             return self.serve_vault(route[len("/vault/"):], parsed.query)
         if route.startswith("/api/"):
@@ -286,33 +207,36 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def serve_vault(self, rel, query):
+        vault = self.server.vault
         parts = [p for p in rel.split("/") if p]
         if not parts or parts[0] in ("_system",) or any(p.startswith(".") for p in parts):
             return self.send_error(404)
-        target = self.within(ROOT, "/".join(parts))
+        target = self.within(vault.root, "/".join(parts))
         if not target or not os.path.isfile(target):
             return self.send_error(404)
-        obs = config.load_config(VAULT)[0]["obsidian"]
+        obs = config.load_config(vault)[0]["obsidian"]
         embed = urllib.parse.parse_qs(query).get("embed", [""])[0] == "1"
         if target.endswith(".md") and (embed or "raw=1" not in query):
             if not embed and obs["enabled"]:
-                vault = obs["vault"] or os.path.basename(ROOT)
+                name = obs["vault"] or os.path.basename(vault.root)
                 file_param = urllib.parse.quote("/".join(parts)[:-3], safe="")
                 self.send_response(302)
-                self.send_header("Location", "obsidian://open?vault=%s&file=%s" % (urllib.parse.quote(vault), file_param))
+                self.send_header("Location", "obsidian://open?vault=%s&file=%s" % (urllib.parse.quote(name), file_param))
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
             with open(target, "rb") as fh:
                 page = vault_pages.md_page(fh.read().decode("utf-8", errors="replace"), parts[-1])
-            page = vault_pages.with_height_report(page) if embed else vault_pages.with_back_bar(page, state_view.task_for_path(self.server.vault, "/vault/" + "/".join(parts)))
+            page = vault_pages.with_height_report(page) if embed else \
+                vault_pages.with_back_bar(page, state_view.task_for_path(vault, "/vault/" + "/".join(parts)))
             return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": vault_pages.VAULT_CSP})
         # Pages in the vault (lessons, maybe shared by someone) run in a sandbox: their own blank
         # origin, so they can't read the API, change settings or start Claude. Their scripts still run.
         if target.endswith((".html", ".htm")):
             with open(target, "rb") as fh:
                 page = vault_pages.with_quiz_shuffle(fh.read())
-            page = vault_pages.with_height_report(page) if embed else vault_pages.with_back_bar(page, state_view.task_for_path(self.server.vault, "/vault/" + "/".join(parts)))
+            page = vault_pages.with_height_report(page) if embed else \
+                vault_pages.with_back_bar(page, state_view.task_for_path(vault, "/vault/" + "/".join(parts)))
             return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": vault_pages.VAULT_CSP})
         if target.endswith(".svg"):
             return self.send_file(target, {"Content-Security-Policy": vault_pages.VAULT_CSP})
@@ -327,13 +251,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok():
             return
         origin = self.headers.get("Origin")
-        if origin is not None and origin not in ALLOWED_ORIGINS:
+        if origin is not None and origin not in self.server.vault.allowed_origins:
             return self.send_json(403, {"error": "cross-origin request refused"})
-        route = urllib.parse.urlsplit(self.path).path
-        if route not in ("/api/config",
-                         "/api/author", "/api/author/stop", "/api/author/reset",
-                         "/api/traces/delete", "/api/hints", "/api/inbox", "/api/withdraw", "/api/blocks",
-                         "/api/grade", "/api/socratic"):
+        parsed = urllib.parse.urlsplit(self.path)
+        spec = POST_ROUTES.get(parsed.path)
+        if spec is None:
             return self.send_json(404, {"error": "no such endpoint"})
         if not self.headers.get("Content-Type", "").startswith("application/json"):
             return self.send_json(415, {"error": "send application/json"})
@@ -351,64 +273,65 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("expected an object")
         except (ValueError, UnicodeDecodeError):
             return self.send_json(400, {"error": "invalid json"})
-        if route == "/api/config":
-            return self.post_config(body)
-        if route == "/api/author":
-            code, payload = llm.author_start(body)
-            return self.send_json(code, payload)
-        if route == "/api/author/stop":
-            return self.send_json(200, llm.author_stop())
-        if route == "/api/author/reset":
-            return self.send_json(200, llm.author_reset())
-        if route == "/api/grade":
-            return self.post_grade(body)
-        if route == "/api/socratic":
-            return self.post_socratic(body)
+        return self.dispatch(spec, parsed, body)
+
+    # GET handlers
+    def get_traces(self, parsed, body, state, task):
+        return self.send_json(200, traces.trace_summary(self.server.vault))
+
+    def get_hints(self, parsed, body, state, task):
+        hints = traces.hints_for(self.server.vault, task)
+        if hints is None:
+            return self.send_json(404, {"error": "this task has no hints"})
+        return self.send_json(200, {"task": task["id"], "hints": hints})
+
+    def get_attempts(self, parsed, body, state, task):
+        a = traces.attempts(self.server.vault, task)
+        if a is None:
+            return self.send_json(404, {"error": "this task has no exercise"})
+        return self.send_json(200, a)
+
+    def get_unit(self, parsed, body, state, task):
+        task_id = urllib.parse.parse_qs(parsed.query).get("task", [""])[0]
+        if not task_id:
+            return self.send_json(400, {"error": "missing task"})
         try:
             state = state_view.load_view(self.server.vault)
         except ValueError:
             return self.send_json(500, {"error": "state.json is unreadable"})
+        code, payload = state_view.unit_payload(self.server.vault, state, task_id)
+        return self.send_json(code, payload)
 
-        if route == "/api/traces/delete":
-            if body.get("confirm") is not True:
-                return self.send_json(400, {"error": "say confirm: true"})
-            return self.send_json(200, {"ok": True, "deleted": traces.delete_traces(self.server.vault)})
-        if route == "/api/hints":
-            task = state_view.find_task(state, body.get("task"))
-            n = body.get("n")
-            if traces.hints_for(self.server.vault, task) is None or not isinstance(n, int):
-                return self.send_json(404, {"error": "no such hint"})
-            try:
-                return self.send_json(200, {"ok": True, "hint": traces.open_hint(self.server.vault, task, n)})
-            except ValueError as exc:
-                return self.send_json(404, {"error": str(exc)})
-        if route == "/api/inbox":
-            try:
-                entry = submissions.clean_submission(self.server.vault, body, state)
-            except ValueError as exc:
-                return self.send_json(400, {"error": str(exc)})
-            submissions.append_inbox(self.server.vault, entry)
-            return self.send_json(201, {"ok": True, "id": entry["id"], "ts": entry["ts"]})
-        if route == "/api/withdraw":
-            ref = body.get("id")
-            if ref not in {e.get("id") for e in evidence.pending(self.server.vault.inbox_entries(),
-                                                                read_jsonl(self.server.vault.grades))}:
-                return self.send_json(404, {"error": "no pending submission with that id"})
-            submissions.append_inbox(self.server.vault, {"id": uuid.uuid4().hex[:10], "ts": now_iso(),
-                                                         "kind": "withdraw", "ref": ref})
-            return self.send_json(200, {"ok": True})
-        if route == "/api/blocks":
-            try:
-                entry = submissions.clean_block(self.server.vault, body)
-            except ValueError as exc:
-                return self.send_json(400, {"error": str(exc)})
-            added = submissions.append_block(self.server.vault, entry)
-            new = state_view.sync_keepsakes(self.server.vault) if added else []
-            return self.send_json(201 if added else 200, {"ok": True, "duplicate": not added,
-                                                          "keepsakes": [i["id"] for i in new]})
-        return self.send_json(404, {"error": "no such endpoint"})
+    def get_author(self, parsed, body, state, task):
+        q = urllib.parse.parse_qs(parsed.query)
+        return self.send_json(200, llm.author_status(q.get("since", ["0"])[0], q.get("recheck", [""])[0] == "1"))
 
-    def post_config(self, body):
+    def get_providers(self, parsed, body, state, task):
+        cfg = config.load_config(self.server.vault)[0]
+        return self.send_json(200, {"providers": llm.detect_providers(), "active": llm.resolve_provider(cfg),
+                                    "configured": cfg["llm"]["provider"]})
+
+    def get_index(self, parsed, body, state, task):
+        return self.send_file(os.path.join(DASH, "index.html"), {"Content-Security-Policy": PAGE_CSP})
+
+    def get_state(self, parsed, body, state, task):
+        return self.send_json(200, state_view.api_state(self.server.vault, VERSION))
+
+    def get_stamp(self, parsed, body, state, task):
+        return self.send_json(200, {"stamp": state_view.change_stamp(self.server.vault)})
+
+    def get_favicon(self, parsed, body, state, task):
+        return self.send_file(os.path.join(DASH, "favicon.svg"))
+
+    def get_health(self, parsed, body, state, task):
+        return self.send_json(200, {"ok": True, "now": now_iso(), "version": VERSION})
+
+    def get_config(self, parsed, body, state, task):
+        cfg, err = config.load_config(self.server.vault)
+        return self.send_json(200, {"config": cfg, "defaults": config.DEFAULT_CONFIG, "error": err})
+
+    # POST handlers
+    def post_config(self, parsed, body, state, task):
         """Save settings. {"reset": true} goes back to the defaults."""
         try:
             if body.get("reset"):
@@ -417,13 +340,23 @@ class Handler(BaseHTTPRequestHandler):
                 cfg = config.clean_config(body.get("config"))
         except ValueError as exc:
             return self.send_json(400, {"error": str(exc)})
-        config.save_config(VAULT, cfg)
+        config.save_config(self.server.vault, cfg)
         return self.send_json(200, {"ok": True, "config": cfg})
 
-    def post_grade(self, body):
+    def post_author(self, parsed, body, state, task):
+        code, payload = llm.author_start(body)
+        return self.send_json(code, payload)
+
+    def post_author_stop(self, parsed, body, state, task):
+        return self.send_json(200, llm.author_stop())
+
+    def post_author_reset(self, parsed, body, state, task):
+        return self.send_json(200, llm.author_reset())
+
+    def post_grade(self, parsed, body, state, task):
         try:
-            res = grader.grade_attempt(ROOT, body.get("attempt"), config.load_config(VAULT)[0],
-                                       datetime.now().astimezone())
+            res = grader.grade_attempt(self.server.vault.root, body.get("attempt"),
+                                       config.load_config(self.server.vault)[0], datetime.now().astimezone())
         except grader.GraderError as exc:
             payload = {"error": str(exc)}
             if exc.reasons:
@@ -439,14 +372,86 @@ class Handler(BaseHTTPRequestHandler):
             pass
         return self.send_json(200, {"ok": True, "grade": res["grade"], "progress": res["progress"]})
 
-    def post_socratic(self, body):
+    def post_socratic(self, parsed, body, state, task):
         try:
-            res = grader.socratic_turn(ROOT, body.get("attempt"), body.get("message"),
+            res = grader.socratic_turn(self.server.vault.root, body.get("attempt"), body.get("message"),
                                        body.get("history") if "history" in body else [],
-                                       config.load_config(VAULT)[0])
+                                       config.load_config(self.server.vault)[0])
         except grader.GraderError as exc:
             return self.send_json(exc.code, {"error": str(exc)})
         return self.send_json(200, {"ok": True, "probe": res["probe"], "turn": res["turn"], "done": res["done"]})
+
+    def post_traces_delete(self, parsed, body, state, task):
+        if body.get("confirm") is not True:
+            return self.send_json(400, {"error": "say confirm: true"})
+        return self.send_json(200, {"ok": True, "deleted": traces.delete_traces(self.server.vault)})
+
+    def post_hints(self, parsed, body, state, task):
+        n = body.get("n")
+        if traces.hints_for(self.server.vault, task) is None or not isinstance(n, int):
+            return self.send_json(404, {"error": "no such hint"})
+        try:
+            return self.send_json(200, {"ok": True, "hint": traces.open_hint(self.server.vault, task, n)})
+        except ValueError as exc:
+            return self.send_json(404, {"error": str(exc)})
+
+    def post_inbox(self, parsed, body, state, task):
+        try:
+            entry = submissions.clean_submission(self.server.vault, body, state)
+        except ValueError as exc:
+            return self.send_json(400, {"error": str(exc)})
+        submissions.append_inbox(self.server.vault, entry)
+        return self.send_json(201, {"ok": True, "id": entry["id"], "ts": entry["ts"]})
+
+    def post_withdraw(self, parsed, body, state, task):
+        ref = body.get("id")
+        if ref not in {e.get("id") for e in evidence.pending(self.server.vault.inbox_entries(),
+                                                            read_jsonl(self.server.vault.grades))}:
+            return self.send_json(404, {"error": "no pending submission with that id"})
+        submissions.append_inbox(self.server.vault, {"id": uuid.uuid4().hex[:10], "ts": now_iso(),
+                                                     "kind": "withdraw", "ref": ref})
+        return self.send_json(200, {"ok": True})
+
+    def post_blocks(self, parsed, body, state, task):
+        try:
+            entry = submissions.clean_block(self.server.vault, body)
+        except ValueError as exc:
+            return self.send_json(400, {"error": str(exc)})
+        added = submissions.append_block(self.server.vault, entry)
+        new = state_view.sync_keepsakes(self.server.vault) if added else []
+        return self.send_json(201 if added else 200, {"ok": True, "duplicate": not added,
+                                                      "keepsakes": [i["id"] for i in new]})
+
+
+GET_ROUTES = {
+    "/api/traces": (Handler.get_traces, False, False),
+    "/api/hints": (Handler.get_hints, True, True),
+    "/api/attempts": (Handler.get_attempts, True, True),
+    "/api/unit": (Handler.get_unit, False, False),
+    "/api/author": (Handler.get_author, False, False),
+    "/api/providers": (Handler.get_providers, False, False),
+    "/": (Handler.get_index, False, False),
+    "/index.html": (Handler.get_index, False, False),
+    "/api/state": (Handler.get_state, False, False),
+    "/api/stamp": (Handler.get_stamp, False, False),
+    "/favicon.ico": (Handler.get_favicon, False, False),
+    "/api/health": (Handler.get_health, False, False),
+    "/api/config": (Handler.get_config, False, False),
+}
+
+POST_ROUTES = {
+    "/api/config": (Handler.post_config, False, False),
+    "/api/author": (Handler.post_author, False, False),
+    "/api/author/stop": (Handler.post_author_stop, False, False),
+    "/api/author/reset": (Handler.post_author_reset, False, False),
+    "/api/traces/delete": (Handler.post_traces_delete, True, False),
+    "/api/hints": (Handler.post_hints, True, True),
+    "/api/inbox": (Handler.post_inbox, True, False),
+    "/api/withdraw": (Handler.post_withdraw, True, False),
+    "/api/blocks": (Handler.post_blocks, True, False),
+    "/api/grade": (Handler.post_grade, False, False),
+    "/api/socratic": (Handler.post_socratic, False, False),
+}
 
 
 def add_types():
@@ -465,27 +470,29 @@ class Server(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
 
-def migrate_before_serving():
+def migrate_before_serving(vault):
     try:
-        with open(STATE, encoding="utf-8") as fh:
+        with open(vault.state, encoding="utf-8") as fh:
             state = json.load(fh)
     except (OSError, ValueError):
         return
     if not isinstance(state, dict) or state.get("schema") != 1:
         return
     try:
-        migrate.run(ROOT, datetime.now().astimezone())
+        migrate.run(vault.root, datetime.now().astimezone())
     except Exception as exc:
         if sys.stderr is not None:
             sys.stderr.write("migration to schema 2 failed: %s\n" % exc)
 
 
 def make_server(vault, port):
-    configure(vault, port)
-    migrate_before_serving()
+    vault = Vault(vault, port)
+    vault.install_trace_helper()
+    llm.configure(vault.root, now_iso, lambda: evidence.pending(vault.inbox_entries(), read_jsonl(vault.grades)))
+    migrate_before_serving(vault)
     add_types()
-    httpd = Server((HOST, PORT), Handler)
-    httpd.vault = VAULT
+    httpd = Server((HOST, vault.port), Handler)
+    httpd.vault = vault
     httpd.daemon_threads = True
     return httpd
 
@@ -503,12 +510,14 @@ def main(argv=None):
         sys.stderr.write("no vault: pass --vault PATH (a folder made by `edu4self init`)\n")
         return 2
     httpd = make_server(args.vault, args.port)
+    root = httpd.vault.root
     if sys.stderr is None or sys.stdout is None:     # pythonw.exe (Windows login task) has no console: log to a file
-        os.makedirs(os.path.join(ROOT, "_system", "logs"), exist_ok=True)
-        log = open(os.path.join(ROOT, "_system", "logs", "dashboard.log"), "a", encoding="utf-8", buffering=1)
+        os.makedirs(os.path.join(root, "_system", "logs"), exist_ok=True)
+        log = open(os.path.join(root, "_system", "logs", "dashboard.log"), "a", encoding="utf-8", buffering=1)
         sys.stderr = sys.stderr or log
         sys.stdout = sys.stdout or log
-    sys.stderr.write("%s edu4self %s on http://%s:%d (vault %s)\n" % (now_iso(), VERSION, HOST, PORT, ROOT))
+    sys.stderr.write("%s edu4self %s on http://%s:%d (vault %s)\n"
+                     % (now_iso(), VERSION, HOST, httpd.vault.port, root))
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
