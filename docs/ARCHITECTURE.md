@@ -15,7 +15,13 @@ edu4self is a local web dashboard around one folder of plain files (the **vault*
 
 | part | file(s) | job |
 |---|---|---|
-| server | `app/server.py` | serves the built React app (`app/static/`), JSON API, and sandboxed vault files; validates everything it writes |
+| server | `app/server.py` | HTTP shell: host/origin checks, `GET_ROUTES`/`POST_ROUTES` tables, send helpers, static and sandboxed vault files, `serve_vault`, `main` |
+| vault | `app/vault.py` | the `Vault` dataclass: root and `_system/` paths, port, host/origin allowlists, locks, file reads; copies `edu_trace.py` into `_system/` |
+| settings | `app/config.py` | one `SETTINGS` table drives defaults and validation; loads and saves `config.json` |
+| submissions | `app/submissions.py` | `KIND_HANDLERS` validates each submission kind; appends inbox and block entries under the vault locks |
+| state view | `app/state_view.py` | one `state_envelope`, `api_state`, change and progress stamps, task lookup, graph projection |
+| traces | `app/traces.py` | exercise folders, hints, attempt timelines, stuck detection, work-record deletion |
+| vault pages | `app/vault_pages.py` | markdown → HTML, back bar, height report, quiz shuffle, topic facts from disk |
 | frontend | `web/` → `app/static/` | React 19 + TypeScript + Vite light-themed Session Runner, Topics (milestones, task queue, and Skill Map DAG), History, Focus Timer, and Settings/Author drawers (compiled to static assets; zero Node at runtime) |
 | LLM runtime | `app/llm.py`, `app/claude_cli.py` | two-speed provider layer (`claude`, `codex`, `gemini`, optional direct HTTP `api`): fast zero-tool JSON (`complete_json`) and deep vault-fenced authoring (`start_author`) |
 | live grader | `app/grader.py` | builds strict per-section JSON schemas from answer keys, runs fast grading (`grade_attempt`) and 1–2 turn ungraded Socratic coaching (`socratic_turn`), writes only via `evidence.record_grade` |
