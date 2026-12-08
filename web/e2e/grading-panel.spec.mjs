@@ -25,7 +25,7 @@ const LONG_PROMPT =
 const FOLLOWUP_TEXT = 'How does retrieval strength differ from storage strength, in your own words?';
 const HONOR_LABEL = 'I answered without notes. Unchecked, a pass is saved but does not count toward your level.';
 const CONFIDENCE_HINT = 'Pick how sure you are to check your answer.';
-const SOCRATIC_DONE = 'The coach is done with this one. Try the question again.';
+const SOCRATIC_DONE = "That's the end of this conversation. Change your answers and try again.";
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

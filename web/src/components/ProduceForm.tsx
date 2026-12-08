@@ -311,8 +311,16 @@ function SocraticPanel({ attemptId, onRetry }: { attemptId: string | null; onRet
     }
   }
 
+  const left = 2 - learnerTurns;
   return (
     <div className="socratic-panel">
+      <div className="stack">
+        <strong>Talk it over with the tutor</strong>
+        <p className="muted">
+          Ask what a missed question needs, or say why you think the grade is wrong. The tutor answers you and may ask
+          one question back, so you can find the rest yourself. Then change your answers and try again.
+        </p>
+      </div>
       {history.map((turn, index) =>
         turn.role === "tutor" ? (
           <div
@@ -321,25 +329,30 @@ function SocraticPanel({ attemptId, onRetry }: { attemptId: string | null; onRet
             data-role="tutor"
             data-testid="socratic-reply"
           >
+            <span className="socratic-role">Tutor</span>
             {turn.text}
           </div>
         ) : (
           <div key={`${turn.role}-${index}`} className="socratic-turn" data-role="learner">
+            <span className="socratic-role">You</span>
             {turn.text}
           </div>
         ),
       )}
       {busy && (
         <div className="socratic-turn" data-role="tutor" data-testid="socratic-pending" aria-live="polite">
-          …
+          <span className="socratic-role">Tutor</span>…
         </div>
       )}
       {!done && (
         <label className="field">
-          <span className="field-label">Ask the tutor for a hint</span>
+          <span className="field-label">
+            Your message · {left === 1 ? "1 message left" : `${left} messages left`}
+          </span>
           <textarea
             className="textarea"
             data-testid="socratic-input"
+            placeholder="For example: what is missing in question 2? Or: my answer to 4 is right, because…"
             value={input}
             disabled={busy || learnerTurns >= 2}
             onChange={(event) => setInput(event.target.value)}
@@ -353,7 +366,7 @@ function SocraticPanel({ attemptId, onRetry }: { attemptId: string | null; onRet
         </label>
       )}
       {done && (
-        <p data-testid="socratic-done">The coach is done with this one. Try the question again.</p>
+        <p data-testid="socratic-done">That's the end of this conversation. Change your answers and try again.</p>
       )}
       <div className="row">
         {!done && (

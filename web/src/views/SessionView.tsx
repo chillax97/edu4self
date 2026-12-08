@@ -141,6 +141,12 @@ interface FrontierItem {
   requires: string[];
 }
 
+const FRONTIER_STATE: Record<FrontierItem["state"], { word: string; title: string }> = {
+  done: { word: "Done", title: "You've shown this skill in a graded answer." },
+  active: { word: "Now", title: "The skill your current work builds." },
+  next: { word: "Next", title: "The skill that opens after this one." },
+};
+
 function FrontierStrip({ data, topic }: { data: StatePayload; topic: Topic | null }) {
   const items = useMemo<FrontierItem[]>(() => {
     if (topic === null) return [];
@@ -201,7 +207,7 @@ function FrontierStrip({ data, topic }: { data: StatePayload; topic: Topic | nul
   return (
     <div className="frontier-strip" data-testid="frontier-strip">
       <span className="frontier-item">
-        <strong>Your path</strong>
+        <strong>Skills in this topic</strong>
       </span>
       {items.length === 0 ? (
         <span className="frontier-item">Nothing mapped yet.</span>
@@ -212,7 +218,8 @@ function FrontierStrip({ data, topic }: { data: StatePayload; topic: Topic | nul
           return (
             <Fragment key={`${item.label}-${index}`}>
               {index > 0 && <span className={joined ? "frontier-arrow" : "frontier-dot"}>{joined ? "→" : "·"}</span>}
-              <span className="frontier-item" data-state={item.state}>
+              <span className="frontier-item" data-state={item.state} title={FRONTIER_STATE[item.state].title}>
+                <span className="frontier-state">{FRONTIER_STATE[item.state].word}</span>
                 {item.label}
               </span>
             </Fragment>
