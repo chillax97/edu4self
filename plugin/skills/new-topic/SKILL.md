@@ -16,7 +16,8 @@ The learner wants a new topic: $ARGUMENTS
    the vault's `how-learning-works/assets/` if it exists, otherwise from
    `template/how-learning-works/assets/` in the engine (its folder is named in the vault's `CLAUDE.md`).
 3. **Map the skills** in `<topic>/graph.json` (PROTOCOL.md section 3): the skills the mission needs,
-   each with one `can` line, the regions that group them, and what each requires. Write it before the
+   each with a plain action `name` the learner understands cold ("Estimate load and capacity", never a
+   slogan or a question), one `can` line, the regions that group them, and what each requires. Write it before the
    first unit, because every answer key names its skills from it.
 4. Write the first unit: usually a calibration probe with the `write-probe` skill, because what they
    say they know is a guess until a probe shows it. When the probe has nothing to measure (a subject

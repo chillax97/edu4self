@@ -335,8 +335,11 @@ The old grades stay in the history and count for nothing until the skills are ch
 ```
 
 - `topic` is the topic's `id` in `state.json`. `id` matches `[a-z0-9][a-z0-9-]{0,47}` and is unique in
-  the file. `name` is short; `can` is one line, what the learner can do when they hold the skill (the
-  thing a question checks).
+  the file. `name` is what the dashboard shows the learner, so it is a short plain action that says what
+  the skill is to someone who hasn't read the lessons: "Estimate load and capacity", "Count a model's
+  weights". Never a slogan, a question, a metaphor or an in-joke ("A project in one breath", "How do
+  you know?"). `can` is one line, what the learner can do when they hold the skill (the thing a
+  question checks).
 - `region` is one of the `regions` codes. Regions are the bars the dashboard draws; a region's level is
   its weakest started skill's.
 - `requires` lists skill ids of this file that the skill builds on; no cycles. A task whose skills
