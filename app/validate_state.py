@@ -3,7 +3,7 @@
 
 Run after every edit to state.json:  edu4self check   (or: python3 validate_state.py VAULT)
 """
-import json, os, re, sys
+import html, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import content
@@ -25,6 +25,31 @@ KINDS = {"lesson", "probe", "checkpoint", "reading", "project", "mock"}
 STATUSES = {"todo", "done", "locked"}
 errors = []
 notes = []
+
+
+LABEL_NUMBER = re.compile(r"^\s*(\d+[a-z]?[.)]|\([a-z]\))\s*")
+QUOTES = str.maketrans({"\u201c": '"', "\u201d": '"', "\u2018": "'", "\u2019": "'"})
+
+
+def _plain(text):
+    return " ".join(text.translate(QUOTES).split())
+
+
+EXERCISES = re.compile(r"<ol\b[^>]*\bclass=[\"'][^\"']*\bexercises\b[^\"']*[\"'][^>]*>(.*?)</ol>", re.S | re.I)
+ITEM = re.compile(r"<li\b[^>]*>(.*?)</li>", re.S | re.I)
+
+
+def _page_exercises(href):
+    if not isinstance(href, str) or not href.startswith("/vault/") or not href.endswith(".html"):
+        return None
+    path = os.path.join(ROOT, href[len("/vault/"):])
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as fh:
+        found = EXERCISES.search(fh.read())
+    if found is None:
+        return None
+    return {_plain(html.unescape(re.sub(r"<[^>]+>", "", item))) for item in ITEM.findall(found.group(1))}
 
 
 def err(msg):
@@ -112,6 +137,10 @@ for t in s.get("topics", []):
         for label in (sub or {}).get("fields") or []:
             if len(label) > 1000:
                 err("task %s has a question label of %d characters; the server accepts at most 1000" % (k, len(label)))
+        asked = _page_exercises(href) if sub and sub.get("type") == "answers" else None
+        for label in ((sub or {}).get("fields") or []) if asked is not None else []:
+            if isinstance(label, str) and LABEL_NUMBER.match(label) and _plain(LABEL_NUMBER.sub("", label, count=1)) not in asked:
+                err("task %s asks %r, which isn't an item of its page's exercises list. Copy the question from the page word for word" % (k, label))
     for m in t.get("milestones", []):
         if m.get("status") not in ("active", "locked", "done"):
             err("milestone %s bad status" % m.get("id"))

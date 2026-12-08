@@ -39,7 +39,8 @@ checkpoint on one passed lesson, a few units after it. Write it for: $ARGUMENTS
    (PROTOCOL.md section 3): `kind: "probe"` or `"checkpoint"`, `label` (`Probe 02`, `Checkpoint M1`,
    `Recall check`), `title`, `why` (what it decides), `href: "/vault/<topic>/probes/<file>"`,
    `effort`, `rules` (one line, the same as the page), and `submit: {type: "answers", intro, fields}`
-   with one field per question, numbered as in the page. `calculator: true` only when the rules allow
+   with one field per question: its number, then the page's question word for word. Never shorten or
+   reword it; the form is where the learner reads the question. `calculator: true` only when the rules allow
    one and the question isn't testing mental arithmetic. A recall check stays `locked` with an
    `unlock` line until its slot in the plan comes up. Never `done`: the engine marks it done when a
    grade passes.

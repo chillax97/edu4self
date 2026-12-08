@@ -311,7 +311,8 @@ The old grades stay in the history and count for nothing until the skills are ch
 - `topics[].queue[]`: `id` (unique, `[A-Za-z0-9._-]`), `kind` ∈ `lesson | probe | checkpoint |
   reading | project | mock`, `status` ∈ `todo | locked | done`, `title`, `label`, `why`, `href`,
   `effort`, `rules`, `unlock` (required when locked), `submit: {type: "answers" | "done", intro,
-  fields: [labels]}`, `exercise` (optional: the vault folder holding the task's `check.py`, `HINTS.md`
+  fields: [labels]}` (when the page lists its exercises in `<ol class="exercises">`, each numbered
+  label is that item word for word, and `edu4self check` fails otherwise), `exercise` (optional: the vault folder holding the task's `check.py`, `HINTS.md`
   and `trace/`, e.g. `"python/exercises/p03b"`; see section 6), `calculator` (optional, `true` puts a
   small calculator in the answer form: set it when the rules allow a calculator, never when the question
   tests mental arithmetic). A `todo` task needs `href` or `submit`. `href` is `/vault/<path>` for vault
