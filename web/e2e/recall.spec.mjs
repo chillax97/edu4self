@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { freePort, initVault, launchBrowser, run, startServer, stopServer } from './harness.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const REPO = path.resolve(HERE, '..', '..');
-const PYTHON = process.env.PYTHON || 'python3';
 const VIEWPORT = { width: 1440, height: 900 };
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -57,7 +54,6 @@ if log:
         fh.write(json.dumps({"prompt": prompt}) + "\\n")
 items = []
 
-
 def walk(node):
     if isinstance(node, dict):
         props = node.get("properties")
@@ -73,7 +69,6 @@ def walk(node):
     elif isinstance(node, list):
         for value in node:
             walk(value)
-
 
 walk(schema)
 print(json.dumps({
@@ -105,176 +100,14 @@ function buildEnv(root, fake) {
   };
 }
 
-async function loadPlaywright() {
-  const errors = [];
-  for (const name of ['playwright-core', 'playwright']) {
-    try {
-      return await import(name);
-    } catch (error) {
-      errors.push(name + ': ' + error.message);
-    }
-  }
-  const roots = [
-    path.join(REPO, 'web', 'node_modules'),
-    path.join(REPO, 'node_modules'),
-    process.env.PLAYWRIGHT_NODE_MODULES,
-  ].filter(Boolean);
-  for (const root of roots) {
-    for (const name of ['playwright-core', 'playwright']) {
-      const entry = path.join(root, name, 'index.js');
-      if (!fs.existsSync(entry)) continue;
-      try {
-        return await import(pathToFileURL(entry).href);
-      } catch (error) {
-        errors.push(entry + ': ' + error.message);
-      }
-    }
-  }
-  throw new Error('cannot load playwright-core or playwright. Tried: ' + errors.join(' | '));
-}
-
-function chromiumOf(module) {
-  return module.chromium || (module.default && module.default.chromium);
-}
-
-function whichSync(name) {
-  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
-    if (!dir) continue;
-    const candidate = path.join(dir, name);
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
-function findExecutableIn(dir, depth) {
-  if (depth > 6) return null;
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return null;
-  }
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      const found = findExecutableIn(full, depth + 1);
-      if (found) return found;
-    } else if (entry.isFile() && /^(Chromium|chrome|headless_shell)$/.test(entry.name)) {
-      try {
-        fs.accessSync(full, fs.constants.X_OK);
-        return full;
-      } catch {
-        continue;
-      }
-    }
-  }
-  return null;
-}
-
-function findChromium() {
-  const explicit = process.env.E2E_CHROMIUM || process.env.CHROMIUM_EXECUTABLE;
-  if (explicit && fs.existsSync(explicit)) return explicit;
-  const caches = [
-    process.env.PLAYWRIGHT_BROWSERS_PATH,
-    path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright'),
-    path.join(os.homedir(), '.cache', 'ms-playwright'),
-  ].filter(Boolean);
-  for (const cache of caches) {
-    const found = findExecutableIn(cache, 0);
-    if (found) return found;
-  }
-  const system = [
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  ];
-  for (const candidate of system) {
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  for (const name of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
-    const found = whichSync(name);
-    if (found) return found;
-  }
-  throw new Error('no Chromium or Chrome executable found; set E2E_CHROMIUM to its path');
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const port = server.address().port;
-      server.close(() => resolve(port));
-    });
-  });
-}
-
 function base(port) {
   return 'http://127.0.0.1:' + port + '/';
-}
-
-function initVault(vault, port, env) {
-  const result = spawnSync(PYTHON, ['edu4self', 'init', vault, '--name', 'Kim', '--port', String(port)], {
-    cwd: REPO,
-    env,
-    encoding: 'utf8',
-  });
-  if (result.status !== 0) {
-    throw new Error('edu4self init failed: ' + (result.stderr || result.stdout));
-  }
-}
-
-async function startServer(vault, port, env) {
-  const child = spawn(PYTHON, ['edu4self', 'serve', '--vault', vault, '--port', String(port)], {
-    cwd: REPO,
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let stdout = '';
-  let stderr = '';
-  child.stdout.on('data', (chunk) => {
-    stdout = (stdout + chunk.toString()).slice(-4000);
-  });
-  child.stderr.on('data', (chunk) => {
-    stderr = (stderr + chunk.toString()).slice(-4000);
-  });
-  const url = base(port);
-  const end = Date.now() + 45000;
-  while (Date.now() < end) {
-    if (child.exitCode !== null) {
-      throw new Error('edu4self serve exited with ' + child.exitCode + '\n' + (stderr || stdout));
-    }
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
-      if (response.ok) return { child, port, url, output: () => stderr || stdout };
-    } catch {
-      void 0;
-    }
-    await delay(200);
-  }
-  try {
-    child.kill('SIGKILL');
-  } catch {
-    void 0;
-  }
-  throw new Error('no 200 answer at ' + url + ' (is app/static built?)\n' + (stderr || stdout));
-}
-
-async function stopServer(server) {
-  const { child } = server;
-  if (child.exitCode !== null) return;
-  child.kill('SIGTERM');
-  try {
-    await waitUntil(() => child.exitCode !== null, 5000, 100, 'server to stop');
-  } catch {
-    child.kill('SIGKILL');
-  }
 }
 
 async function withServer(root, env, name, fn, inbox = []) {
   const vault = path.join(root, name);
   const port = await freePort();
-  initVault(vault, port, env);
+  initVault(vault, port, env, { name: 'Kim' });
   seedVault(vault, inbox);
   const server = await startServer(vault, port, env);
   try {
@@ -607,16 +440,7 @@ async function main() {
   try {
     const fake = writeFakeClaude(path.join(root, 'bin'));
     env = buildEnv(root, fake);
-    const playwright = await loadPlaywright();
-    const chromium = chromiumOf(playwright);
-    if (!chromium) throw new Error('the loaded playwright module exposes no chromium launcher');
-    const executablePath = findChromium();
-    console.log('chromium: ' + executablePath);
-    browser = await chromium.launch({
-      headless: true,
-      executablePath,
-      args: ['--no-sandbox', '--disable-dev-shm-usage'],
-    });
+    browser = await launchBrowser();
   } catch (error) {
     setupError = error;
   }
@@ -645,10 +469,9 @@ async function main() {
       }
     }
   }
-  if (browser) await browser.close().catch(() => {});
   fs.rmSync(root, { recursive: true, force: true });
   console.log(passed + '/' + TEST_NAMES.length + ' PASS');
   if (passed !== TEST_NAMES.length) process.exitCode = 1;
 }
 
-await main();
+await run(main);
