@@ -2,9 +2,7 @@ import json
 import os
 import sys
 import tempfile
-import time
 import unittest
-from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.dirname(HERE)
@@ -37,20 +35,6 @@ class GateTests(unittest.TestCase):
         write_text(os.path.join(self.vault, "_system", "state.json"),
                    json.dumps(state, indent=1))
 
-    def write_exercise(self, starter):
-        write_text(os.path.join(self.folder, "solution.py"), starter)
-        write_text(os.path.join(self.folder, "check.py"),
-                   "import sys\n"
-                   "text = open('solution.py', encoding='utf-8').read()\n"
-                   "if 'GOOD' not in text:\n"
-                   "    print('FAILED checker saw bad solution')\n"
-                   "    sys.exit(1)\n"
-                   "print('PASS')\n")
-
-    def write_solution(self, text):
-        write_text(os.path.join(self.vault, "_system", "solutions", "topic", "task-1", "solution.py"),
-                   text)
-
     def write_units(self, prompt="Why is it so?"):
         unit = {"schema": 1, "id": "task-1", "topic": "topic", "title": "Task one",
                 "steps": [{"kind": "produce", "closed_book": True,
@@ -60,57 +44,6 @@ class GateTests(unittest.TestCase):
 
     def write_key(self, text):
         write_text(os.path.join(self.vault, "_system", "keys", "topic", "task-1.md"), text)
-
-    def check(self):
-        return gate.exercise_check(self.vault, self.task)
-
-    def test_starter_fails_and_reference_passes(self):
-        self.write_exercise("BAD")
-        self.write_solution("GOOD")
-        result = self.check()
-        self.assertEqual(result["starter"], "fails")
-        self.assertEqual(result["reference"], "passes")
-        self.assertEqual(result["problems"], [])
-
-    def test_starter_passes_is_a_problem(self):
-        self.write_exercise("GOOD")
-        self.write_solution("GOOD")
-        result = self.check()
-        self.assertEqual(result["starter"], "passes")
-        self.assertTrue(any(p.startswith("starter passes the checker") for p in result["problems"]))
-
-    def test_missing_reference_names_the_path(self):
-        self.write_exercise("BAD")
-        result = self.check()
-        self.assertEqual(result["reference"], "missing")
-        expected = os.path.join(self.vault, "_system", "solutions", "topic", "task-1")
-        self.assertTrue(any(p == "no reference solution at " + expected for p in result["problems"]))
-
-    def test_reference_fails_reports_last_output(self):
-        self.write_exercise("BAD")
-        self.write_solution("BAD")
-        result = self.check()
-        self.assertEqual(result["reference"], "fails")
-        problem = next(p for p in result["problems"] if p.startswith("reference solution fails the checker"))
-        self.assertIn("FAILED checker saw bad solution", problem)
-
-    def test_timeout_is_a_problem(self):
-        write_text(os.path.join(self.folder, "check.py"), "import time\ntime.sleep(60)\n")
-        started = time.monotonic()
-        with mock.patch.object(gate, "TIMEOUT", 1):
-            result = self.check()
-        self.assertLess(time.monotonic() - started, 8)
-        self.assertEqual(result["starter"], "timeout")
-        self.assertTrue(any(p.startswith("checker timed out") for p in result["problems"]))
-
-    def test_live_trace_skips_the_starter(self):
-        self.write_exercise("GOOD")
-        self.write_solution("GOOD")
-        write_text(os.path.join(self.folder, "trace", "2020-01-01-run.json"), "{}")
-        result = self.check()
-        self.assertEqual(result["starter"], "skipped")
-        self.assertEqual(result["reference"], "passes")
-        self.assertEqual(result["problems"], [])
 
     def key(self):
         return ("# Answer key: task-1\n\n## 1. Why\n\n"

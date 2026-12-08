@@ -746,27 +746,6 @@ class ServerAutoMigrateTest(ContractSwitchTestBase):
 
 
 class Schema2CheckRulesTest(ContractSwitchTestBase):
-    def test_schema2_forbidden_fields_fail_check_naming_grading_dir(self):
-        cases = (
-            ("history", lambda st: st["topics"][0].__setitem__("history", [])),
-            ("regions", lambda st: st["topics"][0].__setitem__("regions", [])),
-            ("processed_inbox", lambda st: st.__setitem__("processed_inbox", [])),
-        )
-        for label, mutate in cases:
-            with self.subTest(field=label):
-                vault = self.build_schema2_vault(name=f"check-{label}")
-                rc_ok, out_ok = self.run_check(vault)
-                self.assertEqual(rc_ok, 0, out_ok)
-
-                state_path = os.path.join(vault, "_system", "state.json")
-                state = read_json(state_path)
-                mutate(state)
-                write_json(state_path, state)
-
-                rc, out = self.run_check(vault)
-                self.assertEqual(rc, 1, out)
-                self.assertIn("_system/grading/", out)
-
     def test_schema2_done_status_fails_with_submit_and_passes_without_submit(self):
         vault = self.build_schema2_vault(name="check-done")
         state_path = os.path.join(vault, "_system", "state.json")

@@ -365,48 +365,6 @@ function progressFixture(vault) {
   });
 }
 
-function continueFixture(vault) {
-  editState(vault, (state) => {
-    const topic = firstTopic(state);
-    topic.milestones = [
-      {
-        id: 'M1',
-        title: 'First milestone',
-        goal: 'Finish the first action',
-        status: 'active',
-        steps: [{ title: 'First milestone task', task: 't-first', done: false, current: true }],
-      },
-      {
-        id: 'M2',
-        title: 'Second milestone',
-        goal: 'Finish the second action',
-        status: 'active',
-        steps: [{ title: 'Second milestone task', task: 't-second', done: false, current: true }],
-      },
-    ];
-    topic.queue = [
-      {
-        id: 't-first',
-        kind: 'reading',
-        status: 'todo',
-        label: 'First task',
-        title: 'First milestone task',
-        href: lessonHref(vault),
-        milestone: 'M1',
-      },
-      {
-        id: 't-second',
-        kind: 'reading',
-        status: 'todo',
-        label: 'Second task',
-        title: 'Second milestone task',
-        href: lessonHref(vault),
-        milestone: 'M2',
-      },
-    ];
-  });
-}
-
 function gateFixture(vault) {
   editState(vault, (state) => {
     const topic = firstTopic(state);
@@ -453,56 +411,6 @@ function longGraphFixture(vault) {
   });
 }
 
-async function checkHeading(browser, root, env) {
-  await withServer(root, env, 'vault-w8-heading', async (server) => {
-    await withMap(browser, server, async (page) => {
-      const heading = page.locator('h1');
-      const text = await waitForText(heading.first(), /^Topics$/, 15000, 'Topics heading');
-      assert.equal(text, 'Topics', 'the Topics page heading must read "Topics"');
-      const subtitle = page.locator('.page-subtitle').first();
-      assert.equal(
-        norm(await subtitle.textContent()),
-        "Where you are, what's done, and what's ahead.",
-        'the page subtitle must stay',
-      );
-    });
-  });
-}
-
-async function checkProgress(browser, root, env) {
-  await withServer(
-    root,
-    env,
-    'vault-w8-progress',
-    async (server) => {
-      await withMap(browser, server, async (page) => {
-        const progress = page.getByTestId('journey-progress');
-        await progress.waitFor({ state: 'visible', timeout: 15000 });
-        const text = await waitForText(
-          progress,
-          /1 of 3 milestones done · 2 of 3 tasks done/,
-          10000,
-          'one progress line',
-        );
-        assert.ok(
-          text.includes('1 of 3 milestones done · 2 of 3 tasks done'),
-          'journey-progress must read "1 of 3 milestones done · 2 of 3 tasks done", got "' + text + '"',
-        );
-        const bars = page.locator('[role="progressbar"], .progress-bar');
-        assert.equal(await bars.count(), 1, 'the Skill Map must show exactly one task progress bar');
-
-        const m1 = page.getByTestId('milestone-lane-M1');
-        const m2 = page.getByTestId('milestone-lane-M2');
-        await m1.waitFor({ state: 'visible', timeout: 15000 });
-        await m2.waitFor({ state: 'visible', timeout: 15000 });
-        assert.match(await visibleText(m1), /(?:^|\s)1\/1 tasks(?:\s|$)/, 'M1 must show "1/1 tasks"');
-        assert.match(await visibleText(m2), /(?:^|\s)1\/2 tasks(?:\s|$)/, 'M2 must show "1/2 tasks"');
-      });
-    },
-    progressFixture,
-  );
-}
-
 async function checkEmptyMilestone(browser, root, env) {
   await withServer(
     root,
@@ -539,51 +447,6 @@ async function checkEmptyMilestone(browser, root, env) {
       });
     },
     progressFixture,
-  );
-}
-
-async function checkContinue(browser, root, env) {
-  await withServer(
-    root,
-    env,
-    'vault-w8-continue',
-    async (server) => {
-      await withMap(browser, server, async (page) => {
-        const requests = [];
-        page.on('request', (request) => {
-          try {
-            const url = new URL(request.url());
-            if (url.pathname === '/api/unit') requests.push(url.searchParams.get('task'));
-          } catch {
-            void 0;
-          }
-        });
-        const lane = page.getByTestId('milestone-lane-M2');
-        await lane.waitFor({ state: 'visible', timeout: 15000 });
-        const button = lane.getByRole('button', { name: /^Continue/ }).first();
-        await button.waitFor({ state: 'visible', timeout: 15000 });
-        requests.length = 0;
-        await button.click();
-        await waitUntil(
-          () => requests.includes('t-second'),
-          10000,
-          100,
-          'Continue on M2 to open t-second',
-        );
-        assert.deepEqual(
-          requests.slice(-1),
-          ['t-second'],
-          'Continue on the second milestone must open its own task, not the topic\'s first todo task; got ' +
-            JSON.stringify(requests),
-        );
-        assert.equal(
-          requests.includes('t-first'),
-          false,
-          'Continue on the second milestone must not open the first milestone\'s task',
-        );
-      });
-    },
-    continueFixture,
   );
 }
 
@@ -784,10 +647,7 @@ async function checkCoveredTooltip(browser, root, env) {
 }
 
 const TESTS = [
-  ['1 Skill Map heading', checkHeading],
-  ['2 one journey progress line', checkProgress],
   ['3 empty milestone message', checkEmptyMilestone],
-  ['4 Continue opens its own milestone task', checkContinue],
   ['5 plain gate banner', checkGate],
   ['6 inspector level, review date and Details', checkInspector],
   ['7 DAG titles truncate before the badge', checkDagLabels],

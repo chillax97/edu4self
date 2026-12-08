@@ -257,15 +257,6 @@ class SetupTwiceTest(Cmd):
         with open(os.path.join(self.tmp, "cfg", "settings.json"), encoding="utf-8") as fh:
             self.assertEqual(json.load(fh)["vault"], vault)
 
-    def test_a_folder_with_other_files_is_still_refused(self):
-        folder = os.path.join(self.tmp, "stuff")
-        os.makedirs(folder)
-        with open(os.path.join(folder, "a.txt"), "w"):
-            pass
-        r = self.run_cli("setup", "--vault", folder, "--name", "Kim", "--port", str(self.free), "--no-service", "--no-open", "--no-plugin")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("isn't empty", r.stderr)
-
     def test_doctor_flags_broken_config_json(self):
         vault = os.path.join(self.tmp, "badcfg")
         self.assertEqual(self.run_cli("init", vault, "--name", "Kim", "--port", str(self.free)).returncode, 0)

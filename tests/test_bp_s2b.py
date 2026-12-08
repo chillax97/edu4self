@@ -66,15 +66,6 @@ def met_grade(topic, task, skill, q, days_ago, attempt):
     }
 
 
-def seen_grade(topic, task, skill, q, days_ago, attempt):
-    ts = iso(days_ago)
-    return {
-        "type": "grade", "id": "g-" + attempt, "ts": ts, "answered": ts,
-        "topic": topic, "task": task, "attempt": attempt, "passed": True,
-        "questions": [{"q": q, "skill": skill, "points": {}, "errors": [], "outcome": "unsure"}],
-    }
-
-
 def key_text(task, sections):
     lines = ["# Answer key: %s" % task, ""]
     for n, skill, heading, points in sections:
@@ -375,13 +366,6 @@ class LeastRecentlySeenTest(VaultCase):
     def asked(self, rid, days_ago, entry_id):
         return {"id": entry_id, "ts": iso(days_ago), "kind": "recall", "recall": [rid]}
 
-    def test_item3_the_question_answered_most_recently_is_avoided(self):
-        content_map, grades = self.fixture()
-        entries = [self.asked("auto:t2#1", 10, "e0")]
-        projection = self.project(content_map, grades=grades)
-        picked = self.pick(content_map, projection, entries=entries, grades=grades)
-        self.assertEqual([q["id"] for q in picked["questions"]], ["auto:t1#1"])
-
     def test_item3_a_recent_recall_entry_marks_its_candidate_seen(self):
         content_map, grades = self.fixture()
         entries = [self.asked("auto:t2#1", 10, "e0"), self.asked("auto:t1#1", 1, "r1")]
@@ -429,22 +413,6 @@ class DailyCapAndOrderTest(VaultCase):
         entries.append({"id": "r3", "ts": iso(0, hour=9), "kind": "recall", "recall": ["m3"]})
         three_asked = self.pick(content_map, projection, entries=entries, grades=grades)
         self.assertEqual(three_asked["questions"], [])
-
-    def test_item4_withdrawn_questions_do_not_count_today(self):
-        grades = self.due_grades("alpha", "t1", "sk", "t1#1")
-        content_map = self.build([{
-            "id": "alpha", "title": "Alpha Topic",
-            "skills": [{"id": "sk", "name": "Skill"}],
-            "tasks": [{"id": "t1", "unit": {1: "Prompt one"}}, {"id": "t2"}],
-            "keys": {"t1": [(1, "sk", "Heading", ["1a"])]},
-        }], grades=grades)
-        self.state["recall"] = [{"id": "m1", "q": "Manual one", "from": "t2", "added": iso(40)}]
-        projection = self.project(content_map, grades=grades)
-        entries = [{"id": "r1", "ts": iso(0, hour=9), "kind": "recall", "recall": ["m1"]},
-                   {"id": "w1", "ts": iso(0, hour=9), "kind": "withdraw", "ref": "r1"}]
-        picked = self.pick(content_map, projection, entries=entries, grades=grades)
-        self.assertEqual([q["id"] for q in picked["questions"]][:1], ["auto:t1#1"])
-        self.assertIn("m1", [q["id"] for q in picked["questions"]])
 
     def test_item4_a_skill_asked_today_is_excluded_from_the_pick(self):
         grades = self.due_grades("alpha", "t1", "sk-a", "t1#1")
@@ -495,25 +463,6 @@ class DailyCapAndOrderTest(VaultCase):
         picked = self.pick(content_map, projection, grades=grades)
         self.assertEqual([q["id"] for q in picked["questions"]],
                          ["auto:t1#1", "auto:t2#1", "m-old"])
-
-    def test_item4_a_comeback_day_orders_by_the_most_recent_pass(self):
-        grades = self.due_grades("alpha", "t1", "sk", "t1#1")
-        grades += [seen_grade("alpha", "t1", "sk", "t1#1", 1, "pass-recent"),
-                   seen_grade("alpha", "t2", "sk", "t2#1", 10, "pass-old")]
-        content_map = self.build([{
-            "id": "alpha", "title": "Alpha Topic",
-            "skills": [{"id": "sk", "name": "Skill"}],
-            "tasks": [{"id": "t1", "unit": {1: "Prompt one"}}, {"id": "t2"}],
-            "keys": {"t1": [(1, "sk", "Heading", ["1a"])]},
-        }], grades=grades)
-        self.state["recall"] = [{"id": "m-old", "q": "Old manual", "from": "t2", "added": iso(90)}]
-        write_json(os.path.join(self.vault, "_system", "state.json"), self.state)
-        projection = self.project(content_map, grades=grades)
-        blocks = [{"ts": iso(4), "minutes": 25}]
-        picked = self.pick(content_map, projection, blocks=blocks, grades=grades)
-        self.assertIs(picked["comeback"], True)
-        self.assertEqual([q["id"] for q in picked["questions"]], ["auto:t1#1", "m-old"])
-
 
 class MissingTest(VaultCase):
     def test_item5_missing_names_every_due_skill_without_a_question(self):

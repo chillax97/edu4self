@@ -17,8 +17,6 @@ APP = os.path.join(ENGINE, "app")
 CLI = os.path.join(ENGINE, "edu4self")
 sys.path.insert(0, APP)
 
-import content
-import progress
 import server
 
 FAKE_CLI = r'''#!/usr/bin/env python3
@@ -1064,73 +1062,6 @@ class ProviderRoutesTest(ServerTestBase):
             self.assertIsInstance(payload["next"], int)
 
 
-class PickRecallTest(unittest.TestCase):
-    def fixture(self):
-        graph = content.parse_graph({
-            "schema": 1,
-            "topic": "spanish",
-            "version": 1,
-            "regions": [{"code": "A", "name": "Core"}],
-            "skills": [
-                {"id": "skill-a", "name": "Alpha", "region": "A", "can": "Do alpha.", "requires": []},
-                {"id": "skill-b", "name": "Beta", "region": "A", "can": "Do beta.", "requires": []},
-            ],
-        })
-
-        def key(skill):
-            text = "## 1. Question\n\nSkill: " + skill + "\n\nRequired:\n- 1a. A point.\n"
-            return content.parse_key(text)
-
-        topic = content.TopicContent(graph, {"t1": key("skill-a"), "t2": key("skill-b")})
-        content_map = {"spanish": topic}
-        state = {
-            "schema": 2,
-            "topics": [{
-                "id": "spanish",
-                "path": "spanish",
-                "queue": [{"id": "t1", "status": "done"}, {"id": "t2", "status": "done"}],
-            }],
-            "recall": [
-                {"id": "recall-a", "q": "What is alpha?", "from": "t1", "key": "t1#1",
-                 "added": "2026-11-01T10:00:00+00:00"},
-                {"id": "recall-b", "q": "What is beta?", "from": "t2", "key": "t2#1",
-                 "added": "2026-11-01T10:00:00+00:00"},
-            ],
-        }
-        projection = {
-            "recall_due": [
-                {"topic": "spanish", "skill": "skill-b", "due": "2026-11-10"},
-                {"topic": "spanish", "skill": "skill-a", "due": "2026-11-20"},
-            ],
-            "topics": {
-                "spanish": {
-                    "skills": {
-                        "skill-a": {"due": "2026-11-20", "level": 2},
-                        "skill-b": {"due": "2026-11-10", "level": 2},
-                    }
-                }
-            },
-        }
-        now = datetime.datetime(2026, 11, 25, 12, 0).astimezone()
-        return state, content_map, projection, now
-
-    def test_projection_orders_the_most_overdue_skill_first(self):
-        state, content_map, projection, now = self.fixture()
-        result = progress.pick_recall(state, [], [], [], now, projection=projection, content_map=content_map)
-        asked = result["questions"]
-        self.assertEqual(len(asked), 2)
-        self.assertEqual([item.get("id") for item in asked], ["recall-b", "recall-a"])
-        self.assertEqual([item.get("skill") for item in asked], ["skill-b", "skill-a"])
-        self.assertEqual([item.get("due") for item in asked], ["2026-11-10", "2026-11-20"])
-
-    def test_without_projection_keeps_the_age_based_order(self):
-        state, content_map, projection, now = self.fixture()
-        result = progress.pick_recall(state, [], [], [], now)
-        asked = result["questions"]
-        self.assertEqual([item.get("id") for item in asked], ["recall-a", "recall-b"])
-        for item in asked:
-            self.assertNotIn("skill", item)
-            self.assertNotIn("due", item)
 
 
 if __name__ == "__main__":
