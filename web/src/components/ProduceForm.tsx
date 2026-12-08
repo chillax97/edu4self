@@ -461,8 +461,11 @@ function GradeResult({
           {grade.questions.length} questions met
         </span>
       </div>
+      {grade.passed && grade.questions.some((question) => question.outcome !== "met") && (
+        <p data-testid="grade-earlier-met">Questions you met in an earlier try still count, so this task is passed.</p>
+      )}
       <GradeChecklist grade={grade} labels={labels} />
-      <p className="muted">{grade.detail}</p>
+      <p className="grade-detail" data-testid="grade-detail">{grade.detail}</p>
       {panels[outcome]}
     </div>
   );
@@ -580,6 +583,19 @@ export function ProduceForm({
     }
   }
 
+  function showGrade(next: GradeRecord) {
+    setGrade((current) => {
+      const answered = next.questions[0];
+      if (current === null || next.kind !== "follow-up" || next.questions.length !== 1 || answered === undefined) {
+        return next;
+      }
+      const questions = current.questions.map((question) =>
+        String(question.q) === String(answered.q) ? answered : question,
+      );
+      return { ...next, kind: current.kind, questions };
+    });
+  }
+
   function resetForRetry() {
     setGrade(null);
     setAttemptId(null);
@@ -600,7 +616,7 @@ export function ProduceForm({
           labels={labels}
           attemptId={attemptId}
           onAttempt={setAttemptId}
-          onGrade={setGrade}
+          onGrade={showGrade}
           onRefresh={onRefresh}
           onReset={resetForRetry}
           onNextTask={onNextTask}

@@ -28,12 +28,15 @@ export function GradeChecklist({ grade, labels }: { grade: GradeRecord; labels?:
         if (question.recall !== undefined && question.recall !== null) {
           label = question.recall;
         } else {
-          const prompt = labels?.[index]?.trim() ?? "";
+          const parsed = Number.parseInt(String(question.q ?? "").split("#").pop() ?? "", 10);
+          const number = Number.isInteger(parsed) && parsed > 0 ? parsed : index + 1;
+          const prompt = labels?.[number - 1]?.trim() ?? "";
+          const prefix = grade.kind === "follow-up" ? `Follow-up on Q${number}` : `Q${number}`;
           if (prompt.length === 0) {
-            label = `Q${index + 1}`;
+            label = prefix;
           } else {
             const shown = prompt.length > 120 ? `${prompt.slice(0, 120)}…` : prompt;
-            label = `Q${index + 1} · ${shown}`;
+            label = `${prefix} · ${shown}`;
           }
         }
         return (
@@ -66,12 +69,12 @@ export function GradeChecklist({ grade, labels }: { grade: GradeRecord; labels?:
                 </div>
               )}
               {question.errors.map((error, errorIndex) => (
-                <div className="muted" key={`error-${errorIndex}`} data-testid="grade-error">
+                <div className="grade-note" key={`error-${errorIndex}`} data-testid="grade-error">
                   <strong>Wrong:</strong> {error}
                 </div>
               ))}
               {missing.map(([point, text]) => (
-                <div className="muted" key={point} data-testid="grade-missing">
+                <div className="grade-note" key={point} data-testid="grade-missing">
                   {text}
                 </div>
               ))}

@@ -838,6 +838,16 @@ textarea {
   min-height: 360px;
 }
 
+.grade-note {
+  color: var(--ink);
+}
+
+.grade-detail {
+  color: var(--ink);
+  font-size: var(--text-base);
+  line-height: 1.55;
+}
+
 .socratic-panel {
   display: flex;
   flex-direction: column;

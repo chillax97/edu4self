@@ -420,7 +420,7 @@ async function checkSummaryLine(page) {
     }
     return false;
   });
-  assert.equal(muted, true, 'the generic grader detail must be muted');
+  assert.equal(muted, false, 'the grader feedback must read as body text, not a muted side note');
 }
 
 async function confidenceSelection(page) {
