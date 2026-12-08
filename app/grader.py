@@ -288,12 +288,25 @@ def _grade_schema(kind, sections, recall_items=None):
     }
 
 
+def _open_sections_line(key_text):
+    numbers = sorted(section.n for section in content.parse_key(key_text or "") if section.open)
+    return "Open sections: " + ", ".join(str(n) for n in numbers) if numbers else None
+
+
+OPEN_RULES = [
+    "- An open section has no single right answer. Its Criteria are qualities a good answer has, and its Reference lists facts the answer may draw on; the learner may know more than the Reference.",
+    "- In an open section, judge each criterion with judgment: any sound route, reason or example meets it, including ones the Reference does not mention. Never set a criterion false because the answer took a different route than the Reference.",
+    "- In an open section, a claim is an error only when it clearly contradicts a Reference line or is plainly false. Write such an error as the claim, then the Reference fact it contradicts.",
+]
+
+
 def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_reasons=None, recall_map=None):
     kind = entry.get("kind")
     fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
     label = "Learner's reply" if kind == "follow-up" else "Learner's answers"
+    open_line = _open_sections_line(key_text)
     parts = [
-        "You are the edu4self tutor grading one attempt. Grade strictly against the Required points of the answer key.",
+        "You are the edu4self tutor grading one attempt. Grade closed sections strictly against their Required points and open sections with judgment against their Criteria.",
         "Kind: %s" % kind,
         "Task: %s (topic %s)" % (entry.get("task"), entry.get("topic")),
     ]
@@ -326,10 +339,14 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
         number = section.n if section is not None else question.get("q")
         parts.append('Follow-up question (section %s, point %s): "%s"' % (
             number, question.get("point"), question.get("text")))
-    parts.append("Answer key (private: grade against its Required points, never quote it):")
+    parts.append("Answer key (private: grade against its Required points and Criteria, never quote it):")
     parts.append(key_text or "(no answer key text available)")
+    if open_line:
+        parts.append(open_line)
     parts.append("Rules:")
-    parts.append("- Judge every section by its Required points; same meaning in the learner's own words counts.")
+    parts.append("- Judge every closed section by its Required points and every open section by its Criteria; same meaning in the learner's own words counts.")
+    if open_line:
+        parts.extend(OPEN_RULES)
     parts.append('- Put every required point id in "points" as true when met and false when not; never add or drop ids.')
     parts.append('- Put every factual error, wrong claim or missing correction in "errors" as a short string; use [] when none.')
     parts.append('- For every point set to false, write "missing": {"<id>": "<one sentence, at most 140 characters, naming what the answer left out or got wrong, phrased so it does not state the answer key\'s content>"}. Example: "You named the two strengths but not which one rereading raises." Never quote the key.')
@@ -355,8 +372,11 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
 
 def _build_socratic_prompt(entry, message, history, grade, key_text):
     parts = [
-        "You are a Socratic tutor inside edu4self. Ask ONE concise guiding question that helps the learner find a missed or unclear point for themselves.",
-        "Do not quote, restate or reveal the answer key, and do not give the answer.",
+        "You are the edu4self Socratic tutor, talking with the learner after a grade that was not a pass.",
+        "Respond to the learner's message first.",
+        "If they ask a question, answer it plainly. If they disagree with the grade, weigh their point honestly: when they are right, say so and name what in their answer already counts; when they are not, explain why in one or two sentences.",
+        "Then, if a missed point is still open, ask ONE short guiding question that helps them find it themselves. Never quote the answer key and never give the missing answer outright.",
+        "Ground everything in their answers, the grade and the key. Never invent facts about their work.",
         "Task: %s (topic %s)" % (entry.get("task"), entry.get("topic")),
     ]
     fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
@@ -378,12 +398,16 @@ def _build_socratic_prompt(entry, message, history, grade, key_text):
     if key_text:
         parts.append("Answer key (private, for your judgment only):")
         parts.append(key_text)
+        open_line = _open_sections_line(key_text)
+        if open_line:
+            parts.append(open_line)
+            parts.append("Open sections have no single right answer: a sound reason of the learner's own counts, so never steer them toward the Reference's wording.")
     if history:
         parts.append("Earlier turns:")
         for turn in history:
             parts.append("%s: %s" % (turn.get("role"), turn.get("text")))
     parts.append("Learner's message: %s" % message)
-    parts.append('Reply with ONLY JSON: {"probe": "<one short guiding question>", "done": false}. Set "done" true only when the learner is ready to finish; the engine also ends after the second turn.')
+    parts.append('Reply with ONLY JSON: {"probe": "<your reply: at most three short sentences, ending in at most one question>", "done": false}. Set "done" true only when nothing is left to discuss; the engine also ends after the second turn.')
     return "\n".join(parts)
 
 

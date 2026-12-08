@@ -60,7 +60,8 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
    **Grade against the key.** Open the task's answer key, `_system/keys/<topic path>/<task-id>.md`
    (section 7), and go through it section by section, point by point: is each required point in the
    answer, in any words, at the depth the question asks? Does the answer state anything false, such as
-   one of the wrong answers the key lists? Write it down as the **checklist** in the grade request
+   one of the wrong answers the key lists? An open section (section 7) is judged against its criteria
+   instead, and a different sound route counts. Write it down as the **checklist** in the grade request
    (step 3): for each section, `points`, every point id of that section with `true` or `false`, and
    `errors`, each wrong claim in a few words (`[]` if none). Fill it honestly:
    - A point is met only when the answer states it, in any words (see "Same meaning counts" below).
@@ -518,7 +519,31 @@ Not required (never fail an answer for leaving these out):
 - Not required: examples, extras the page mentions, alternative methods. Listing them keeps a strict
   grade from failing a right answer.
 - A code task's key says what the code must do in full, including the cases its `check.py` doesn't test.
-- A question with no right answer (a habit, a goal, a plan of the learner's own) says so and lists
-  what a complete answer contains.
+- A question with no single right answer gets an **open** section instead: defending a decision in the
+  learner's own project, telling a failure story, talking through a design, a habit, a goal or a plan.
+  A section with a textbook answer (a trace, a number, a definition) stays closed. An open section
+  replaces `Required` with `Criteria` and adds `Reference`:
+
+  ```md
+  ## 2. <the question, short>
+
+  Skill: <skill id>
+
+  Criteria (what a good answer does, by any route):
+  - 2a. <a quality the lesson taught, e.g. names a decision and one rejected alternative>
+  - 2b. <another quality>
+
+  Reference (facts the answer may draw on; the learner may know more):
+  - <a fact from the page, the project or the sources>
+
+  Contradictions to watch for:
+  - <a claim that contradicts a Reference fact>
+  ```
+
+  A criterion is a quality every good answer has, never one particular answer: "gives a reason the
+  project's constraints support", not "says the labels came from Opus". Criteria ids are the section's
+  point ids. Reference facts are never points. Grade an open section with judgment: any sound route,
+  reason or example meets a criterion, including one the Reference doesn't mention, and only a claim
+  that contradicts a Reference fact, or is plainly false, is an error. Name that fact in the error.
 - A recall check or redo gets its own key. A key changes only when its page changes, never while
   grading an answer against it.

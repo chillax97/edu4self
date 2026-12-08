@@ -182,7 +182,7 @@ def _key_blocks(text):
         if current is None:
             continue
         stripped = line.strip()
-        if stripped.startswith("Required"):
+        if stripped.startswith(("Required", "Criteria")):
             mode = "required"
             continue
         if stripped.startswith("Not required"):

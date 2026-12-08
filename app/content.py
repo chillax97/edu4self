@@ -37,6 +37,7 @@ class KeySection:
     skill: Optional[str]
     skill_count: int
     points: Tuple[str, ...] = ()
+    open: bool = False
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ SKILL_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 SECTION = re.compile(r"^##\s+(\d+)\.\s*")
 SKILL_LINE = re.compile(r"^Skill:\s*(.*?)\s*$")
 REQUIRED_LINE = re.compile(r"^Required\b")
+CRITERIA_LINE = re.compile(r"^Criteria\b")
 POINT_LINE = re.compile(r"^[-*]\s+(\d+[a-z]*)\.\s")
 
 
@@ -500,6 +502,7 @@ def parse_key(text: str) -> List[KeySection]:
     found = []
     points = []
     required = False
+    is_open = False
 
     def flush():
         if current is not None:
@@ -507,7 +510,7 @@ def parse_key(text: str) -> List[KeySection]:
             if len(found) == 1:
                 value = found[0]
                 skill = None if value.lower() == "none" else value
-            sections.append(KeySection(current, skill, len(found), tuple(points)))
+            sections.append(KeySection(current, skill, len(found), tuple(points), is_open))
 
     for line in text.splitlines():
         heading = SECTION.match(line)
@@ -517,6 +520,7 @@ def parse_key(text: str) -> List[KeySection]:
             found = []
             points = []
             required = False
+            is_open = False
             continue
         if current is None:
             continue
@@ -527,6 +531,10 @@ def parse_key(text: str) -> List[KeySection]:
             continue
         if REQUIRED_LINE.match(stripped):
             required = True
+            continue
+        if CRITERIA_LINE.match(stripped):
+            required = True
+            is_open = True
             continue
         if required:
             point = POINT_LINE.match(stripped)

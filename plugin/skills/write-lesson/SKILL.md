@@ -58,7 +58,10 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    claim you can check yes or no in an answer, and only what the question asks for), the wrong answers to
    watch for (the misconceptions the page warns about), and what is not required (examples, extras,
    other correct routes). For a checker exercise, what the code must do in full, including what
-   `check.py` doesn't test. Never link the key from the page or put its points in a hint.
+   `check.py` doesn't test. An exercise with no single right answer (defend a decision in their own
+   project, tell a story, talk through a design) gets an open section instead: criteria (qualities any
+   good answer has) and reference facts, never one pinned answer. Never link the key from the page or
+   put its points in a hint.
 6. **Keep the cheat sheet.** Add what's worth keeping to `<topic>/reference/NNNN-<slug>.html` and link
    it both ways.
 7. **Put it on the dashboard.** Add the task to the topic's `queue` in `_system/state.json`

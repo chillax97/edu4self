@@ -31,7 +31,8 @@ checkpoint on one passed lesson, a few units after it. Write it for: $ARGUMENTS
    section 7, before any answer exists: per question, one `Skill:` line naming its atom's skill (or
    `Skill: none` for a habit or goal question), the required points (each checkable yes or no),
    the wrong answers that would show the atom is missing, and what is not required. A question with no
-   right answer (habits, goals) says so and lists what a complete answer contains. On a recall check,
+   single right answer (habits, goals, the learner's own work) gets an open section: criteria and
+   reference facts, never one pinned answer. On a recall check,
    key the lesson's core idea, not its exercises' wording, under the lesson's skill. Never link the key
    from the page.
 5. **Put it on the dashboard.** Add the task to the topic's `queue` in `_system/state.json`
