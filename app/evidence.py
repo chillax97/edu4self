@@ -378,152 +378,230 @@ def _ack_event(request, filename, request_sha, attempt, now):
             "grader": request["grader"]}
 
 
-def judge(request, filename, request_sha, inbox, state, content_map, grades, now):
-    if not isinstance(request, dict):
-        return None, ["the request must be an object"]
+def _is_ack(request):
+    return request.get("ack") is True
+
+
+def _request_reasons(request, filename):
     reasons = []
     attempt = request.get("attempt")
     if not _is_text(attempt) or not attempt:
         reasons.append("missing or invalid attempt")
-    grader = request.get("grader")
-    reasons.extend(_grader(grader))
+    reasons.extend(_grader(request.get("grader")))
     _forbidden(request, reasons)
-    ack = request.get("ack") is True
-    if "ack" in request and request.get("ack") is not True:
-        reasons.append("ack must be true")
-    if ack:
-        extra = set(request) - {"attempt", "grader", "ack"}
-        if extra:
-            reasons.append("an ack carries only attempt, grader and ack")
+    if _is_ack(request):
+        _ack_extra_reasons(request, reasons)
     else:
-        if not _is_text(request.get("title"), 200):
-            reasons.append("title must be a string of 1-200 characters")
-        if not isinstance(request.get("detail"), str):
-            reasons.append("detail must be a string")
-        if "questions" not in request:
-            reasons.append("missing required field questions")
-        if request.get("record") is not None and not isinstance(request.get("record"), str):
-            reasons.append("record must be a string")
-        if request.get("regrade_of") is not None and not isinstance(request.get("regrade_of"), str):
-            reasons.append("regrade_of must be a grade id")
-        if request.get("follow_up") is not None and not isinstance(request.get("follow_up"), dict):
-            reasons.append("follow_up must be an object")
-    if isinstance(attempt, str):
-        regrade = request.get("regrade_of")
-        expected = attempt + (".regrade.json" if isinstance(regrade, str) else ".json")
-        if filename != expected:
-            reasons.append("the file name must be %s" % expected)
-    if reasons:
-        return None, reasons
+        if "ack" in request:
+            reasons.append("ack must be true")
+        _body_reasons(request, reasons)
+    _filename_reasons(attempt, request, filename, reasons)
+    return reasons
 
-    entry = next((e for e in inbox or [] if isinstance(e, dict) and e.get("id") == attempt), None)
-    if entry is None:
-        return None, ["attempt %s is not in the inbox" % attempt]
+
+def _ack_extra_reasons(request, reasons):
+    if set(request) - {"attempt", "grader", "ack"}:
+        reasons.append("an ack carries only attempt, grader and ack")
+
+
+def _body_reasons(request, reasons):
+    if not _is_text(request.get("title"), 200):
+        reasons.append("title must be a string of 1-200 characters")
+    if not isinstance(request.get("detail"), str):
+        reasons.append("detail must be a string")
+    if "questions" not in request:
+        reasons.append("missing required field questions")
+    if request.get("record") is not None and not isinstance(request.get("record"), str):
+        reasons.append("record must be a string")
+    if request.get("regrade_of") is not None and not isinstance(request.get("regrade_of"), str):
+        reasons.append("regrade_of must be a grade id")
+    if request.get("follow_up") is not None and not isinstance(request.get("follow_up"), dict):
+        reasons.append("follow_up must be an object")
+
+
+def _filename_reasons(attempt, request, filename, reasons):
+    if not isinstance(attempt, str):
+        return
+    regrade = request.get("regrade_of")
+    expected = attempt + (".regrade.json" if isinstance(regrade, str) else ".json")
+    if filename != expected:
+        reasons.append("the file name must be %s" % expected)
+
+
+def _inbox_entry(inbox, attempt):
+    return next((e for e in inbox or []
+                 if isinstance(e, dict) and e.get("id") == attempt), None)
+
+
+def _entry_stage(request, entry, filename, request_sha, attempt, now, inbox, grades):
     if any(e.get("kind") == "withdraw" and e.get("ref") == attempt for e in inbox or []):
-        return None, ["attempt %s was withdrawn" % attempt]
+        return ["attempt %s was withdrawn" % attempt], None
     if _already_handled(grades, attempt):
-        return None, ["attempt %s was %s" % (attempt, "already acknowledged" if ack else "already graded")]
+        label = "already acknowledged" if _is_ack(request) else "already graded"
+        return ["attempt %s was %s" % (attempt, label)], None
     kind = entry.get("kind")
     if kind in NEVER_GRADED:
-        return None, ["a %s entry is never graded" % kind]
+        return ["a %s entry is never graded" % kind], None
     special = kind == "note" or entry.get("task") == "first-try"
-    if ack:
+    if special and not _is_ack(request):
+        return ["a note or first-try attempt is only acknowledged with ack"], None
+    if _is_ack(request):
         if not special:
-            return None, ["ack is only for a note or first-try attempt"]
-        return _ack_event(request, filename, request_sha, attempt, now), []
-    if special:
-        return None, ["a note or first-try attempt is only acknowledged with ack"]
+            return ["ack is only for a note or first-try attempt"], None
+        return [], _ack_event(request, filename, request_sha, attempt, now)
     if kind not in GRADABLE:
-        return None, ["a %s attempt is never graded" % kind]
+        return ["a %s attempt is never graded" % kind], None
+    return [], None
 
-    lines = _attempt_grades(grades, attempt)
-    regrade_of = request.get("regrade_of")
-    if isinstance(regrade_of, str):
-        latest = _latest_grade(lines)
-        if latest is None or latest.get("id") != regrade_of:
-            return None, ["regrade_of must be the latest grade of this attempt"]
-        dispute = any(e.get("kind") == "dispute" and e.get("ref") == regrade_of for e in inbox or [])
-        if not dispute:
-            return None, ["no open dispute for grade %s" % regrade_of]
-        answered = any(g.get("type") == "grade" and g.get("regrade_of") == regrade_of for g in grades or [])
-        if answered:
-            return None, ["the dispute for grade %s is already answered" % regrade_of]
-        if request["grader"].get("session") == (latest.get("grader") or {}).get("session"):
-            return None, ["a regrade needs a different grader session"]
-    elif lines:
-        return None, ["attempt %s already has a grade" % attempt]
 
+def _grade_progress_reasons(request, lines, inbox, grades):
+    if isinstance(request.get("regrade_of"), str):
+        return _regrade_reasons(request, lines, inbox, grades)
+    if lines:
+        return ["attempt %s already has a grade" % request["attempt"]]
+    return []
+
+
+def _regrade_reasons(request, lines, inbox, grades):
+    regrade_of = request["regrade_of"]
+    latest = _latest_grade(lines)
+    if latest is None or latest.get("id") != regrade_of:
+        return ["regrade_of must be the latest grade of this attempt"]
+    dispute = any(e.get("kind") == "dispute" and e.get("ref") == regrade_of for e in inbox or [])
+    if not dispute:
+        return ["no open dispute for grade %s" % regrade_of]
+    answered = any(g.get("type") == "grade" and g.get("regrade_of") == regrade_of for g in grades or [])
+    if answered:
+        return ["the dispute for grade %s is already answered" % regrade_of]
+    if request["grader"].get("session") == (latest.get("grader") or {}).get("session"):
+        return ["a regrade needs a different grader session"]
+    return []
+
+
+def _attempt_content(entry, content_map, kind):
     topic = entry.get("topic")
     tc = content_map.get(topic) if isinstance(topic, str) else None
     if tc is None or tc.graph is None:
-        return None, ["the attempt's topic has no graph.json"]
+        return topic, tc, None, ["the attempt's topic has no graph.json"]
     task = entry.get("task")
     if not isinstance(task, str):
-        return None, ["the attempt has no task"]
+        return topic, tc, task, ["the attempt has no task"]
     if kind in ("answers", "done") and task not in tc.keys:
-        return None, ["the task has no answer key"]
+        return topic, tc, task, ["the task has no answer key"]
+    return topic, tc, task, []
 
-    questions = request.get("questions")
-    stored = []
-    raw = {}
-    passed = False
-    follows = None
+
+def _all_met(stored):
+    return bool(stored) and all(q["outcome"] == "met" for q in stored)
+
+
+def _read_questions(kind, questions, entry, tc, task, state, grades, reasons):
     if kind in ("answers", "done"):
         stored, raw = _answer_questions(questions, task, tc.keys[task], reasons)
-        passed = bool(stored) and all(q["outcome"] == "met" for q in stored)
-    elif kind == "recall":
+        return stored, raw, _all_met(stored), None
+    if kind == "recall":
         stored = _recall_questions(questions, entry, tc, state, reasons)
-        passed = bool(stored) and all(q["outcome"] == "met" for q in stored)
-    else:
-        stored, follows, passed = _follow_up_questions(questions, entry, tc, grades, reasons)
+        return stored, {}, _all_met(stored), None
+    stored, follows, passed = _follow_up_questions(questions, entry, tc, grades, reasons)
+    return stored, {}, passed, follows
 
-    follow_up = None
-    if request.get("follow_up") is not None:
-        asked = request["follow_up"]
-        if kind != "answers":
-            reasons.append("a follow_up is only asked on an answers attempt")
-        elif isinstance(regrade_of, str):
-            reasons.append("a regrade cannot ask a follow_up")
-        else:
-            if set(asked) != {"n", "point", "q"}:
-                reasons.append("follow_up must be {n, point, q}")
-            n = asked.get("n")
-            point = asked.get("point")
-            text = asked.get("q")
-            if type(n) is not int:
-                reasons.append("follow_up.n must be a section number")
-            elif n not in raw:
-                reasons.append("follow_up.n must be a question in the request")
-            elif raw[n].get("unsure") is not True:
-                reasons.append("follow_up.n must be a question marked unsure")
-            if not isinstance(point, str):
-                reasons.append("follow_up.point must be a point id")
-            elif type(n) is int and n in raw and point not in (raw[n].get("points") or {}):
-                reasons.append("follow_up.point must be one of the question's point ids")
-            if not _is_text(text, 200):
-                reasons.append("follow_up.q must be a string of 1-200 characters")
-            if type(n) is int and isinstance(point, str) and _is_text(text, 200):
-                follow_up = {"q": "%s#%d" % (task, n), "point": point, "text": text}
 
-    if reasons:
-        return None, reasons
+def _requested_follow_up(request, kind, raw, task, regrade_of, reasons):
+    asked = request.get("follow_up")
+    if asked is None:
+        return None
+    if kind != "answers":
+        reasons.append("a follow_up is only asked on an answers attempt")
+        return None
+    if isinstance(regrade_of, str):
+        reasons.append("a regrade cannot ask a follow_up")
+        return None
+    return _follow_up_checks(asked, raw, task, reasons)
 
+
+def _follow_up_checks(asked, raw, task, reasons):
+    if set(asked) != {"n", "point", "q"}:
+        reasons.append("follow_up must be {n, point, q}")
+    n = asked.get("n")
+    point = asked.get("point")
+    text = asked.get("q")
+    if type(n) is not int:
+        reasons.append("follow_up.n must be a section number")
+    elif n not in raw:
+        reasons.append("follow_up.n must be a question in the request")
+    elif raw[n].get("unsure") is not True:
+        reasons.append("follow_up.n must be a question marked unsure")
+    if not isinstance(point, str):
+        reasons.append("follow_up.point must be a point id")
+    elif type(n) is int and n in raw and point not in (raw[n].get("points") or {}):
+        reasons.append("follow_up.point must be one of the question's point ids")
+    if not _is_text(text, 200):
+        reasons.append("follow_up.q must be a string of 1-200 characters")
+    if type(n) is int and isinstance(point, str) and _is_text(text, 200):
+        return {"q": "%s#%d" % (task, n), "point": point, "text": text}
+    return None
+
+
+def _grade_event(request, filename, request_sha, entry, topic, task, kind,
+                 state, grades, now, stored, passed, follows, follow_up):
     event = {"type": "grade", "id": "g-" + uuid.uuid4().hex[:10],
              "ts": now.isoformat(timespec="seconds"), "request": filename,
-             "request_sha": request_sha, "attempt": attempt, "answered": entry.get("ts"),
-             "topic": topic, "task": task, "kind": kind,
+             "request_sha": request_sha, "attempt": request["attempt"],
+             "answered": entry.get("ts"), "topic": topic, "task": task,
+             "kind": kind,
              "honor": _effective_honor(entry, state, topic, task, kind, grades),
-             "grader": request["grader"], "title": request["title"], "detail": request["detail"]}
+             "grader": request["grader"], "title": request["title"],
+             "detail": request["detail"]}
+    _add_optional_fields(event, request, follow_up, follows)
+    event["questions"] = stored
+    event["passed"] = passed
+    return event
+
+
+def _add_optional_fields(event, request, follow_up, follows):
     if request.get("record") is not None:
         event["record"] = request["record"]
     if follow_up is not None:
         event["follow_up"] = follow_up
     if follows is not None:
         event["follows"] = follows
-    if isinstance(regrade_of, str):
-        event["regrade_of"] = regrade_of
-    event["questions"] = stored
-    event["passed"] = passed
+    if isinstance(request.get("regrade_of"), str):
+        event["regrade_of"] = request["regrade_of"]
+
+
+def judge(request, filename, request_sha, inbox, state, content_map, grades, now):
+    if not isinstance(request, dict):
+        return None, ["the request must be an object"]
+    reasons = _request_reasons(request, filename)
+    if reasons:
+        return None, reasons
+    attempt = request["attempt"]
+    entry = _inbox_entry(inbox, attempt)
+    if entry is None:
+        return None, ["attempt %s is not in the inbox" % attempt]
+    reasons, event = _entry_stage(
+        request, entry, filename, request_sha, attempt, now, inbox, grades)
+    if reasons:
+        return None, reasons
+    if event is not None:
+        return event, []
+    lines = _attempt_grades(grades, attempt)
+    reasons = _grade_progress_reasons(request, lines, inbox, grades)
+    if reasons:
+        return None, reasons
+    kind = entry.get("kind")
+    topic, tc, task, reasons = _attempt_content(entry, content_map, kind)
+    if reasons:
+        return None, reasons
+    reasons = []
+    stored, raw, passed, follows = _read_questions(
+        kind, request.get("questions"), entry, tc, task, state, grades, reasons)
+    follow_up = _requested_follow_up(
+        request, kind, raw, task, request.get("regrade_of"), reasons)
+    if reasons:
+        return None, reasons
+    event = _grade_event(request, filename, request_sha, entry, topic, task, kind,
+                         state, grades, now, stored, passed, follows, follow_up)
     return event, []
 
 
