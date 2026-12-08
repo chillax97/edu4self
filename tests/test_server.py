@@ -16,10 +16,13 @@ import time
 import unittest
 
 ENGINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(ENGINE, "app")
 CLI = os.path.join(ENGINE, "edu4self")
 sys.path.insert(0, APP)
+sys.path.insert(0, HERE)
 import config  # noqa: E402
+import config_helpers  # noqa: E402
 import server  # noqa: E402
 
 
@@ -299,9 +302,11 @@ class ServerTest(unittest.TestCase):
             self.assertIn(msg, d["error"])
 
     def test_rest_days_default_to_none_and_are_validated(self):
-        self.assertEqual(config.clean_config({})["streak"], {"rest_days": []}, "off unless chosen")
+        self.assertEqual(config.clean_config({})["streak"], config_helpers.section("streak"),
+                         "off unless chosen")
         self.assertEqual(config.clean_config({"streak": {"rest_days": ["sun", "SAT", " sat "]}})["streak"],
-                         {"rest_days": ["sat", "sun"]}, "lowercased, deduplicated, in week order")
+                         config_helpers.section("streak", rest_days=["sat", "sun"]),
+                         "lowercased, deduplicated, in week order")
         self.assertEqual(len(config.clean_config({"streak": {"rest_days": list(config.WEEKDAYS[:6])}})["streak"]["rest_days"]), 6)
         for bad, msg in (("sat", "list"), (["saturday"], "mon, tue"), ([6], "mon, tue"), ([None], "mon, tue"),
                          (list(config.WEEKDAYS), "at least one")):
@@ -325,11 +330,11 @@ class ServerTest(unittest.TestCase):
                            "title": "Missing", "subtitle": "", "autoplay": True}}
         now = config.clean_config(json.loads(json.dumps(saved)))
         self.assertEqual(now["name"], "Ada")
-        self.assertEqual(now["goals"], {"day_minutes": 45, "week_days": 6})
-        self.assertEqual(now["blocks"], saved["blocks"])
-        self.assertEqual(now["water"], {"every": 30})
-        self.assertEqual(now["obsidian"], {"enabled": True, "vault": "notes"})
-        self.assertEqual(now["streak"], {"rest_days": ["sat", "sun"]})
+        self.assertEqual(now["goals"], config_helpers.section("goals", day_minutes=45, week_days=6))
+        self.assertEqual(now["blocks"], config_helpers.section("blocks", **saved["blocks"]))
+        self.assertEqual(now["water"], config_helpers.section("water", every=30))
+        self.assertEqual(now["obsidian"], config_helpers.section("obsidian", enabled=True, vault="notes"))
+        self.assertEqual(now["streak"], config_helpers.section("streak", rest_days=["sat", "sun"]))
         for k in ("music", "view", "theme", "theme_lessons", "room_sounds", "gifts", "bar", "reminders"):
             self.assertNotIn(k, now)
         self.assertEqual(now, config.clean_config(saved))

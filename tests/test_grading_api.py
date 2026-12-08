@@ -17,7 +17,9 @@ ENGINE = os.path.dirname(HERE)
 APP = os.path.join(ENGINE, "app")
 CLI = os.path.join(ENGINE, "edu4self")
 sys.path.insert(0, APP)
+sys.path.insert(0, HERE)
 
+import config_helpers
 import server
 
 FAKE_CLI = r'''#!/usr/bin/env python3
@@ -827,7 +829,7 @@ class ProviderRoutesTest(ServerTestBase):
         code, data, _ = self.request("POST", "/api/config", {"reset": True})
         self.assertEqual(code, 200, data)
         payload = self.config()
-        expected = {"provider": "auto", "fast_model": "", "deep_model": ""}
+        expected = config_helpers.section("llm")
         self.assertEqual(payload["config"]["llm"], expected)
         self.assertEqual(payload["defaults"]["llm"], expected)
 

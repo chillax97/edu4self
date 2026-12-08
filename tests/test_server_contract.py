@@ -20,9 +20,12 @@ import time
 import unittest
 
 ENGINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(ENGINE, "app")
 CLI = os.path.join(ENGINE, "edu4self")
 sys.path.insert(0, APP)
+sys.path.insert(0, HERE)
+import config  # noqa: E402
 import server  # noqa: E402
 
 MAX_BODY = 64 * 1024
@@ -279,8 +282,7 @@ class ServerContractTest(VaultServerTest):
         self.assertEqual(set(d), {"config", "defaults", "error"})
         self.assertIsNone(d["error"])
         self.assertEqual(d["config"]["name"], "Tester")
-        self.assertEqual(set(d["config"]), {"name", "goals", "blocks", "streak", "water",
-                                            "obsidian", "llm"})
+        self.assertEqual(set(d["config"]), set(config.DEFAULT_CONFIG))
         code, bad, _ = self.req("GET", "/api/config", headers={"Origin": "null"})
         self.assertEqual(code, 403)
         self.assertEqual(set(bad), {"error"})

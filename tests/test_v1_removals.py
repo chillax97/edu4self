@@ -19,6 +19,7 @@ VALIDATE_SCRIPT = os.path.join(APP, "validate_state.py")
 sys.path.insert(0, APP)
 sys.path.insert(0, HERE)
 
+import config_helpers  # noqa: E402
 import server  # noqa: E402
 from test_vault_migration import Step7TestBase  # noqa: E402
 
@@ -248,12 +249,12 @@ class ConfigCompatTest(VaultServerMixin, unittest.TestCase):
         self.assertIsNone(payload["error"])
         cfg = payload["config"]
         self.assertEqual(cfg["name"], "Alex")
-        self.assertEqual(cfg["goals"], {"day_minutes": 125, "week_days": 5})
-        self.assertEqual(cfg["water"], {"every": 30})
-        self.assertEqual(cfg["streak"], {"rest_days": ["sat", "sun"]})
+        self.assertEqual(cfg["goals"], config_helpers.section("goals", day_minutes=125, week_days=5))
+        self.assertEqual(cfg["water"], config_helpers.section("water", every=30))
+        self.assertEqual(cfg["streak"], config_helpers.section("streak", rest_days=["sat", "sun"]))
         self.assertEqual(cfg["blocks"]["presets"], [25, 45])
         self.assertEqual(cfg["blocks"]["kinds"][0]["label"], "Deep Study")
-        self.assertEqual(cfg["obsidian"], {"enabled": True, "vault": "study"})
+        self.assertEqual(cfg["obsidian"], config_helpers.section("obsidian", enabled=True, vault="study"))
         for key in REMOVED_CONFIG_KEYS:
             self.assertNotIn(key, cfg)
 
@@ -267,7 +268,7 @@ class ConfigCompatTest(VaultServerMixin, unittest.TestCase):
         for key in REMOVED_CONFIG_KEYS:
             self.assertNotIn(key, on_disk)
         self.assertEqual(on_disk["name"], "Alex")
-        self.assertEqual(on_disk["goals"], {"day_minutes": 125, "week_days": 5})
+        self.assertEqual(on_disk["goals"], config_helpers.section("goals", day_minutes=125, week_days=5))
         self.assertEqual(on_disk["blocks"]["presets"], [25, 45])
 
     def test_v1_config_passes_check(self):
