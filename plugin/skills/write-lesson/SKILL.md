@@ -36,7 +36,8 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    - **Last section, "Exercises (submit these from the dashboard)":** "Close this page first," then
      numbered questions answered from memory: explain, apply, predict. None of them can be answered
      by copying a line of the page.
-   - Words: plain and kind, in the topic's glossary terms. Core words like Lesson 05, Exercises and
+   - Words: follow "Writing for the learner" in PROTOCOL.md, in the topic's glossary terms. Read the
+     page back once and rewrite any sentence you had to read twice. Core words like Lesson 05, Exercises and
      Check answer stay plain.
 4. **Branches**, when they apply:
    - **Exercise with a checker** (code, calculations a script can check): a folder

@@ -25,7 +25,7 @@ checkpoint on one passed lesson, a few units after it. Write it for: $ARGUMENTS
    - **Rules**: from memory, nothing looked up, no running code, no AI, unless the rules say so;
    - **Questions**, numbered;
    - a last line: answer on the dashboard, then press Check answer.
-   Words stay plain. A probe is a measurement, so keep any jokes out; the dashboard supplies the
+   Words follow "Writing for the learner" in PROTOCOL.md. A probe is a measurement, so keep any jokes out; the dashboard supplies the
    page.
 4. **Write the answer key** at `_system/keys/<topic path>/<task-id>.md`, in the format of PROTOCOL.md
    section 7, before any answer exists: per question, one `Skill:` line naming its atom's skill (or

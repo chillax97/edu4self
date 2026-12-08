@@ -6,6 +6,9 @@ argument-hint: "What do you want to learn?"
 
 The learner wants a new topic: $ARGUMENTS
 
+Everything the learner reads follows "Writing for the learner" in
+[PROTOCOL.md](../check-inbox/PROTOCOL.md).
+
 1. **Ask what's missing, one question at a time:** why they want it (a goal with a date beats a
    subject), what they already know, and how much time they have. *Done when you can write the
    mission's Why and Success lines without guessing.*

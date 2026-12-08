@@ -22,7 +22,7 @@ write the plan in `_system/state.json`, which only you write.
 3. The vault's `CLAUDE.md` has the exact check command (`edu4self check --vault …`). Run it after you
    write grade requests and after every edit to `state.json`. It must exit 0 before you reply. Without a
    shell, the dashboard records the requests and runs the check itself.
-4. Reply to the learner with the grading itself: what was right, what wasn't and why, and what's next,
+4. Reply to the learner, written as PROTOCOL.md "Writing for the learner" says, with the grading itself: what was right, what wasn't and why, and what's next,
    with a link to the next task (`http://127.0.0.1:<port>/#submit=<task-id>`).
 
 If the inbox has nothing pending, say so and tell the learner what Up next is.
