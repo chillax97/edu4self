@@ -24,7 +24,6 @@
   --radius-xs: 6px;
   --radius-sm: 9px;
   --radius: 14px;
-  --radius-lg: 20px;
   --radius-pill: 999px;
   --shadow-xs: 0 1px 2px rgba(28, 25, 23, 0.05);
   --shadow-sm: 0 2px 8px rgba(28, 25, 23, 0.06);
@@ -1077,29 +1076,6 @@ textarea {
   background: var(--emerald-soft);
 }
 
-.gate-pill {
-  flex: none;
-  letter-spacing: 0.04em;
-}
-
-.gate-banner[data-level="RED"] .gate-pill {
-  border-color: transparent;
-  background: var(--rose);
-  color: #ffffff;
-}
-
-.gate-banner[data-level="AMBER"] .gate-pill {
-  border-color: transparent;
-  background: var(--amber);
-  color: #ffffff;
-}
-
-.gate-banner[data-level="GREEN"] .gate-pill {
-  border-color: transparent;
-  background: var(--emerald);
-  color: #ffffff;
-}
-
 .gate-copy {
   display: flex;
   flex-direction: column;
@@ -1147,19 +1123,6 @@ textarea {
 
 .journey-progress {
   overflow: hidden;
-}
-
-.journey-progress-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-.journey-progress-head h2 {
-  margin-top: var(--space-1);
-  font-size: var(--text-xl);
 }
 
 .milestone-lanes {
@@ -2064,10 +2027,6 @@ textarea {
 
   .gate-banner {
     padding: var(--space-2) var(--space-3);
-  }
-
-  .journey-progress-head h2 {
-    font-size: var(--text-lg);
   }
 
   .milestone-lane-head {
