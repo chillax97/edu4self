@@ -50,14 +50,26 @@ export function GradeChecklist({ grade, labels }: { grade: GradeRecord; labels?:
               <div>
                 <strong>{label}</strong>
               </div>
-              {points.length > 0 && (
-                <div className="muted" data-testid="grade-points">
-                  {metPoints} of {points.length} points met
+              {(points.length > 0 || question.errors.length > 0) && (
+                <div className="muted">
+                  {points.length > 0 && (
+                    <span data-testid="grade-points">
+                      {metPoints} of {points.length} points met
+                    </span>
+                  )}
+                  {points.length > 0 && question.errors.length > 0 && " · "}
+                  {question.errors.length > 0 && (
+                    <span data-testid="grade-error-count">
+                      {question.errors.length === 1 ? "1 wrong claim" : `${question.errors.length} wrong claims`}
+                    </span>
+                  )}
                 </div>
               )}
-              {question.errors.length > 0 && (
-                <div className="muted">{question.errors.join(" · ")}</div>
-              )}
+              {question.errors.map((error, errorIndex) => (
+                <div className="muted" key={`error-${errorIndex}`} data-testid="grade-error">
+                  <strong>Wrong:</strong> {error}
+                </div>
+              ))}
               {missing.map(([point, text]) => (
                 <div className="muted" key={point} data-testid="grade-missing">
                   {text}

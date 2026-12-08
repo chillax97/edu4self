@@ -355,6 +355,7 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     parts.append("- A missing required point, a skipped part or any error is a plain not-yet: unsure false.")
     parts.append("- A follow-up reply, a recall attempt and a done attempt never ask a follow-up.")
     parts.append('- Never include "passed", "outcome", "skill" or "level" anywhere.')
+    parts.append('- Write "detail", every "missing" note and every error to the learner as "you". Never write "he", "she", "they" or "the learner" about them.')
     if kind == "recall":
         parts.append('Return one question item per recall id, using "recall": <id> instead of "n".')
         for rid, task, number in (recall_map or []):
