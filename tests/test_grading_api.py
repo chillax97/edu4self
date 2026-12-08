@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.dirname(HERE)
@@ -488,7 +489,8 @@ class ServerTestBase(VaultServerMixin, EnvMixin, unittest.TestCase):
         state = read_json(os.path.join(self.vault, "_system", "state.json"))
         topic = next(item for item in state["topics"] if item.get("id") == "how-learning-works")
         task = next(item for item in topic["queue"] if item.get("id") == "hlw-lesson-01")
-        return {label: "Answer from memory: " + label for label in task["submit"]["fields"]}
+        tag = uuid.uuid4().hex[:6]
+        return {label: "Answer from memory (%s): %s" % (tag, label) for label in task["submit"]["fields"]}
 
     def submit_answers(self):
         body = {

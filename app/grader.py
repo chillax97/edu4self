@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import uuid
@@ -183,7 +184,7 @@ def _fast_model(cfg, provider):
     fast = llm_cfg.get("fast_model") if isinstance(llm_cfg, dict) else ""
     fast = fast if isinstance(fast, str) else ""
     if provider == "claude" and not fast:
-        fast = "haiku"
+        fast = "sonnet"
     return fast
 
 
@@ -293,10 +294,20 @@ def _open_sections_line(key_text):
     return "Open sections: " + ", ".join(str(n) for n in numbers) if numbers else None
 
 
+WRITING_RULES = [
+    "How to write every sentence the learner reads (title, detail, missing notes, errors, follow-up and replies):",
+    "- Plain, everyday English. Short sentences, one idea each. Common words over jargon; when a term is needed, explain it in a few words.",
+    "- Speak to the learner as \"you\", in active voice. Keep the friendly tone of the lesson.",
+    "- Name the concrete thing: which part of the answer, which fact, which number.",
+    "- No dashes or arrows: use a period or a comma. No filler, no praise openers, no hedging, no metaphors.",
+    "- Never show point ids such as 4a or 2c, and never say \"section\". Say \"question 4\" and name the point in words.",
+]
+
 OPEN_RULES = [
     "- An open section has no single right answer. Its Criteria are qualities a good answer has, and its Reference lists facts the answer may draw on; the learner may know more than the Reference.",
     "- In an open section, judge each criterion with judgment: any sound route, reason or example meets it, including ones the Reference does not mention. Never set a criterion false because the answer took a different route than the Reference.",
     "- In an open section, a claim is an error only when it clearly contradicts a Reference line or is plainly false. Write such an error as the claim, then the Reference fact it contradicts.",
+    "- In an open section, when the answer arguably meets a criterion, set it true. Set it false only when you can name what is missing.",
 ]
 
 
@@ -364,6 +375,7 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
         parts.append("Return exactly one question item for the follow-up section.")
     else:
         parts.append("Return one question item per section of the answer key, in section order.")
+    parts.extend(WRITING_RULES)
     parts.append('Return ONLY a JSON object with "title" (short), "detail" (short feedback), "questions" and "follow_up".')
     if retry_reasons:
         parts.append("Your previous JSON was rejected for these reasons — fix them and return ONLY valid JSON:\n- "
@@ -408,6 +420,7 @@ def _build_socratic_prompt(entry, message, history, grade, key_text):
         for turn in history:
             parts.append("%s: %s" % (turn.get("role"), turn.get("text")))
     parts.append("Learner's message: %s" % message)
+    parts.extend(WRITING_RULES)
     parts.append('Reply with ONLY JSON: {"probe": "<your reply: at most three short sentences, ending in at most one question>", "done": false}. Set "done" true only when nothing is left to discuss; the engine also ends after the second turn.')
     return "\n".join(parts)
 
@@ -441,6 +454,44 @@ def _recall_context(vault, state, tc, entry, topic_path):
             if text:
                 texts.append(text)
     return items, "\n\n".join(texts), mapping
+
+
+def _basis(key_text, trace_text):
+    return hashlib.sha1(((key_text or "") + "\n" + (trace_text or "")).encode("utf-8")).hexdigest()
+
+
+def _reusable_grade(grades, inbox, entry, basis):
+    by_id = {e.get("id"): e for e in inbox if isinstance(e, dict)}
+    for grade in reversed(grades):
+        if not isinstance(grade, dict) or grade.get("type") != "grade" or grade.get("basis") != basis:
+            continue
+        if (grade.get("topic"), grade.get("task"), grade.get("kind")) != (entry.get("topic"), entry.get("task"), entry.get("kind")):
+            continue
+        earlier = by_id.get(grade.get("attempt"))
+        if isinstance(earlier, dict) and earlier.get("fields") == entry.get("fields") and earlier.get("calc") == entry.get("calc"):
+            return grade
+    return None
+
+
+def _reuse_request(grade, attempt_id, basis):
+    questions = []
+    for item in grade.get("questions") or []:
+        _, number = _split_key(item.get("q"))
+        question = {"n": number, "points": item.get("points") or {}, "errors": item.get("errors") or [],
+                    "unsure": item.get("outcome") == "unsure"}
+        if item.get("missing"):
+            question["missing"] = item["missing"]
+        questions.append(question)
+    request = {"attempt": attempt_id, "title": grade.get("title"), "detail": grade.get("detail") or "",
+               "questions": questions, "basis": basis, "reused": grade.get("id"),
+               "grader": dict(grade.get("grader") or {}, session="reuse-" + str(grade.get("id")))}
+    follow = grade.get("follow_up")
+    if isinstance(follow, dict):
+        _, number = _split_key(follow.get("q"))
+        request["follow_up"] = {"n": number, "point": follow.get("point"), "q": follow.get("text")}
+    else:
+        request["follow_up"] = None
+    return request
 
 
 def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
@@ -512,6 +563,14 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
         keys = tc.keys if tc is not None else {}
         sections = list(keys.get(task, []))
         key_text = _read_key_text(vault, topic_path, task)
+    basis = _basis(key_text, trace_text)
+    if kind not in ("follow-up", "recall"):
+        earlier = _reusable_grade(grades, inbox, entry, basis)
+        if earlier is not None:
+            event, reasons = evidence.record_grade(vault, _reuse_request(earlier, attempt_id, basis), now)
+            if not reasons:
+                updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
+                return {"grade": event, "progress": progress.project(state, content_map, inbox, updated, now)}
     schema = _grade_schema(kind, sections, recall_items if kind == "recall" else None)
     complete_fn = complete or (lambda prompt, body: llm.complete_json(provider, prompt, body, model=model, env=env))
     last_reasons = []
@@ -527,6 +586,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
         request = dict(data) if isinstance(data, dict) else {}
         request["attempt"] = attempt_id
         request["grader"] = grader
+        request["basis"] = basis
         if request.get("follow_up") is None and kind != "answers":
             request.pop("follow_up", None)
         event, reasons = evidence.record_grade(vault, request, now)

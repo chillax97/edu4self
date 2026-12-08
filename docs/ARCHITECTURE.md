@@ -105,7 +105,7 @@ All routes require `Host: 127.0.0.1:<port>` or `localhost:<port>`. POSTs from an
 
 1. **Fast tier (`complete_json`)** — synchronous, stateless, zero tools, strict JSON Schema, used by
    `POST /api/grade` and `POST /api/socratic`:
-   - `claude`: `claude -p --tools "" --output-format json --json-schema <schema> --no-session-persistence --setting-sources "" --strict-mcp-config --model <fast|haiku>`
+   - `claude`: `claude -p --tools "" --output-format json --json-schema <schema> --no-session-persistence --setting-sources "" --strict-mcp-config --model <fast|sonnet>`
    - `codex`: `codex exec - --sandbox read-only --ephemeral --skip-git-repo-check --ignore-user-config --output-schema <file> -o <file>`
    - `gemini`: `gemini -p <prompt> -o json --approval-mode plan`
    - `api`: direct OpenAI-compatible or Anthropic HTTP POST via stdlib `urllib.request`.

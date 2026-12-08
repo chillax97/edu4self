@@ -25,6 +25,23 @@ edit `config.json` only when the learner asks for a settings change, and must th
 
 Levels, passes and what's due are computed by the engine from grades; you never write them.
 
+## Writing for the learner
+
+Everything the learner reads follows these rules: lesson pages, probes, exercises, hints, grades and
+their feedback, follow-up questions, coach notes, the `why` and `fields` text in `state.json`, plans and
+replies. Keep the lesson's warmth and its voice; make every sentence easy to read on the first pass.
+
+- Plain, everyday English. Short sentences, one idea each. Use the common word over the fancy one.
+- Explain a term the first time it appears, in a few words. Use one name for one thing.
+- Talk to the learner as "you", in active voice.
+- Be concrete: name the part of the answer, the fact or the number. Cut any sentence that could sit
+  unchanged in another lesson.
+- No em dashes, en dashes or arrows: use a period or a comma. A colon goes only before a list or an
+  example.
+- No filler, no praise openers, at most one hedge, no closing pleasantries. No metaphor or slogan where a
+  literal phrase exists, and that includes names: a skill or a section is named by what it is.
+- Read the text back once before it ships, and rewrite any sentence you had to read twice.
+
 ## 1. "check my inbox"
 
 When the learner says **"check my inbox"** (or at the start of any teaching session):
@@ -81,10 +98,12 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
    **A task without a key** cannot be graded: the engine refuses the request. Write the key from the
    task's page first (section 7), before you read the answer, then grade against it.
    **The pass rule.** The engine computes the pass from your checklist. A question is met when every
-   point is `true` and `errors` is empty. An attempt passes when every question is met. So never adjust
+   point is `true` and `errors` is empty. A task of
+   answers passes when every question has been met, in this attempt or an earlier one graded against the
+   same key: a met question stays met, so the learner only fixes what is still missing. So never adjust
    the checklist to fit the grade you had in mind. If your feedback names a missing required point or an
-   error, it is not a pass, however close it is: say exactly what is missing or wrong, and the learner
-   tries again (the task stays open, or a redo comes next). "Mostly right", "a small slip" and "to make
+   error, that question is not met, however close it is: say exactly what is missing or wrong, and the
+   learner tries again (the task stays open, or a redo comes next). "Mostly right", "a small slip" and "to make
    it complete, add..." all mean not yet. On a task with several questions, say which ones were met.
    Wording, spelling, length and style never cost a pass, and nothing the key lists as not required
    does; missing substance does. When you can't tell whether a point is there, it isn't a pass yet: that
@@ -375,7 +394,8 @@ The old grades stay in the history and count for nothing until the skills are ch
 - Every file has one writer (the table at the top). If something on the dashboard is wrong, fix the
   file you own: the plan, a key, the skill map, or a new request.
 - Evidence means demonstrated ability. Reading, time spent and "I understand now" are not evidence.
-- A pass needs every required point and no error. A grade that names a gap or an error is not a pass.
+- A question is met only with every required point and no error. A grade that names a gap or an error
+  doesn't meet that question. Once met against the current key, a question stays met for its task.
   The engine computes the pass from your checklist, so the checklist must say what your feedback says.
 - Same meaning counts. A point said in other words, or framed differently from the lecture or the key,
   is met. Failing a right answer for its wording is a grading error.

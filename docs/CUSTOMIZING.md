@@ -40,7 +40,7 @@ Each kind is `{"id": "practice", "label": "Practice", "color": "mock", "minutes"
 
 ### Grading models
 
-`llm.provider` picks the agent that grades answers. `auto` uses the first ready one among Claude Code, Codex CLI, Gemini CLI and an API key, in that order. You can pin one provider here or in Settings. `llm.fast_model` names the model used to grade answers; leave it empty to use the provider's default, which is haiku for Claude Code. `llm.deep_model` names the model Claude Code uses when the author panel writes lessons and probes; leave it empty for Claude Code's default.
+`llm.provider` picks the agent that grades answers. `auto` uses the first ready one among Claude Code, Codex CLI, Gemini CLI and an API key, in that order. You can pin one provider here or in Settings. `llm.fast_model` names the model used to grade answers; leave it empty to use the provider's default, which is sonnet for Claude Code. `llm.deep_model` names the model Claude Code uses when the author panel writes lessons and probes; leave it empty for Claude Code's default.
 
 The dashboard's Author panel needs Claude Code. With Codex CLI or Gemini CLI, run the agent in the vault folder to write lessons; it reads the vault's `AGENTS.md`. An API key only grades answers.
 

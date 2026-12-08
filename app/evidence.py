@@ -495,14 +495,43 @@ def _all_met(stored):
     return bool(stored) and all(q["outcome"] == "met" for q in stored)
 
 
-def _read_questions(kind, questions, entry, tc, task, state, grades, reasons):
-    if kind in ("answers", "done"):
+def _met_before(grades, topic, task, basis):
+    met = set()
+    for grade in grades or []:
+        if not isinstance(grade, dict) or grade.get("type") != "grade":
+            continue
+        if grade.get("topic") != topic or grade.get("task") != task:
+            continue
+        if grade.get("basis") not in (None, basis):
+            continue
+        for question in grade.get("questions") or []:
+            if isinstance(question, dict) and question.get("outcome") == "met":
+                met.add(question.get("q"))
+    return met
+
+
+def _task_passed(stored, tc, task, topic, grades, basis):
+    sections = ["%s#%d" % (task, section.n) for section in tc.keys.get(task) or []]
+    met = _met_before(grades, topic, task, basis)
+    met.update(q.get("q") for q in stored if q.get("outcome") == "met")
+    return bool(sections) and all(section in met for section in sections)
+
+
+def _read_questions(kind, questions, entry, tc, task, state, grades, reasons, basis=None):
+    if kind == "answers":
+        stored, raw = _answer_questions(questions, task, tc.keys[task], reasons)
+        return stored, raw, _task_passed(stored, tc, task, entry.get("topic"), grades, basis), None
+    if kind == "done":
         stored, raw = _answer_questions(questions, task, tc.keys[task], reasons)
         return stored, raw, _all_met(stored), None
     if kind == "recall":
         stored = _recall_questions(questions, entry, tc, state, reasons)
         return stored, {}, _all_met(stored), None
     stored, follows, passed = _follow_up_questions(questions, entry, tc, grades, reasons)
+    if stored and not passed:
+        task_id, _ = _split_key(stored[0].get("q"))
+        if task_id in tc.keys:
+            passed = _task_passed(stored, tc, task_id, entry.get("topic"), grades, basis)
     return stored, {}, passed, follows
 
 
@@ -567,6 +596,10 @@ def _add_optional_fields(event, request, follow_up, follows):
         event["follows"] = follows
     if isinstance(request.get("regrade_of"), str):
         event["regrade_of"] = request["regrade_of"]
+    if isinstance(request.get("basis"), str):
+        event["basis"] = request["basis"]
+    if isinstance(request.get("reused"), str):
+        event["reused"] = request["reused"]
 
 
 def judge(request, filename, request_sha, inbox, state, content_map, grades, now):
@@ -595,7 +628,8 @@ def judge(request, filename, request_sha, inbox, state, content_map, grades, now
         return None, reasons
     reasons = []
     stored, raw, passed, follows = _read_questions(
-        kind, request.get("questions"), entry, tc, task, state, grades, reasons)
+        kind, request.get("questions"), entry, tc, task, state, grades, reasons,
+        basis=request.get("basis") if isinstance(request.get("basis"), str) else None)
     follow_up = _requested_follow_up(
         request, kind, raw, task, request.get("regrade_of"), reasons)
     if reasons:
