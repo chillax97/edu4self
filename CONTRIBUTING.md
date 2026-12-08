@@ -6,9 +6,11 @@ Thanks for wanting to help. edu4self is deliberately small. Good contributions k
 
 - **No new runtime dependencies.** Python standard library on the server, plain JavaScript and CSS on
   the page, no build step. Development-only tools (the browser tests) are fine.
-- **Local-first.** Nothing may call the network at runtime or load third-party assets. The one exception is
-  `./edu4self doctor` asking `api.github.com` for the newest release number (no data about the user is sent,
-  2 s timeout, silent offline, off with `EDU4SELF_NO_UPDATE_CHECK=1`).
+- **Local-first.** Nothing may call the network at runtime or load third-party assets. There are two
+  exceptions. Grading calls the provider the learner named in `~/.config/edu4self/llm.json`, only when that
+  file holds an API key. `./edu4self doctor` asks `api.github.com` for the newest release number (no data
+  about the user is sent, 2 s timeout, silent offline, off with `EDU4SELF_NO_UPDATE_CHECK=1`).
+  `tests/test_architecture.py` lists every function that may open a connection.
 - **One writer per file.** `state.json` belongs to the tutor, the logs to the server, `config.json` to
   Settings. New data gets a clear owner.
 - **Proof stays proof.** Nothing may let time spent, clicks or self-reports count as evidence.
