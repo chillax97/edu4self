@@ -1,3 +1,4 @@
+"""The v1 to v2 vault contract: schema 2 rules, migration at startup, and the helpers that moved out of server.py."""
 import http.client
 import json
 import os
@@ -541,37 +542,6 @@ class Step7TestBase(unittest.TestCase):
         return vault
 
 
-class OverruleRemovedTest(Step7TestBase):
-    def test_cli_check_overrule_exits_2_as_unrecognized(self):
-        vault = self.fresh_init_vault(name="overrule-cli")
-        state_path = os.path.join(vault, "_system", "state.json")
-        before = read_bytes(state_path)
-
-        res = self.run_cli("check", "--overrule", "--vault", vault)
-        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
-        self.assertIn("--overrule", res.stdout + res.stderr)
-        self.assertEqual(read_bytes(state_path), before)
-
-    def test_validate_state_overrule_exits_nonzero_and_never_modifies_state(self):
-        for label, builder in (("schema2", self.build_schema2_vault), ("schema1", self.build_schema1_fixture)):
-            with self.subTest(vault=label):
-                vault = builder(name=f"overrule-script-{label}")
-                state_path = os.path.join(vault, "_system", "state.json")
-                before = read_bytes(state_path)
-
-                res = subprocess.run(
-                    [sys.executable, VALIDATE_SCRIPT, vault, "--overrule"],
-                    env=self.env,
-                    stdin=subprocess.DEVNULL,
-                    timeout=60,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    encoding="utf-8",
-                )
-                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
-                self.assertEqual(read_bytes(state_path), before)
-
-
 class Schema2OnlyValidationTest(Step7TestBase):
     def test_schema1_state_fails_check_requiring_schema_2(self):
         vault = self.build_schema1_fixture(name="check-s1")
@@ -1031,21 +1001,6 @@ class CompareLegacyGradesOnlyTest(Step7TestBase):
         out = res.stdout
         self.assertNotIn("old 2", out)
         self.assertNotIn("old 1", out)
-
-
-class StaticStructuralChecksTest(unittest.TestCase):
-    def test_no_runtime_python_file_or_cli_references_overrule(self):
-        migrate_path = os.path.abspath(os.path.join(APP, "migrate.py"))
-        targets = [CLI]
-        for dirpath, _, filenames in os.walk(APP):
-            for fn in sorted(filenames):
-                if fn.endswith(".py"):
-                    full = os.path.abspath(os.path.join(dirpath, fn))
-                    if full != migrate_path:
-                        targets.append(full)
-
-        offenders = [path for path in targets if "--overrule" in read_text(path)]
-        self.assertEqual(offenders, [], f"unexpected --overrule reference in: {offenders}")
 
 
 if __name__ == "__main__":

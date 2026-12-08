@@ -78,7 +78,7 @@ Work test-first in a throwaway vault (`./edu4self init /tmp/x --name Dev --port 
 real one. Done when all suites pass:
 
     python3 -m unittest discover -s tests
-    node web/e2e/phase3.spec.mjs && node web/e2e/ui-polish.spec.mjs
+    node web/e2e/end-to-end.spec.mjs && node web/e2e/accessibility.spec.mjs
     cd web && npm ci && npm run typecheck && npm test
 
 While working, run only the changed test file; run the full suite before a push.

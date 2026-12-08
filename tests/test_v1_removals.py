@@ -1,3 +1,4 @@
+"""What v2 removed stays removed: the old routes, config keys and --overrule."""
 import datetime
 import http.client
 import json
@@ -10,12 +11,16 @@ import tempfile
 import threading
 import unittest
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ENGINE, "app")
 CLI = os.path.join(ENGINE, "edu4self")
+VALIDATE_SCRIPT = os.path.join(APP, "validate_state.py")
 sys.path.insert(0, APP)
+sys.path.insert(0, HERE)
 
-import server
+import server  # noqa: E402
+from test_vault_migration import Step7TestBase  # noqa: E402
 
 REMOVED_CONFIG_KEYS = ("view", "theme", "theme_lessons", "room_sounds", "gifts", "reminders", "bar", "music")
 
@@ -54,6 +59,16 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def read_bytes(path):
+    with open(path, "rb") as fh:
+        return fh.read()
 
 
 def read_json(path):
@@ -367,6 +382,52 @@ class CliAfterPhase1Test(unittest.TestCase):
         write_json(path, state)
         r = run_cli(["check", "--vault", vault], self.env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class OverruleRemovedTest(Step7TestBase):
+    def test_cli_check_overrule_exits_2_as_unrecognized(self):
+        vault = self.fresh_init_vault(name="overrule-cli")
+        state_path = os.path.join(vault, "_system", "state.json")
+        before = read_bytes(state_path)
+
+        res = self.run_cli("check", "--overrule", "--vault", vault)
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn("--overrule", res.stdout + res.stderr)
+        self.assertEqual(read_bytes(state_path), before)
+
+    def test_validate_state_overrule_exits_nonzero_and_never_modifies_state(self):
+        for label, builder in (("schema2", self.build_schema2_vault), ("schema1", self.build_schema1_fixture)):
+            with self.subTest(vault=label):
+                vault = builder(name=f"overrule-script-{label}")
+                state_path = os.path.join(vault, "_system", "state.json")
+                before = read_bytes(state_path)
+
+                res = subprocess.run(
+                    [sys.executable, VALIDATE_SCRIPT, vault, "--overrule"],
+                    env=self.env,
+                    stdin=subprocess.DEVNULL,
+                    timeout=60,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    encoding="utf-8",
+                )
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertEqual(read_bytes(state_path), before)
+
+
+class StaticStructuralChecksTest(unittest.TestCase):
+    def test_no_runtime_python_file_or_cli_references_overrule(self):
+        migrate_path = os.path.abspath(os.path.join(APP, "migrate.py"))
+        targets = [CLI]
+        for dirpath, _, filenames in os.walk(APP):
+            for fn in sorted(filenames):
+                if fn.endswith(".py"):
+                    full = os.path.abspath(os.path.join(dirpath, fn))
+                    if full != migrate_path:
+                        targets.append(full)
+
+        offenders = [path for path in targets if "--overrule" in read_text(path)]
+        self.assertEqual(offenders, [], f"unexpected --overrule reference in: {offenders}")
 
 
 if __name__ == "__main__":

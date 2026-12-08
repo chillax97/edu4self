@@ -156,5 +156,5 @@ See [SECURITY.md](../SECURITY.md) to report a problem.
   MCP, CLI, and migration. Zero external dependencies.
 - `cd web && npm run typecheck && npm test`: strict TypeScript check and Vitest pure-TS tests for
   the recursive-descent formula evaluator, `faded` step checks, and vertical Skill Map DAG layout.
-- `node web/e2e/phase3.spec.mjs`: real Chromium Playwright e2e suite against `python3 edu4self serve`
+- `node web/e2e/end-to-end.spec.mjs`: real Chromium Playwright e2e suite against `python3 edu4self serve`
   (zero Vite dev server) on both fresh vaults and legacy vaults.

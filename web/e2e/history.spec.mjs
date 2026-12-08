@@ -594,7 +594,7 @@ const TEST_NAMES = [
 ];
 
 async function main() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-e2e-w6-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-history-'));
   let browser = null;
   let env = null;
   let setupError = null;

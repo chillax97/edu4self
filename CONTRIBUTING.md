@@ -39,7 +39,7 @@ Run all suites before opening a pull request:
 
 ```sh
 python3 -m unittest discover -s tests            # server, validators, CLI (no dependencies)
-node web/e2e/phase3.spec.mjs && node web/e2e/ui-polish.spec.mjs  # browser tests, from the repo root
+node web/e2e/end-to-end.spec.mjs && node web/e2e/accessibility.spec.mjs  # browser tests, from the repo root
 cd web && npm ci && npm run typecheck && npm test # dashboard unit tests
 ```
 

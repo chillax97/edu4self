@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""W4 behavior checks: the calculator flag on payloads, and grading a task with no answer key.
+"""Grading edge cases: the calculator flag on payloads, and grading a task with no answer key.
 
-Standard library only: python3 -m unittest discover -s tests, or python3 tests/test_bp_w4.py.
+Standard library only: python3 -m unittest discover -s tests, or python3 tests/test_grading_edge_cases.py.
 The server runs on a fresh vault made by `edu4self init`, with a fake claude CLI that records every
 call, so "no model call" is observable rather than assumed.
 """

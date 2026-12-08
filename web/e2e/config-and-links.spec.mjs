@@ -428,7 +428,7 @@ const TESTS = [
 ];
 
 async function main() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-e2e-w11-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-config-and-links-'));
   let browser = null;
   let env = null;
   let setupError = null;

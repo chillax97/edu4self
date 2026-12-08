@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -331,6 +332,43 @@ class UpdateHintTest(unittest.TestCase):
         _, with_update = self.doctor("v99.0.0")
         self.assertEqual(with_update.count("to fix"), text.count("to fix"))
         self.assertEqual([l for l in with_update.splitlines() if "to fix" in l], [l for l in text.splitlines() if "to fix" in l])
+
+
+
+class SetupAgentTest(unittest.TestCase):
+    """setup names the coding agent it did find, and does not ask for Claude when Codex is installed."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="edu4self-agent-")
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        windows = os.name == "nt"
+        codex = os.path.join(self.bin, "codex.cmd" if windows else "codex")
+        with open(codex, "w", encoding="utf-8") as fh:
+            fh.write("@exit 0\n" if windows else "#!/bin/sh\nexit 0\n")
+        os.chmod(codex, os.stat(codex).st_mode | stat.S_IXUSR)
+        self.env = dict(os.environ)
+        self.env.update(PATH=self.bin, HOME=self.tmp,
+                        EDU4SELF_CONFIG_HOME=os.path.join(self.tmp, "cfg"),
+                        EDU4SELF_NO_UPDATE_CHECK="1")
+        for key in ("EDU4SELF_CLAUDE", "EDU4SELF_CODEX", "EDU4SELF_GEMINI", "EDU4SELF_LLM_CONFIG",
+                    "EDU4SELF_VAULT", "EDU4SELF_PORT"):
+            self.env.pop(key, None)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_setup_with_only_codex_does_not_ask_for_claude(self):
+        vault = os.path.join(self.tmp, "vault")
+        r = subprocess.run(
+            [sys.executable, CLI, "setup", "--vault", vault, "--name", "Kim", "--port", "51234",
+             "--no-service", "--no-open", "--no-plugin"],
+            env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            encoding="utf-8", timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("Claude Code is needed", r.stdout)
+        self.assertIn("codex", r.stdout)
+        self.assertIn("&& codex", r.stdout)
 
 
 if __name__ == "__main__":

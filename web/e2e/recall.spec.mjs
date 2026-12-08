@@ -600,7 +600,7 @@ const TEST_NAMES = [
 ];
 
 async function main() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-bp-s2b-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-recall-'));
   let browser = null;
   let env = null;
   let setupError = null;

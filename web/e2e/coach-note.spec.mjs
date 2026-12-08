@@ -533,7 +533,7 @@ const CHECKS = [
 ];
 
 async function main() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-e2e-s4-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-coach-note-'));
   let browser = null;
   let env = null;
   let setupError = null;

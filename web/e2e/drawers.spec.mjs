@@ -521,7 +521,7 @@ const TESTS = [
 ];
 
 async function main() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-bp-w10-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-drawers-'));
   let browser = null;
   let env = null;
   let setupError = null;

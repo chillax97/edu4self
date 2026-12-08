@@ -448,7 +448,7 @@ const CHECKS = [
 ];
 
 async function main() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-e2e-s2a-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-session-start-'));
   let browser = null;
   let env = null;
   let setupError = null;

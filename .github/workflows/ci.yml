@@ -139,10 +139,10 @@ jobs:
         working-directory: web
       - name: Locate Chrome
         run: echo "E2E_CHROMIUM=$(command -v google-chrome || command -v google-chrome-stable)" >> "$GITHUB_ENV"
-      - name: Phase 3 browser tests
-        run: node web/e2e/phase3.spec.mjs
-      - name: UI polish browser tests
-        run: node web/e2e/ui-polish.spec.mjs
+      - name: End-to-end browser tests
+        run: node web/e2e/end-to-end.spec.mjs
+      - name: Accessibility browser tests
+        run: node web/e2e/accessibility.spec.mjs
 
   browser-windows:
     name: browser tests (Chrome, Windows)
@@ -163,12 +163,12 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
         working-directory: web
-      - name: Phase 3 browser tests
+      - name: End-to-end browser tests
         env:
           E2E_SCREENSHOT_DIR: ${{ github.workspace }}/e2e-artifacts
-        run: node web/e2e/phase3.spec.mjs
-      - name: UI polish browser tests
-        run: node web/e2e/ui-polish.spec.mjs
+        run: node web/e2e/end-to-end.spec.mjs
+      - name: Accessibility browser tests
+        run: node web/e2e/accessibility.spec.mjs
       - name: Keep screenshots of failed clicks
         if: always()
         uses: actions/upload-artifact@v4

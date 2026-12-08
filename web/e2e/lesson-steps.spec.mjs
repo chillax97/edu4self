@@ -560,7 +560,7 @@ const CHECKS = [
 ];
 
 async function main() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-e2e-s6-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-lesson-steps-'));
   let browser = null;
   let env = null;
   let setupError = null;

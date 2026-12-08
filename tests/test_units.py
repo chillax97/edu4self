@@ -1,3 +1,4 @@
+"""Structured units: the schema, /api/unit, derived graphs and the sandboxed vault embed."""
 import http.client
 import json
 import os

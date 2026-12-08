@@ -92,7 +92,7 @@ out({
   type: "result",
   subtype: "success",
   is_error: false,
-  session_id: "bp-s1-e2e",
+  session_id: "grading-results-e2e",
   modelUsage: { "fake-model": {} },
   structured_output: structured
 });
@@ -457,7 +457,7 @@ async function missingLines(browser, root, env) {
 }
 
 async function main() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-bp-s1-e2e-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-grading-results-'));
   let browser = null;
   let env = null;
   let setupError = null;

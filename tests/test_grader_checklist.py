@@ -1,3 +1,4 @@
+"""The grader checklist: missed points stay separate, the prompt asks for them, and the protocol copies match."""
 import json
 import os
 import re

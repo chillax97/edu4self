@@ -527,7 +527,7 @@ const TESTS = [
 ];
 
 async function main() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-bp-w7-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-toasts-'));
   let browser = null;
   let env = null;
   let setupError = null;

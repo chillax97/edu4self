@@ -489,7 +489,7 @@ const CHECKS = [
 const TEST_NAMES = CHECKS.map(([name]) => name);
 
 async function main() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-e2e-w2-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-hints-attempts-'));
   let browser = null;
   let env = null;
   let setupError = null;

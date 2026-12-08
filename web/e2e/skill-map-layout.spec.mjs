@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-// The harness below mirrors web/e2e/ui-polish.spec.mjs. That file runs its whole
+// The harness below mirrors web/e2e/accessibility.spec.mjs. That file runs its whole
 // suite on import and exports nothing, so its helpers cannot be imported here.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');

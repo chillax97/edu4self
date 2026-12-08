@@ -589,7 +589,7 @@ const CHECKS = [
 ];
 
 async function main() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-w13-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-lesson-frame-'));
   let browser = null;
   let server = null;
   let setupError = null;
@@ -640,7 +640,7 @@ async function main() {
   if (browser) await browser.close().catch(() => {});
   if (server) await stopServer(server);
   fs.rmSync(root, { recursive: true, force: true });
-  console.log(path.join(HERE, 'bp-w13.spec.mjs'));
+  console.log(path.join(HERE, 'lesson-frame.spec.mjs'));
   console.log(passed + '/' + CHECKS.length + ' PASS');
   if (passed !== CHECKS.length) process.exitCode = 1;
 }

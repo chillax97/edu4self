@@ -17,6 +17,41 @@ const GATE_LABEL = 'Interview in ~5 days';
 const UNLOCK_TEXT = 'Opens a few days after lesson 01 is graded. Ask Claude then.';
 const TAGLINE = 'The example topic: why recall beats rereading, and how this dashboard uses that.';
 
+const GATE_SENTENCE = 'Pass the day-5 full mock interview';
+
+const MILESTONES = [
+  {
+    id: 'M1',
+    title: 'Study like the research says',
+    goal: 'Explain storage vs retrieval strength without notes',
+    estimate: 'Day 2',
+    day: 'Day 2',
+    status: 'active',
+    steps: [
+      { title: 'Lesson 01: retrieval beats rereading', done: true },
+      { title: 'Probe: how you study now', done: false, current: true },
+    ],
+  },
+  {
+    id: 'M2',
+    title: 'Teach it back',
+    goal: 'Explain the idea to a friend without notes',
+    estimate: 'Day 5',
+    day: 'Day 5',
+    status: 'locked',
+    steps: [{ title: 'Recall check, a few days later', done: false }],
+  },
+  {
+    id: 'M3',
+    title: 'Go deeper',
+    goal: 'Read one source and summarise it',
+    estimate: 'Day 9',
+    day: 'Day 9',
+    status: 'locked',
+    steps: [],
+  },
+];
+
 const FAKE_SOURCE = `
 import { writeSync } from "node:fs";
 const args = process.argv.slice(2);
@@ -464,6 +499,105 @@ function unlinkedFixture(vault) {
       { id: 'u-a', kind: 'reading', status: 'done', label: 'A', title: 'Done task' },
       { id: 'u-b', kind: 'reading', status: 'todo', label: 'B', title: 'Open task', href: lessonHref() },
     ];
+  });
+}
+
+function progressFixture(vault) {
+  editState(vault, (state) => {
+    const topic = firstTopic(state);
+    topic.milestones = [
+      {
+        id: 'M1',
+        title: 'First milestone',
+        goal: 'Read the first pair of lessons',
+        status: 'done',
+        steps: [{ title: 'Read A', task: 't-a', done: true }],
+      },
+      {
+        id: 'M2',
+        title: 'Second milestone',
+        goal: 'Read the next lessons',
+        status: 'active',
+        steps: [
+          { title: 'Read B', task: 't-b', done: true },
+          { title: 'Read C', task: 't-c', done: false, current: true },
+        ],
+      },
+      {
+        id: 'M3',
+        title: 'Later milestone',
+        goal: 'Not planned yet',
+        status: 'locked',
+        steps: [],
+      },
+    ];
+    topic.queue = [
+      { id: 't-a', kind: 'reading', status: 'done', title: 'Read A', label: 'A', milestone: 'M1' },
+      { id: 't-b', kind: 'reading', status: 'done', title: 'Read B', label: 'B', milestone: 'M2' },
+      {
+        id: 't-c',
+        kind: 'reading',
+        status: 'todo',
+        title: 'Read C',
+        label: 'C',
+        href: lessonHref(vault),
+        milestone: 'M2',
+      },
+    ];
+  });
+}
+
+function coveredFixture(vault) {
+  editState(vault, (state) => {
+    const topic = firstTopic(state);
+    for (const task of topic.queue) {
+      if (task.id === 'hlw-lesson-01') {
+        task.status = 'done';
+        delete task.submit;
+      }
+    }
+  });
+}
+
+function longGraphFixture(vault) {
+  const topicFolder = path.join(vault, 'how-learning-works');
+  const graphFile = path.join(topicFolder, 'graph.json');
+  const graph = readJson(graphFile);
+  const names = {
+    'storage-vs-retrieval-strength': 'Storage and retrieval strength, and why ease of recall misleads',
+    'rereading-familiarity': 'Why rereading feels like learning even though it barely helps at all',
+    'plan-retrieval-practice': 'Plan a retrieval practice that produces answers from memory',
+  };
+  for (const skill of graph.skills) {
+    if (names[skill.id]) skill.name = names[skill.id];
+  }
+  writeJson(graphFile, graph);
+  editState(vault, (state) => {
+    for (const task of firstTopic(state).queue) {
+      if (task.id === 'hlw-lesson-01') {
+        task.status = 'done';
+        delete task.submit;
+      }
+    }
+  });
+}
+
+function redGateFixture(vault) {
+  editState(vault, (state) => {
+    const topic = firstTopic(state);
+    topic.gate = {
+      level: 'RED',
+      label: 'Interview in ~5 days',
+      why: 'GREEN means the day-5 full mock scores at least 80%.',
+    };
+  });
+}
+
+function w9Fixture(vault) {
+  editState(vault, (state) => {
+    const topic = firstTopic(state);
+    topic.gate = { level: 'AMBER', label: GATE_SENTENCE, why: 'The mock is graded on day 5.' };
+    topic.milestones = MILESTONES;
   });
 }
 
@@ -1025,7 +1159,356 @@ async function checkUnlinkedNotice(browser, root, env) {
   );
 }
 
+async function checkEmptyMilestone(browser, root, env) {
+  await withServer(
+    root,
+    env,
+    'vault-w8-empty',
+    async (server) => {
+      await withTopics(browser, server, async (page) => {
+        const lane = page.getByTestId('milestone-lane-M3');
+        await lane.waitFor({ state: 'visible', timeout: 15000 });
+        const empty = page.getByTestId('milestone-empty');
+        await empty.waitFor({ state: 'visible', timeout: 15000 });
+        assert.ok(
+          (await visibleText(empty)).includes('Tasks not written yet'),
+          'the empty milestone must show "Tasks not written yet"',
+        );
+        const muted = await empty.evaluate((el) => {
+          const isMuted = (node) => /(?:^|\s)muted(?:\s|$)/.test(node.className || '');
+          if (isMuted(el)) return true;
+          return Array.from(el.querySelectorAll('*')).some(
+            (node) => isMuted(node) && (node.textContent || '').includes('Tasks not written yet'),
+          );
+        });
+        assert.equal(muted, true, 'the empty milestone message must be muted');
+        assert.equal(
+          await lane.getByRole('button', { name: /steps/i }).count(),
+          0,
+          'an empty milestone must not show a steps toggle',
+        );
+        assert.doesNotMatch(
+          await visibleText(lane),
+          /\d+\s*\/\s*\d+\s*tasks/,
+          'an empty milestone must not show a task count',
+        );
+      });
+    },
+    progressFixture,
+  );
+}
+
+async function checkPlainGateBanner(browser, root, env) {
+  await withServer(
+    root,
+    env,
+    'vault-w8-gate',
+    async (server) => {
+      await withTopics(browser, server, async (page) => {
+        const banner = page.getByTestId('gate-banner');
+        await banner.waitFor({ state: 'visible', timeout: 15000 });
+        const text = await visibleText(banner);
+        assert.ok(text.length > 0, 'the gate banner must not be empty');
+        assert.doesNotMatch(
+          text,
+          /\b(?:RED|AMBER|GREEN)\b/i,
+          'the gate banner must not show RED, AMBER or GREEN words, got "' + text + '"',
+        );
+        assert.match(text, /Interview/, 'the gate banner must name the gate goal');
+        assert.match(text, /5 days/, 'the gate banner must name the gate date');
+        assert.ok(
+          /next/i.test(text) || /Retrieval beats rereading|Lesson 01/.test(text),
+          'the gate banner must end with the next action, got "' + text + '"',
+        );
+      });
+    },
+    gateFixture,
+  );
+}
+
+async function checkInspector(browser, root, env) {
+  await withServer(root, env, 'vault-w8-inspector', async (server) => {
+    await withTopics(browser, server, async (page) => {
+      const chip = page.getByTestId('skill-chip-storage-vs-retrieval-strength');
+      await chip.waitFor({ state: 'visible', timeout: 20000 });
+      await chip.click();
+      const inspector = page.getByTestId('skill-inspector');
+      await inspector.waitFor({ state: 'visible', timeout: 15000 });
+      const text = await waitForText(inspector, /Level 0 of 4/, 10000, 'plain level text');
+      assert.match(text, /Level 0 of 4/, 'the inspector must read "Level 0 of 4"');
+      assert.match(text, /No review scheduled/, 'an unscheduled skill must read "No review scheduled"');
+
+      const details = page.getByTestId('skill-details');
+      await details.waitFor({ state: 'attached', timeout: 15000 });
+      const closed = await details.evaluate((el) => ({
+        tag: el.tagName,
+        open: el.hasAttribute('open'),
+        expanded: el.getAttribute('aria-expanded'),
+      }));
+      if (closed.tag === 'DETAILS') {
+        assert.equal(closed.open, false, 'skill-details must be closed by default');
+      } else {
+        assert.notEqual(closed.expanded, 'true', 'skill-details must be closed by default');
+      }
+      const before = await inspector.evaluate((el) => el.innerText || '');
+      assert.doesNotMatch(before, /Estimate/i, 'Estimate must be hidden behind Details by default');
+      assert.doesNotMatch(before, /Stability/i, 'Stability must be hidden behind Details by default');
+      assert.doesNotMatch(before, /\bmet\b|\bmissed\b/, 'met/missed counts must be hidden behind Details by default');
+
+      const summary = details.locator('summary');
+      if (await summary.count()) {
+        await summary.first().click();
+      } else {
+        const inner = details.locator('button');
+        if (await inner.count()) {
+          await inner.first().click();
+        } else {
+          await details.click();
+        }
+      }
+      await waitUntil(
+        async () => /Estimate/i.test(await inspector.evaluate((el) => el.innerText || '')),
+        10000,
+        100,
+        'Details to reveal Estimate',
+      );
+      const after = await inspector.evaluate((el) => el.innerText || '');
+      assert.match(after, /Estimate\s*\d+%/, 'Details must reveal Estimate');
+      assert.match(after, /Stability\s*\d+/, 'Details must reveal Stability');
+      assert.match(after, /\bmet\b/, 'Details must reveal the met count');
+      assert.match(after, /\bmissed\b/, 'Details must reveal the missed count');
+    });
+  });
+}
+
+async function checkDagLabels(browser, root, env) {
+  await withServer(
+    root,
+    env,
+    'vault-w8-dag',
+    async (server) => {
+      await withTopics(browser, server, async (page) => {
+        const graph = readJson(path.join(server.vault, 'how-learning-works', 'graph.json'));
+        const dag = page.getByTestId('skill-dag');
+        if ((await dag.count()) === 0) {
+          await page.getByTestId('toggle-all-connections').click();
+        }
+        await dag.waitFor({ state: 'visible', timeout: 15000 });
+        for (const skill of graph.skills) {
+          const node = page.getByTestId('skill-node-' + skill.id);
+          await node.waitFor({ state: 'visible', timeout: 15000 });
+          const measured = await node.evaluate((el, expected) => {
+            const texts = Array.from(el.querySelectorAll('text'));
+            const titleEl = el.querySelector('.dag-node-title') || texts[0];
+            const badgeEl =
+              texts.find((text) => /^(Covered|Due|Ready|Locked|Skipped|L[0-4])$/.test((text.textContent || '').trim())) ||
+              texts.find((text) => text.getAttribute('text-anchor') === 'end') ||
+              texts[texts.length - 1];
+            const titleRect = titleEl.getBoundingClientRect();
+            const badgeRect = badgeEl.getBoundingClientRect();
+            const attrs = [el.getAttribute('title')].concat(
+              Array.from(el.querySelectorAll('[title]')).map((child) => child.getAttribute('title')),
+            );
+            const style = window.getComputedStyle(titleEl);
+            const bboxWidth = typeof titleEl.getBBox === 'function' ? titleEl.getBBox().width : 0;
+            return {
+              title: (titleEl.textContent || '').trim(),
+              titleRight: titleRect.right,
+              badgeLeft: badgeRect.left,
+              overlaps:
+                titleRect.right > badgeRect.left &&
+                titleRect.left < badgeRect.right &&
+                titleRect.bottom > badgeRect.top &&
+                titleRect.top < badgeRect.bottom,
+              fullTitle: attrs.includes(expected),
+              clipped:
+                style.textOverflow === 'ellipsis' &&
+                (titleEl.scrollWidth > titleEl.clientWidth || titleEl.scrollWidth > bboxWidth),
+            };
+          }, skill.name);
+          assert.ok(
+            /…$|\.\.\.$/.test(measured.title) || measured.clipped,
+            'the DAG title for ' + skill.id + ' must truncate with an ellipsis, got "' + measured.title + '"',
+          );
+          assert.equal(
+            measured.overlaps,
+            false,
+            'the DAG title for ' + skill.id + ' must not overlap its badge; title right ' +
+              measured.titleRight + ' px, badge left ' + measured.badgeLeft + ' px',
+          );
+          assert.equal(
+            measured.fullTitle,
+            true,
+            'the full DAG title must be in a title attribute for ' + skill.id,
+          );
+        }
+      });
+    },
+    longGraphFixture,
+  );
+}
+
+async function checkCoveredTooltip(browser, root, env) {
+  await withServer(
+    root,
+    env,
+    'vault-w8-covered',
+    async (server) => {
+      await withTopics(browser, server, async (page) => {
+        const chips = page.locator('[data-testid^="skill-chip-"][data-state="covered"]');
+        await waitUntil(async () => (await chips.count()) > 0, 20000, 100, 'covered skill chips');
+        const count = await chips.count();
+        for (let index = 0; index < count; index += 1) {
+          const chip = chips.nth(index);
+          const tooltip = await chip.evaluate((el) => {
+            const candidates = [el].concat(Array.from(el.querySelectorAll('[title], [data-tooltip]')));
+            for (const node of candidates) {
+              const direct = node.getAttribute('title') || node.getAttribute('data-tooltip');
+              if (direct) return direct.trim();
+            }
+            const descriptions = [el]
+              .concat(Array.from(el.querySelectorAll('[aria-describedby]')))
+              .map((node) => node.getAttribute('aria-describedby'))
+              .filter(Boolean);
+            if (!descriptions.length) return null;
+            const parts = descriptions
+              .join(' ')
+              .split(/\s+/)
+              .map((id) => {
+                const target = document.getElementById(id);
+                return target ? target.textContent || '' : '';
+              })
+              .filter(Boolean);
+            return parts.join(' ').trim() || null;
+          });
+          const label = await chip.getAttribute('data-testid');
+          assert.equal(
+            tooltip,
+            'Done in a lesson, not yet checked from memory.',
+            'covered chip ' + label + ' must carry the covered tooltip',
+          );
+        }
+      });
+    },
+    coveredFixture,
+  );
+}
+
+async function checkTaskRows(browser, root, env) {
+  await withServer(root, env, 'vault-topics-w9-rows', async (server) => {
+    await withTopics(browser, server, async (page) => {
+        const view = page.getByTestId('topics-view');
+        const text = await view.innerText();
+        assert.ok(text.includes('Retrieval beats rereading'), 'the lesson task row is on the page');
+        assert.ok(!text.includes('how-learning-works/units/hlw-lesson-01.json'), 'task rows do not show the unit file path');
+        assert.ok(!/\b[\w.-]+\/units\/[\w./-]+\.json\b/.test(text), 'task rows show no units file path');
+        assert.ok(!/\.json\b/.test(text), 'task rows show no .json path');
+        assert.ok(/\blesson\b/.test(text), 'the task row still shows its kind');
+        assert.ok(text.includes('15 min'), 'the task row still shows its duration');
+        const meta = await page.evaluate(() => {
+          const viewEl = document.querySelector('[data-testid="topics-view"]');
+          if (!viewEl) return null;
+          const elements = Array.from(viewEl.querySelectorAll('*'));
+          const match = elements
+            .filter((node) => {
+              const value = (node.textContent || '').replace(/\s+/g, ' ').trim();
+              return /\blesson\b/.test(value) && value.includes('15 min');
+            })
+            .pop();
+          return match ? (match.textContent || '').replace(/\s+/g, ' ').trim() : null;
+        });
+        assert.ok(meta, 'found the kind and duration line of the lesson task');
+        assert.ok(!meta.includes('.json'), 'the kind and duration line carries no file path');
+    });
+  }, w9Fixture);
+}
+
+async function checkTaskRowLockedReason(browser, root, env) {
+  await withServer(root, env, 'vault-topics-w9-locked', async (server) => {
+    await withTopics(browser, server, async (page) => {
+        const reason = page.getByTestId('task-locked-reason');
+        assert.equal(await reason.count(), 1, 'exactly the locked task shows a locked reason');
+        assert.equal((await reason.innerText()).trim(), UNLOCK_TEXT, 'the locked reason is the task unlock text');
+        const info = await page.evaluate((data) => {
+          const viewEl = document.querySelector('[data-testid="topics-view"]');
+          const reasonEl = document.querySelector('[data-testid="task-locked-reason"]');
+          if (!viewEl || !reasonEl) return null;
+          const norm = (value) => (value || '').replace(/\s+/g, ' ').trim();
+          let row = reasonEl;
+          while (row && !norm(row.textContent).includes(data.title)) row = row.parentElement;
+          if (!row) return null;
+          const inRow = Array.from(row.querySelectorAll('*'));
+          const reasonIndex = inRow.indexOf(reasonEl);
+          let titleIndex = -1;
+          inRow.forEach((node, index) => {
+            if (norm(node.textContent).includes(data.title)) titleIndex = index;
+          });
+          const sample = viewEl.querySelector('.muted');
+          return {
+            hasTitle: norm(row.textContent).includes(data.title),
+            titleBeforeReason: titleIndex !== -1 && titleIndex < reasonIndex,
+            classes: String(reasonEl.className || '').split(/\s+/),
+            color: getComputedStyle(reasonEl).color,
+            sampleColor: sample ? getComputedStyle(sample).color : null,
+          };
+        }, { title: 'Storage vs retrieval strength, cold' });
+        assert.ok(info, 'the locked reason sits in the locked task row');
+        assert.ok(info.hasTitle, 'the locked task title is in the same row as its reason');
+        assert.ok(info.titleBeforeReason, 'the locked reason sits under its title');
+        assert.ok(
+          info.classes.includes('muted') || (info.sampleColor !== null && info.color === info.sampleColor),
+          'the locked reason renders in muted text',
+        );
+    });
+  }, w9Fixture);
+}
+
+async function checkGateDotAndSentence(browser, root, env) {
+  await withServer(root, env, 'vault-topics-w9-gate', async (server) => {
+    await withTopics(browser, server, async (page) => {
+        const view = page.getByTestId('topics-view');
+        const text = await view.innerText();
+        assert.ok(text.includes(GATE_SENTENCE), 'the gate goal sentence is shown');
+        assert.ok(!/\b(RED|AMBER|GREEN)\b/.test(text), 'the gate shows no RED/AMBER/GREEN words');
+        const dot = await page.evaluate((sentence) => {
+          const viewEl = document.querySelector('[data-testid="topics-view"]');
+          if (!viewEl) return { found: false, dot: false };
+          const elements = Array.from(viewEl.querySelectorAll('*'));
+          const labels = elements.filter((node) =>
+            (node.textContent || '').replace(/\s+/g, ' ').trim().includes(sentence),
+          );
+          const target = labels[labels.length - 1];
+          if (!target) return { found: false, dot: false };
+          const labelRect = target.getBoundingClientRect();
+          const found = elements.some((node) => {
+            if (node === target) return false;
+            if (node.classList.contains('topic-swatch')) return false;
+            if ((node.textContent || '').trim() !== '') return false;
+            const rect = node.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0 || rect.width > 24 || rect.height > 24) return false;
+            const background = getComputedStyle(node).backgroundColor;
+            if (!background || background === 'transparent' || background === 'rgba(0, 0, 0, 0)') return false;
+            const labelMiddle = labelRect.top + labelRect.height / 2;
+            const dotMiddle = rect.top + rect.height / 2;
+            return Math.abs(labelMiddle - dotMiddle) <= 10;
+          });
+          return { found: true, dot: found };
+        }, GATE_SENTENCE);
+        assert.ok(dot.found, 'the gate sentence is rendered');
+        assert.ok(dot.dot, 'a coloured dot sits on the same line as the gate goal sentence');
+    });
+  }, w9Fixture);
+}
+
 const TESTS = [
+  ['skill-map: empty milestone message', checkEmptyMilestone],
+  ['skill-map: plain gate banner', checkPlainGateBanner],
+  ['skill-map: inspector level, review date and Details', checkInspector],
+  ['skill-map: DAG titles truncate before the badge', checkDagLabels],
+  ['skill-map: covered chip tooltip', checkCoveredTooltip],
+  ['topics: task rows hide file paths', checkTaskRows],
+  ['topics: locked reason under its title', checkTaskRowLockedReason],
+  ['topics: gate dot and goal sentence', checkGateDotAndSentence],
   ['S5.1 one Topics tab and no nav-map', checkNavigation],
   ['S5.2 heading, subtitle and header buttons', checkHeader],
   ['S5.2 empty topics card', checkEmptyTopics],
@@ -1042,7 +1525,7 @@ const TESTS = [
 ];
 
 async function main() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-bp-s5-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edu4self-topics-'));
   let browser = null;
   let env = null;
   let setupError = null;
