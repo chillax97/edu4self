@@ -36,6 +36,11 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    - **Last section, "Exercises (submit these from the dashboard)":** "Close this page first," then
      numbered questions answered from memory, in `<ol class="exercises">`: explain, apply, predict.
      None of them can be answered by copying a line of the page.
+   - **Teach before you test.** List what each exercise needs: every term in its wording and every
+     step of its answer. Each one is taught on this page, in `GLOSSARY.md` or in an earlier lesson of
+     the topic. A domain word in a question ("tick", "trading pair", "conjugate") is explained on the
+     page or added to `GLOSSARY.md`. An exercise that needs a skill no lesson has taught yet is cut or
+     moved to the lesson that teaches it.
    - Words: follow "Writing for the learner" in PROTOCOL.md, in the topic's glossary terms. Read the
      page back once and rewrite any sentence you had to read twice. Core words like Lesson 05, Exercises and
      Check answer stay plain.
@@ -69,9 +74,12 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    (PROTOCOL.md section 3): `id` like `<topic>-lesson-05`, `kind: "lesson"`, `label`, `title`, a
    one-line `why`, `href: "/vault/<topic>/lessons/<file>"`, `effort` (minutes and exercises) and
    `submit: {type: "answers", intro: "Close the lesson first and answer from memory. Short is fine.",
-   fields: [...]}` with one field per exercise: its number, then the page's question word for word
-   (`"2. <the whole item>"`). Never shorten or reword it. The page is closed while the learner answers,
-   so the form is the only place they can read the question. Add `exercise` for a checker
+   fields: [...], hints: [...]}` with one field per exercise: its number, then the page's question word
+   for word (`"2. <the whole item>"`). Never shorten or reword it. The page is closed while the learner
+   answers, so the form is the only place they can read the question. `hints` has one "What this asks"
+   hint per field, at most 600 characters: it defines the terms the question uses, says in plain words
+   what is being asked, and names the lesson section it builds on. It never states a required point or
+   the answer. Give each produce question in the unit the same text as `hint`. Add `exercise` for a checker
    folder, `calculator: true` only when the rules allow one.
    Also write the typed unit at `<topic>/units/<task-id>.json` and point the task at it with `unit`.
    It has `schema: 1`, `id` (the task id), `topic`, `title`, `skills`, optional `minutes`/`sources`,
@@ -92,6 +100,6 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
 
 **Done when** the page opens from its task link, every exercise has a matching `submit` field and a
 section in the answer key, the check exits 0, `edu4self gate --vault <vault> --task <id>` prints `OK`
-for each new task, and `PLAN.md` shows two units fully written: the learner's current one and the next.
+for each new task (its taught audit included: fix any point or term it names as untaught), and `PLAN.md` shows two units fully written: the learner's current one and the next.
 Tell the learner what the lesson is for in one line and give its link,
 `http://127.0.0.1:<port>/#submit=<task-id>`.

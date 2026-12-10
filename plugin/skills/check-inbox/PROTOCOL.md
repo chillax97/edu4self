@@ -123,6 +123,16 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
    missing point, a skipped part of the question or any factual error is a plain not yet, never a
    follow-up. One follow-up per answer, never a chain. Use `unsure` only on the question a follow-up
    asks about.
+   **Teach when the learner is stuck.** A follow-up is for a point that is bare, sloppy or unclear. It
+   is never the answer to a learner who is lost. When the answer says they don't understand the
+   question, leaves it blank, or misses a point they missed before, add `teach` to the request: the
+   idea in plain words, each term the question uses defined, and a worked example on a different case
+   than the question, so the next try is still their own. The engine refuses a request without
+   `teach` when a required point is `false` and it was already `false` or `missing` in an earlier
+   grade of that task against the same key, or when the request grades a follow-up reply.
+   An entry may carry `hints_opened`, the question numbers whose "What this asks" hint the learner
+   opened. A hint explains the question and never gives the answer, so opening one never lowers a
+   grade.
    **Grading a follow-up reply.** The learner answers from the dashboard: an entry with `kind:
    "follow-up"`, `ref` the id of the answer you asked about, and `fields` mapping your question to the
    reply. Grade it together with that original answer, against the same key section. Its request has
@@ -200,6 +210,9 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
      not state the key's content. The engine keeps it on the recorded question.
    - `follow_up` (optional): `{"n": 2, "point": "2b", "q": "..."}`, only on an `answers` attempt, never on
      a reply or a regrade.
+   - `teach` (optional, required after a repeat miss): 1 to 1500 characters of teaching, shown with the
+     grade under "Let's go over it". Blank lines separate paragraphs. See "Teach when the learner is
+     stuck" above.
    - Never in it: `passed`, `outcome`, `skill` or a level. A request that carries one is refused.
 
    A `note` or a `first-try` entry gets an acknowledgement and nothing else:
@@ -311,7 +324,8 @@ The old grades stay in the history and count for nothing until the skills are ch
 - `topics[].queue[]`: `id` (unique, `[A-Za-z0-9._-]`), `kind` ∈ `lesson | probe | checkpoint |
   reading | project | mock`, `status` ∈ `todo | locked | done`, `title`, `label`, `why`, `href`,
   `effort`, `rules`, `unlock` (required when locked), `submit: {type: "answers" | "done", intro,
-  fields: [labels]}` (when the page lists its exercises in `<ol class="exercises">`, each numbered
+  fields: [labels], hints: [text or null]}` (`hints` is optional: one item per field, a "What this
+  asks" hint of at most 600 characters, or null for none; when the page lists its exercises in `<ol class="exercises">`, each numbered
   label is that item word for word, and `edu4self check` fails otherwise), `exercise` (optional: the vault folder holding the task's `check.py`, `HINTS.md`
   and `trace/`, e.g. `"python/exercises/p03b"`; see section 6), `calculator` (optional, `true` puts a
   small calculator in the answer form: set it when the rules allow a calculator, never when the question
@@ -386,7 +400,9 @@ The old grades stay in the history and count for nothing until the skills are ch
   a follow-up question: `{kind: "follow-up", ref: "<inbox id of the graded answer>", topic, task,
   fields: {"<the question>": "<reply>"}}`. The dashboard takes one only for an answer whose grade asked
   a question, once (a withdrawn reply can be sent again). A `dispute` has `ref`, the id of the grade it
-  disputes, and `note`. A `skip` has `skill`, a prerequisite the learner chose to go on without.
+  disputes, and `note`. A `skip` has `skill`, a prerequisite the learner chose to go on without. An
+  `answers` entry may have `hints_opened`, the sorted 1-based numbers of the questions whose hint the
+  learner opened.
 - Deep links the tutor can hand out: `http://127.0.0.1:<port>/#submit=<task-id>`, `#note`, `#help`,
   `#settings`. The port is in the vault's `CLAUDE.md` (default 4747).
 
@@ -506,6 +522,13 @@ there, and `state.json` (which the page loads) doesn't name it, so nothing the l
 dashboard shows a key. It is a closed answer book on the shelf, not a lock: the files are the learner's,
 and someone who opens the folder can read them. Never link a key from a page, quote it before a grade,
 or turn its points into a hint.
+
+**Taught before tested.** A lesson exercise may only need what the learner was taught: the lesson
+page, the topic's `GLOSSARY.md`, or an earlier lesson of the topic. Every term the question uses that a
+newcomer wouldn't know is explained in one of them, and every required point can be worked out from
+them. `edu4self gate` checks this for each lesson task with a model and fails the task, naming the
+point or term, when it isn't so. Fix the page or the glossary, or move the point to a later lesson.
+Probes are exempt: they test before teaching on purpose.
 
 **The format.**
 
