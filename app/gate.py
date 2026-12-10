@@ -210,6 +210,10 @@ def _key_blocks(text):
 
 def _questions_by_section(vault, task):
     questions = {}
+    submit = task.get("submit") if isinstance(task.get("submit"), dict) else {}
+    for index, label in enumerate(submit.get("fields") or [], start=1):
+        if isinstance(label, str) and label.strip():
+            questions[index] = re.sub(r"^\s*\d+\.\s*", "", label)
     rel = task.get("unit")
     if not isinstance(rel, str) or not rel:
         return questions
@@ -510,7 +514,7 @@ def _taught_prompt(text, entries, sections, questions):
     blocks = _key_blocks(text)
     lines = [
         "You audit a lesson's exercises. The learner has read only the teaching sources below. For each Required point of each question, decide whether the sources teach it: taught is true when a learner who read only the sources could know it or work it out.",
-        "Also list undefined_terms: words or phrases in the question that a newcomer to the topic would need explained and that no source explains. Leave it empty when there are none.",
+        "Also list undefined_terms: words or phrases copied exactly from the question text (never from the Required points) that a newcomer to the topic would need explained and that no source explains. Leave it empty when there are none.",
         "",
         "Teaching sources:",
         _sources_text(entries),
@@ -710,8 +714,9 @@ def taught_audit(vault, task, cfg, complete=None):
                     continue
                 seen.add(key)
                 counts.setdefault(key, [0, term.strip()])[0] += 1
+        asked = questions.get(section.n, "").casefold()
         for key, (count, term) in counts.items():
-            if count >= 2:
+            if count >= 2 and key in asked:
                 flagged.append({"n": section.n, "term": term})
                 problems.append('section %d uses "%s", which no lesson or glossary explains' % (
                     section.n, term))
