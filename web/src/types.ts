@@ -63,6 +63,7 @@ export type FadedCheck =
 export interface ProduceQuestion {
   n: number;
   prompt: string;
+  hint?: string;
 }
 
 export type UnitStep =
@@ -103,6 +104,7 @@ export interface SubmitSpec {
   type: "answers" | "done";
   intro?: string;
   fields?: string[];
+  hints?: Array<string | null>;
 }
 
 export type UnitResponse =
@@ -493,6 +495,7 @@ export interface InboxEntry {
   confidence?: Confidence;
   calc?: CalcEntry[];
   recall?: string[];
+  hints_opened?: number[];
   ref?: string;
   comeback?: boolean;
 }
@@ -524,6 +527,7 @@ export interface InboxSubmission {
   ref?: string;
   skill?: string;
   calc?: CalcEntry[];
+  hints_opened?: number[];
 }
 
 export interface InboxReceipt {

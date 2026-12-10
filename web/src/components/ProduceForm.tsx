@@ -25,6 +25,7 @@ export interface ProduceFormProps {
   title: string;
   intro?: string;
   labels: string[];
+  hints?: Array<string | null>;
   calculator: boolean;
   exercise: string | null;
   submissionKind: "answers" | "done";
@@ -52,6 +53,15 @@ export function labelsFor(
   if (questions !== undefined && questions.length > 0) return questions.map((question) => question.prompt);
   if (submit !== null && submit.fields !== undefined && submit.fields.length > 0) return submit.fields;
   return ["Answer"];
+}
+
+export function hintsFor(
+  questions: ProduceQuestion[] | undefined,
+  submit: SubmitSpec | null,
+): Array<string | null> {
+  if (questions !== undefined && questions.length > 0) return questions.map((question) => question.hint ?? null);
+  if (submit !== null && submit.hints !== undefined && submit.hints.length > 0) return submit.hints;
+  return [];
 }
 
 function buildAnswerFields(labels: string[], answers: string[]): Record<string, string> {
@@ -478,6 +488,7 @@ export function ProduceForm({
   title,
   intro,
   labels,
+  hints = [],
   calculator,
   exercise,
   submissionKind,
@@ -485,6 +496,8 @@ export function ProduceForm({
   onGraded,
   onNextTask,
 }: ProduceFormProps) {
+  const [shownHints, setShownHints] = useState<number[]>([]);
+  const [openedHints, setOpenedHints] = useState<number[]>([]);
   const [answers, setAnswers] = useState<string[]>(() => {
     const saved = readDraft(unitDraftKey(task, "produce"));
     if (saved !== null) {
@@ -518,6 +531,13 @@ export function ProduceForm({
       writeDraft(unitDraftKey(task, "produce"), JSON.stringify(next));
       return next;
     });
+  }
+
+  function toggleHint(number: number) {
+    setShownHints((current) =>
+      current.includes(number) ? current.filter((item) => item !== number) : [...current, number],
+    );
+    setOpenedHints((current) => (current.includes(number) ? current : [...current, number]));
   }
 
   function applyCalc() {
@@ -573,6 +593,7 @@ export function ProduceForm({
         confidence,
         honor,
         calc: calc.length > 0 ? calc : undefined,
+        hints_opened: openedHints.length > 0 ? [...openedHints].sort((a, b) => a - b) : undefined,
       });
       setAttemptId(receipt.id);
       await gradeAttempt(receipt.id);
@@ -637,16 +658,40 @@ export function ProduceForm({
         </div>
         <div className="card-body answer-form">
           {intro !== undefined && intro.trim().length > 0 && <p className="muted">{intro}</p>}
-          {labels.map((label, index) => (
-            <label key={`${label}-${index}`} className="field">
-              <span className="field-label">{label}</span>
-              <textarea
-                className="textarea"
-                value={answers[index] ?? ""}
-                onChange={(event) => setAnswer(index, event.target.value)}
-              />
-            </label>
-          ))}
+          {labels.map((label, index) => {
+            const hint = hints[index] ?? null;
+            const number = index + 1;
+            return (
+              <div key={`${label}-${index}`} className="field">
+                <label className="field">
+                  <span className="field-label">{label}</span>
+                  <textarea
+                    className="textarea"
+                    value={answers[index] ?? ""}
+                    onChange={(event) => setAnswer(index, event.target.value)}
+                  />
+                </label>
+                {hint !== null && (
+                  <>
+                    <div className="row">
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        type="button"
+                        aria-expanded={shownHints.includes(number)}
+                        data-testid="question-hint-toggle"
+                        onClick={() => toggleHint(number)}
+                      >
+                        What this asks
+                      </button>
+                    </div>
+                    {shownHints.includes(number) && (
+                      <p className="muted" data-testid="question-hint">{hint}</p>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
           <div className="field">
             <span className="field-label">How sure are you?</span>
             <div className="confidence-row">

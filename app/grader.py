@@ -326,6 +326,10 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
         parts.extend("- %s: %s" % (key, value) for key, value in fields.items())
     else:
         parts.append(label + ": (none)")
+    hints_opened = entry.get("hints_opened")
+    if isinstance(hints_opened, list) and hints_opened:
+        parts.append("Hints opened: questions %s." % ", ".join(str(n) for n in hints_opened))
+        parts.append("A hint explains its question, so opening one never lowers a grade.")
     if trace_text:
         parts.append("Work record:")
         parts.append(trace_text)

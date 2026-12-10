@@ -382,6 +382,10 @@ def _unit_step_problems(step, index: int) -> List[str]:
                 last = n
             if not _text(question.get("prompt")):
                 problems.append("unit.json: %s.prompt must be a non-empty string" % label)
+            if "hint" in question:
+                hint = question.get("hint")
+                if not isinstance(hint, str) or not 1 <= len(hint) <= 600:
+                    problems.append("unit.json: %s.hint must be a string of 1 to 600 characters" % label)
         exercise = step.get("exercise")
         if "exercise" in step and not _text(exercise):
             problems.append("unit.json: %s.exercise must be a non-empty string" % where)

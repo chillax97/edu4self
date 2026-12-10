@@ -5,7 +5,7 @@ import { readDraft, unitDraftKey, writeDraft } from "../drafts";
 import type { CodeTraceStep, ExplainVisual, UnitResponse, UnitStep } from "../types";
 import { FormulaExplorer } from "./FormulaExplorer";
 import { Markdown } from "./Markdown";
-import { ProduceForm, labelsFor } from "./ProduceForm";
+import { ProduceForm, hintsFor, labelsFor } from "./ProduceForm";
 
 const STEP_LABELS: Record<string, string> = {
   predict: "Predict",
@@ -404,6 +404,7 @@ export function UnitRunner({
             title={response.unit.title}
             intro={current.intro ?? response.submit?.intro}
             labels={labelsFor(current.questions, response.submit)}
+            hints={hintsFor(current.questions, response.submit)}
             calculator={response.calculator || current.calculator === true}
             exercise={current.exercise ?? response.exercise}
             submissionKind={response.submit?.type === "done" ? "done" : "answers"}
