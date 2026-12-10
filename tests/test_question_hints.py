@@ -128,7 +128,7 @@ class HintsOpenedTest(HttpCase):
         raise AssertionError("no inbox entry %s" % entry_id)
 
     def test_opened_hints_are_stored_sorted_and_unique(self):
-        code, payload = self.post_answers(hints_opened=[2, 1, 2])
+        code, payload = self.post_answers(hints_opened=[2, 1, 2], fields={"1. First question": "An answer", "2. Second question": "Another"})
         self.assertEqual(code, 201, payload)
         entry = self.inbox_entry(payload["id"])
         self.assertEqual(entry["hints_opened"], [1, 2])
