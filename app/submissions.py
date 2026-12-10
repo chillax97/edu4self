@@ -72,6 +72,13 @@ def _confidence(entry, body):
 
 def _answers(vault, body, topic, task, state):
     entry = _entry("answers", body, topic, task, require_answers=True)
+    opened = body.get("hints_opened")
+    if opened:
+        if not isinstance(opened, list) or not all(
+                isinstance(n, int) and not isinstance(n, bool) for n in opened) or \
+                not all(1 <= n <= len(entry["fields"]) for n in opened):
+            raise ValueError("bad hints_opened")
+        entry["hints_opened"] = sorted(set(opened))
     _confidence(entry, body)
     return entry
 

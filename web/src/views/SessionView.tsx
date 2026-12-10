@@ -3,7 +3,7 @@ import { getUnit } from "../api";
 import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
 import { layoutSkillDag } from "../layoutGraph";
 import { minutesOn, openingTab, todayLine } from "../today";
-import { ProduceForm, labelsFor } from "../components/ProduceForm";
+import { ProduceForm, hintsFor, labelsFor } from "../components/ProduceForm";
 import { RecallMode } from "../components/RecallMode";
 import { UnitRunner } from "../components/UnitRunner";
 import type { SkillProgress, StatePayload, Topic, UnitResponse } from "../types";
@@ -69,6 +69,7 @@ function LegacyRunner({
         title={response.title}
         intro={response.submit?.intro}
         labels={labelsFor(undefined, response.submit)}
+        hints={hintsFor(undefined, response.submit)}
         calculator={response.calculator}
         exercise={response.exercise}
         submissionKind={response.submit?.type === "done" ? "done" : "answers"}

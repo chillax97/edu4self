@@ -137,6 +137,15 @@ for t in s.get("topics", []):
         for label in (sub or {}).get("fields") or []:
             if len(label) > 1000:
                 err("task %s has a question label of %d characters; the server accepts at most 1000" % (k, len(label)))
+        if isinstance(sub, dict) and "hints" in sub:
+            hints = sub.get("hints")
+            fields = sub.get("fields") or []
+            if not isinstance(hints, list) or len(hints) != len(fields):
+                err("task %s submit.hints must be a list the same length as fields" % k)
+            else:
+                for i, hint in enumerate(hints):
+                    if hint is not None and (not isinstance(hint, str) or not 1 <= len(hint) <= 600):
+                        err("task %s submit.hints[%d] must be a string of 1 to 600 characters or null" % (k, i))
         asked = _page_exercises(href) if sub and sub.get("type") == "answers" else None
         for label in ((sub or {}).get("fields") or []) if asked is not None else []:
             if isinstance(label, str) and LABEL_NUMBER.match(label) and _plain(LABEL_NUMBER.sub("", label, count=1)) not in asked:
