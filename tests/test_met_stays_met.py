@@ -151,7 +151,7 @@ def miss(n):
 def checklist(*questions, follow_up=None):
     return {
         "title": "Graded",
-        "detail": "Checked against the key.",
+        "detail": "Checked against the key.", "teach": "Here is the idea again, with an example.",
         "questions": list(questions),
         "follow_up": follow_up,
     }

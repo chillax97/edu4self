@@ -170,7 +170,7 @@ elif "check my inbox" in prompt:
             questions.append({"n": s["n"], "points": pts, "errors": []})
         write_request(e["id"], {"attempt": e["id"], "grader": grader(),
                                 "title": "Passed." if passed else "Not yet.",
-                                "detail": "Graded by the fake tutor.", "questions": questions})
+                                "detail": "Graded by the fake tutor.", "teach": "Here is the idea again, with an example.", "questions": questions})
     state["coach"]["headline"] = "Graded by the fake tutor."
     state["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     with open(path, "w", encoding="utf-8") as fh:

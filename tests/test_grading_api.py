@@ -277,7 +277,7 @@ def met_checklist():
 def missed_checklist(miss="1a"):
     return {
         "title": "Grading",
-        "detail": "One required point is missing.",
+        "detail": "One required point is missing.", "teach": "Here is the idea again, with an example.",
         "questions": [
             question(1, {"1a": miss != "1a", "1b": miss != "1b"}),
             question(2, {"2a": True, "2b": True}),

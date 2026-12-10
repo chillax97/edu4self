@@ -159,7 +159,7 @@ def grade_lines(vault):
 def met_checklist():
     return {
         "title": "Graded",
-        "detail": "Checked against the key.",
+        "detail": "Checked against the key.", "teach": "Here is the idea again, with an example.",
         "questions": [
             {"n": 1, "points": {"1a": True, "1b": True}, "errors": []},
             {"n": 2, "points": {"2a": True}, "errors": []},
@@ -171,7 +171,7 @@ def met_checklist():
 def unsure_checklist():
     return {
         "title": "Graded",
-        "detail": "One answer needs a question.",
+        "detail": "One answer needs a question.", "teach": "Here is the idea again, with an example.",
         "questions": [
             {"n": 1, "points": {"1a": True, "1b": True}, "errors": []},
             {"n": 2, "points": {"2a": False}, "errors": [], "unsure": True},
