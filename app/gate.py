@@ -1,3 +1,4 @@
+import html
 import json
 import os
 import re
@@ -14,9 +15,13 @@ import llm
 TIMEOUT = 30
 AUDIT_RUNS = 3
 AUDIT_TIMEOUT = 90
+TAUGHT_SOURCE_CAP = 20000
 
 POINT_LINE = re.compile(r"^[-*]\s+(\d+[a-z]*)\.\s")
 SECTION_LINE = re.compile(r"^##\s+(\d+)\.\s*")
+EXERCISES_BLOCK = re.compile(
+    r"<ol\b[^>]*class\s*=\s*[\"'][^\"']*exercises[^\"']*[\"'][^>]*>.*?</ol>",
+    re.I | re.S)
 
 
 def _read_state(vault):
@@ -406,6 +411,313 @@ def key_audit(vault, task, cfg, complete=None):
     return {"status": "fail" if flagged else "ok", "flagged": flagged, "problems": problems, "notes": notes}
 
 
+def _read_text_file(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _lesson_page_path(vault, href):
+    if not isinstance(href, str) or not href:
+        return None
+    clean = href.split("#")[0].split("?")[0]
+    parts = [p for p in clean.split("/") if p]
+    if parts and parts[0] == "vault":
+        parts = parts[1:]
+    if not parts or any(p.startswith(".") for p in parts):
+        return None
+    target = os.path.realpath(os.path.join(vault, *parts))
+    root = os.path.realpath(vault)
+    if not target.startswith(root + os.sep) or not os.path.isfile(target):
+        return None
+    return target
+
+
+def _html_text(text):
+    text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text)
+    text = EXERCISES_BLOCK.sub(" ", text)
+    text = re.sub(r"(?s)<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def _taught_sources(vault, task):
+    page = _lesson_page_path(vault, task.get("href"))
+    current = None
+    glossary = None
+    earlier = []
+    if page:
+        lessons_dir = os.path.dirname(page)
+        topic_dir = os.path.dirname(lessons_dir)
+        raw = _read_text_file(page)
+        if raw:
+            current = (os.path.basename(page), _html_text(raw))
+        raw = _read_text_file(os.path.join(topic_dir, "GLOSSARY.md"))
+        if raw:
+            glossary = raw.strip()
+        try:
+            names = sorted(os.listdir(lessons_dir))
+        except OSError:
+            names = []
+        this_name = os.path.basename(page)
+        for name in names:
+            if name >= this_name or not name.lower().endswith((".html", ".htm", ".md")):
+                continue
+            path = os.path.join(lessons_dir, name)
+            if not os.path.isfile(path):
+                continue
+            raw = _read_text_file(path)
+            if raw:
+                earlier.append((name, _html_text(raw)))
+    entries = []
+    if current:
+        entries.append(("current", current[0], current[1]))
+    if glossary:
+        entries.append(("glossary", "GLOSSARY.md", glossary))
+    for name, text in earlier:
+        entries.append(("earlier", name, text))
+    total = sum(len(text) for _kind, _name, text in entries)
+    while total > TAUGHT_SOURCE_CAP:
+        drop = next((i for i, entry in enumerate(entries) if entry[0] == "earlier"), None)
+        if drop is None:
+            break
+        total -= len(entries[drop][2])
+        entries.pop(drop)
+    budget = TAUGHT_SOURCE_CAP
+    for i, (_kind, name, text) in enumerate(entries):
+        if len(text) > max(budget, 0):
+            entries[i] = (entries[i][0], name, text[:max(budget, 0)])
+        budget -= len(entries[i][2])
+    return entries
+
+
+def _sources_text(entries):
+    lines = []
+    for kind, name, text in entries:
+        if kind == "current":
+            lines.append("Current lesson page (%s):" % name)
+        elif kind == "glossary":
+            lines.append("Topic glossary (GLOSSARY.md):")
+        else:
+            lines.append("Earlier lesson (%s):" % name)
+        lines.append(text)
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _taught_prompt(text, entries, sections, questions):
+    blocks = _key_blocks(text)
+    lines = [
+        "You audit a lesson's exercises. The learner has read only the teaching sources below. For each Required point of each question, decide whether the sources teach it: taught is true when a learner who read only the sources could know it or work it out.",
+        "Also list undefined_terms: words or phrases in the question that a newcomer to the topic would need explained and that no source explains. Leave it empty when there are none.",
+        "",
+        "Teaching sources:",
+        _sources_text(entries),
+    ]
+    for section in sections:
+        if section.n not in questions:
+            continue
+        block = blocks.get(section.n) or {"required": [], "not_required": []}
+        lines.append("Section %d question: %s" % (section.n, questions[section.n]))
+        lines.append("Required:")
+        lines.extend(block["required"] or ["- (none)"])
+        lines.append("")
+    lines.append("Return every point id exactly once with taught true/false and a one-sentence why, plus undefined_terms for each section.")
+    return "\n".join(lines)
+
+
+def _taught_schema(sections, questions):
+    point = {
+        "type": "object",
+        "required": ["id", "taught", "why"],
+        "properties": {
+            "id": {"type": "string"},
+            "taught": {"type": "boolean"},
+            "why": {"type": "string"},
+        },
+    }
+    numbers = [section.n for section in sections if section.n in questions]
+    return {
+        "type": "object",
+        "required": ["sections"],
+        "properties": {
+            "sections": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["n", "points"],
+                    "properties": {
+                        "n": {"type": "integer", "enum": numbers},
+                        "points": {"type": "array", "items": point},
+                        "undefined_terms": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
+            },
+        },
+    }
+
+
+def _clean_taught_reply(data, sections):
+    if not isinstance(data, dict):
+        return None, ["the reply was not a JSON object"]
+    items = data.get("sections")
+    if not isinstance(items, list):
+        return None, ["sections must be a list"]
+    reasons = []
+    parsed = {}
+    for item in items:
+        if not isinstance(item, dict):
+            reasons.append("every section must be an object")
+            continue
+        n = item.get("n")
+        if not isinstance(n, int) or isinstance(n, bool):
+            reasons.append("every section needs an integer n")
+            continue
+        if n in parsed:
+            reasons.append("section %d appears more than once" % n)
+            continue
+        points = item.get("points")
+        if not isinstance(points, list):
+            reasons.append("section %d points must be a list" % n)
+            continue
+        entry = {}
+        for point in points:
+            if not isinstance(point, dict):
+                reasons.append("section %d has a point that is not an object" % n)
+                continue
+            pid = point.get("id")
+            taught = point.get("taught")
+            why = point.get("why")
+            if not isinstance(pid, str) or not isinstance(taught, bool):
+                reasons.append("section %d has a point without a string id and a boolean taught" % n)
+                continue
+            if pid in entry:
+                reasons.append("section %d repeats point id %s" % (n, pid))
+                continue
+            entry[pid] = (taught, why if isinstance(why, str) else "")
+        terms = item.get("undefined_terms", [])
+        if not isinstance(terms, list):
+            reasons.append("section %d undefined_terms must be a list" % n)
+            terms = []
+        clean_terms = []
+        for term in terms:
+            if not isinstance(term, str):
+                reasons.append("section %d has an undefined term that is not a string" % n)
+                continue
+            if term.strip():
+                clean_terms.append(term.strip())
+        parsed[n] = {"points": entry, "terms": clean_terms}
+    for section in sections:
+        if section.n not in parsed:
+            reasons.append("missing section %d" % section.n)
+            continue
+        expected = sorted(section.points)
+        actual = sorted(parsed[section.n]["points"])
+        if actual != expected:
+            reasons.append("section %d point ids are %s, expected %s" % (
+                section.n, ", ".join(actual) or "none", ", ".join(expected) or "none"))
+    if reasons:
+        return None, reasons
+    return parsed, []
+
+
+def taught_audit(vault, task, cfg, complete=None):
+    task = task if isinstance(task, dict) else {}
+    if task.get("kind") != "lesson":
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": []}
+    task_id = task.get("id") if isinstance(task.get("id"), str) else ""
+    text = _read_key_text(vault, task_id) if task_id else None
+    if not text:
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": []}
+    sections = content.parse_key(text)
+    if not sections:
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": []}
+    questions = _questions_by_section(vault, task)
+    notes = []
+    audited = []
+    for section in sections:
+        if section.n in questions:
+            audited.append(section)
+        else:
+            notes.append("taught audit skipped for section %d: no question text" % section.n)
+    if not audited:
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": notes}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    provider = None
+    model = ""
+    if complete is None:
+        provider = llm.resolve_provider(cfg)
+        if provider is None:
+            notes.append("taught audit skipped: no model available")
+            return {"status": "error", "flagged": [], "problems": [], "notes": notes}
+        model = grader._fast_model(cfg, provider)
+    else:
+        model = grader._fast_model(cfg, provider)
+    entries = _taught_sources(vault, task)
+    prompt = _taught_prompt(text, entries, sections, questions)
+    schema = _taught_schema(sections, questions)
+    if complete is None:
+        def complete_fn(body, body_schema):
+            return llm.complete_json(provider, body, body_schema, model=model, timeout=AUDIT_TIMEOUT)
+    else:
+        complete_fn = complete
+    valid = []
+    failed = []
+    for _ in range(AUDIT_RUNS):
+        reasons = []
+        parsed = None
+        for _attempt in range(2):
+            body = prompt
+            if reasons:
+                body += ("\n\nYour previous JSON was rejected for these reasons — fix them and return ONLY valid JSON:\n- "
+                         + "\n- ".join(str(reason) for reason in reasons))
+            try:
+                result = complete_fn(body, schema)
+                data, _supplied = grader._split_completion(result, provider, model)
+            except Exception as exc:
+                reasons = [str(exc)]
+                continue
+            parsed, reasons = _clean_taught_reply(data, audited)
+            if parsed is not None:
+                break
+        if parsed is not None:
+            valid.append(parsed)
+        else:
+            failed.append("taught audit failed: " + ("; ".join(reasons) or "invalid reply"))
+    if len(valid) < 2:
+        return {"status": "error", "flagged": [], "problems": [], "notes": notes + failed}
+    flagged = []
+    problems = []
+    for section in audited:
+        for pid in section.points:
+            false = [valid_run[section.n]["points"].get(pid) for valid_run in valid
+                     if section.n in valid_run]
+            false = [entry for entry in false if entry and entry[0] is False]
+            if len(false) >= 2:
+                why = next((entry[1] for entry in false if entry[1]), "")
+                flagged.append({"n": section.n, "id": pid, "why": why})
+                problems.append("section %d point %s is tested but not taught: %s" % (
+                    section.n, pid, why))
+        counts = {}
+        for valid_run in valid:
+            if section.n not in valid_run:
+                continue
+            seen = set()
+            for term in valid_run[section.n]["terms"]:
+                key = term.strip().casefold()
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                counts.setdefault(key, [0, term.strip()])[0] += 1
+        for key, (count, term) in counts.items():
+            if count >= 2:
+                flagged.append({"n": section.n, "term": term})
+                problems.append('section %d uses "%s", which no lesson or glossary explains' % (
+                    section.n, term))
+    return {"status": "fail" if flagged else "ok", "flagged": flagged, "problems": problems, "notes": notes}
+
+
 def gate_task(vault, task_id, cfg, complete=None):
     state = _read_state(vault)
     task = _find_task(state, task_id)
@@ -417,12 +729,16 @@ def gate_task(vault, task_id, cfg, complete=None):
     key_audit_result = None
     if task_id and os.path.isfile(_key_path(vault, task_id)):
         key_audit_result = key_audit(vault, task, cfg, complete=complete)
+    taught_audit_result = taught_audit(vault, task, cfg, complete=complete)
     problems = list((exercise or {}).get("problems") or [])
     problems += list((key_audit_result or {}).get("problems") or [])
+    problems += list((taught_audit_result or {}).get("problems") or [])
     notes = list((key_audit_result or {}).get("notes") or [])
+    notes += list((taught_audit_result or {}).get("notes") or [])
     if problems:
         status = "fail"
-    elif key_audit_result and key_audit_result.get("status") == "error":
+    elif (key_audit_result and key_audit_result.get("status") == "error") \
+            or (taught_audit_result and taught_audit_result.get("status") == "error"):
         status = "error"
     else:
         status = "ok"
@@ -432,6 +748,7 @@ def gate_task(vault, task_id, cfg, complete=None):
         "status": status,
         "exercise": exercise,
         "key_audit": key_audit_result,
+        "taught_audit": taught_audit_result,
         "problems": problems,
         "notes": notes,
     }
