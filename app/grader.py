@@ -281,10 +281,11 @@ def _grade_schema(kind, sections, recall_items=None):
         "properties": {
             "title": {"type": "string"},
             "detail": {"type": "string"},
+            "teach": {"anyOf": [{"type": "null"}, {"type": "string"}]},
             "questions": {"type": "array", "items": item_schema},
             "follow_up": follow_up,
         },
-        "required": ["title", "detail", "questions", "follow_up"],
+        "required": ["title", "detail", "teach", "questions", "follow_up"],
         "additionalProperties": False,
     }
 
@@ -295,7 +296,7 @@ def _open_sections_line(key_text):
 
 
 WRITING_RULES = [
-    "How to write every sentence the learner reads (title, detail, missing notes, errors, follow-up and replies):",
+    "How to write every sentence the learner reads (title, detail, teach, missing notes, errors, follow-up and replies):",
     "- Plain, everyday English. Short sentences, one idea each. Common words over jargon; when a term is needed, explain it in a few words.",
     "- Speak to the learner as \"you\", in active voice. Keep the friendly tone of the lesson.",
     "- Name the concrete thing: which part of the answer, which fact, which number.",
@@ -367,6 +368,7 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     parts.append('- For every point set to false, write "missing": {"<id>": "<one sentence, at most 140 characters, naming what the answer left out or got wrong, phrased so it does not state the answer key\'s content>"}. Example: "You named the two strengths but not which one rereading raises." Never quote the key.')
     parts.append('- Set "unsure": true ONLY when no required point is missing and no error exists, but one required point is bare, sloppy or unclear. Only an answers attempt may do this.')
     parts.append('- When "unsure" is true, add "follow_up": {"n": <section number>, "point": "<point id>", "q": "<one targeted question, at most 200 characters>"}. Otherwise set "follow_up": null.')
+    parts.append('- Write "teach" when the learner says they do not understand the question, leaves it blank, or misses a point they missed before. It holds the idea in plain words, each term defined, and a worked example on a different case than the question, so the next try is still the learner\'s own. Otherwise set "teach": null.')
     parts.append("- A missing required point, a skipped part or any error is a plain not-yet: unsure false.")
     parts.append("- A follow-up reply, a recall attempt and a done attempt never ask a follow-up.")
     parts.append('- Never include "passed", "outcome", "skill" or "level" anywhere.')
@@ -380,7 +382,7 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     else:
         parts.append("Return one question item per section of the answer key, in section order.")
     parts.extend(WRITING_RULES)
-    parts.append('Return ONLY a JSON object with "title" (short), "detail" (short feedback), "questions" and "follow_up".')
+    parts.append('Return ONLY a JSON object with "title" (short), "detail" (short feedback), "teach" (string or null), "questions" and "follow_up".')
     if retry_reasons:
         parts.append("Your previous JSON was rejected for these reasons — fix them and return ONLY valid JSON:\n- "
                      + "\n- ".join(str(reason) for reason in retry_reasons))
@@ -489,6 +491,8 @@ def _reuse_request(grade, attempt_id, basis):
     request = {"attempt": attempt_id, "title": grade.get("title"), "detail": grade.get("detail") or "",
                "questions": questions, "basis": basis, "reused": grade.get("id"),
                "grader": dict(grade.get("grader") or {}, session="reuse-" + str(grade.get("id")))}
+    if isinstance(grade.get("teach"), str):
+        request["teach"] = grade.get("teach")
     follow = grade.get("follow_up")
     if isinstance(follow, dict):
         _, number = _split_key(follow.get("q"))

@@ -409,6 +409,8 @@ def _body_reasons(request, reasons):
         reasons.append("title must be a string of 1-200 characters")
     if not isinstance(request.get("detail"), str):
         reasons.append("detail must be a string")
+    if request.get("teach") is not None and not _is_text(request.get("teach"), 1500):
+        reasons.append("teach must be a string of 1-1500 characters, or null")
     if "questions" not in request:
         reasons.append("missing required field questions")
     if request.get("record") is not None and not isinstance(request.get("record"), str):
@@ -510,6 +512,43 @@ def _met_before(grades, topic, task, basis):
     return met
 
 
+def _missed_before(grades, topic, task, basis):
+    missed = set()
+    for grade in grades or []:
+        if not isinstance(grade, dict) or grade.get("type") != "grade":
+            continue
+        if (grade.get("topic"), grade.get("task"), grade.get("basis")) != (topic, task, basis):
+            continue
+        for question in grade.get("questions") or []:
+            if not isinstance(question, dict):
+                continue
+            for point, value in (question.get("points") or {}).items():
+                if value is False:
+                    missed.add((question.get("q"), point))
+            for point in question.get("missing") or {}:
+                missed.add((question.get("q"), point))
+    return missed
+
+
+def _teach_reasons(request, kind, topic, task, stored, grades, basis):
+    if request.get("teach") is not None:
+        return []
+    missed = _missed_before(grades, topic, task, basis)
+    reasons = []
+    for question in stored:
+        q = question.get("q")
+        _, number = _split_key(q)
+        label = "question %d" % number if number is not None else "question"
+        for point, value in (question.get("points") or {}).items():
+            if value is not False:
+                continue
+            if kind == "follow-up":
+                reasons.append("teach is required for %s point %s: the learner already got a question on it" % (label, point))
+            elif (q, point) in missed:
+                reasons.append("teach is required for %s point %s: the learner missed it before against the same basis" % (label, point))
+    return reasons
+
+
 def _task_passed(stored, tc, task, topic, grades, basis):
     sections = ["%s#%d" % (task, section.n) for section in tc.keys.get(task) or []]
     met = _met_before(grades, topic, task, basis)
@@ -594,6 +633,8 @@ def _add_optional_fields(event, request, follow_up, follows):
         event["follow_up"] = follow_up
     if follows is not None:
         event["follows"] = follows
+    if isinstance(request.get("teach"), str):
+        event["teach"] = request["teach"]
     if isinstance(request.get("regrade_of"), str):
         event["regrade_of"] = request["regrade_of"]
     if isinstance(request.get("basis"), str):
@@ -627,9 +668,10 @@ def judge(request, filename, request_sha, inbox, state, content_map, grades, now
     if reasons:
         return None, reasons
     reasons = []
+    basis = request.get("basis") if isinstance(request.get("basis"), str) else None
     stored, raw, passed, follows = _read_questions(
-        kind, request.get("questions"), entry, tc, task, state, grades, reasons,
-        basis=request.get("basis") if isinstance(request.get("basis"), str) else None)
+        kind, request.get("questions"), entry, tc, task, state, grades, reasons, basis=basis)
+    reasons.extend(_teach_reasons(request, kind, topic, task, stored, grades, basis))
     follow_up = _requested_follow_up(
         request, kind, raw, task, request.get("regrade_of"), reasons)
     if reasons:
