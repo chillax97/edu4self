@@ -574,6 +574,7 @@ export interface GradeRecord {
   grader: Grader;
   title: string;
   detail: string;
+  teach?: string | null;
   record?: string;
   follow_up?: GradeFollowUp;
   follows?: string;
