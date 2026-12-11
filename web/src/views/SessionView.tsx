@@ -1,5 +1,6 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getUnit, postExplain } from "../api";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { getUnit } from "../api";
+import { LessonFrame } from "../components/LessonFrame";
 import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
 import { layoutSkillDag } from "../layoutGraph";
 import { minutesOn, openingTab, todayLine } from "../today";
@@ -64,34 +65,6 @@ function LegacyRunner({
   startAtAnswer?: boolean;
 }) {
   const [phase, setPhase] = useState<"study" | "produce">(startAtAnswer ? "produce" : "study");
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const [iframeHeight, setIframeHeight] = useState<number | null>(null);
-
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const frame = iframeRef.current?.contentWindow;
-      if (event.source !== frame) return;
-      const data = event.data as
-        | { type?: unknown; selection?: unknown; edu4selfHeight?: unknown }
-        | null;
-      const height = data?.edu4selfHeight;
-      if (typeof height === "number" && height > 0) setIframeHeight(Math.ceil(height));
-      if (data?.type !== "edu-explain" || typeof data.selection !== "string") return;
-      const selection = data.selection.trim();
-      const reply = (payload: { text: string } | { error: string }) => {
-        frame?.postMessage({ type: "edu-explain-result", ...payload }, "*");
-      };
-      if (selection.length < 2 || selection.length > 1000) {
-        reply({ error: "select between 2 and 1000 characters" });
-        return;
-      }
-      postExplain({ topic: response.topic, task: response.task, selection })
-        .then((result) => reply({ text: result.text }))
-        .catch((err: unknown) => reply({ error: errorText(err) }));
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [response.topic, response.task]);
 
   if (phase === "produce") {
     return (
@@ -130,26 +103,23 @@ function LegacyRunner({
           </span>
         </div>
         {response.href !== null && (
-          <a className="btn btn-sm" href={response.href} target="_blank" rel="noreferrer">
+          <a
+            className="btn btn-sm"
+            href={embeddable ? `/#read=${encodeURIComponent(response.task)}` : response.href}
+            target="_blank"
+            rel="noreferrer"
+          >
             Open in new tab
           </a>
         )}
       </div>
       <div className="card-body stack">
         {embeddable ? (
-          <iframe
-            ref={iframeRef}
-            className="step-body"
-            data-testid="legacy-iframe"
+          <LessonFrame
+            topic={response.topic}
+            task={response.task}
             src={response.embed_href ?? ""}
-            sandbox="allow-scripts"
             title={response.title}
-            style={{
-              width: "100%",
-              height: iframeHeight !== null ? `${iframeHeight}px` : "80vh",
-              border: "1px solid var(--border)",
-              borderRadius: "var(--radius)",
-            }}
           />
         ) : (
           <div className="stack">

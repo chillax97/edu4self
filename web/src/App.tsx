@@ -4,10 +4,12 @@ import { AuthorDrawer } from "./components/AuthorDrawer";
 import { SettingsDrawer } from "./components/SettingsDrawer";
 import { TopBar } from "./components/TopBar";
 import { HistoryView } from "./views/HistoryView";
+import { ReaderView } from "./views/ReaderView";
 import { SessionView } from "./views/SessionView";
 import { TopicsView } from "./views/TopicsView";
 import { YouView } from "./views/YouView";
 import { bestStreak, computeStreak } from "./streak";
+import { parseReadHash } from "./reader";
 import { pickNextTask } from "./readiness";
 import type { AuthorStart, NavTab, StatePayload } from "./types";
 
@@ -23,6 +25,7 @@ export function App() {
   const [taskId, setTaskId] = useState<string | null>(null);
   const [submitTarget, setSubmitTarget] = useState<string | null>(null);
   const [answerTaskId, setAnswerTaskId] = useState<string | null>(null);
+  const [readTaskId, setReadTaskId] = useState<string | null>(() => parseReadHash(window.location.hash));
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [authorOpen, setAuthorOpen] = useState(false);
   const [authorKind, setAuthorKind] = useState<AuthorStart["kind"]>("chat");
@@ -76,6 +79,12 @@ export function App() {
       setSubmitTarget(id);
     };
     read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+
+  useEffect(() => {
+    const read = () => setReadTaskId(parseReadHash(window.location.hash));
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
@@ -205,6 +214,10 @@ export function App() {
   }
 
   const configError = data.server.config_error?.trim() ?? "";
+
+  if (readTaskId !== null) {
+    return <ReaderView data={data} taskId={readTaskId} />;
+  }
 
   return (
     <div className="app">
