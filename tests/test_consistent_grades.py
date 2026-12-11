@@ -180,12 +180,43 @@ def unsure_checklist():
     }
 
 
+def untaught_miss_checklist():
+    return {
+        "title": "Graded",
+        "detail": "One required point is missing.",
+        "teach": None,
+        "questions": [
+            {"n": 1, "points": {"1a": False, "1b": True}, "errors": [],
+             "missing": {"1a": "You left out the first point."}},
+            {"n": 2, "points": {"2a": True}, "errors": []},
+        ],
+        "follow_up": None,
+    }
+
+
 def recorder(data):
     calls = []
 
     def complete(prompt, schema):
         calls.append({"prompt": prompt, "schema": schema})
         return json.loads(json.dumps(data))
+
+    complete.calls = calls
+    return complete
+
+
+def teach_only_recorder(checklist, teach):
+    calls = []
+
+    def complete(prompt, schema):
+        calls.append({"prompt": prompt, "schema": schema})
+        properties = (schema or {}).get("properties") or {}
+        if set(properties) == {"teach"}:
+            return {"teach": teach}
+        data = json.loads(json.dumps(checklist))
+        if len(calls) > 1:
+            data["teach"] = teach
+        return data
 
     complete.calls = calls
     return complete
@@ -319,8 +350,46 @@ class ReuseTest(VaultCase):
         self.assertEqual(second["passed"], first["passed"])
         self.assertEqual(question_shape(second["questions"]), question_shape(first["questions"]))
 
+    def test_identical_resubmission_after_an_untaught_miss_reuses_the_checklist_with_teach(self):
+        vault = self.vault()
+        checklist = untaught_miss_checklist()
+        teach = "Here is the idea again, with an example."
+        complete = teach_only_recorder(checklist, teach)
+
+        first = grade(vault, "a1", complete)["grade"]
+        self.assertIsNone(first.get("teach"))
+        self.assertIs(first["passed"], False)
+
+        add_attempt(vault, make_entry("b1"))
+        second = grade(vault, "b1", complete)["grade"]
+
+        self.assertEqual(len(complete.calls), 2)
+        self.assertEqual(set(complete.calls[1]["schema"].get("properties") or {}), {"teach"})
+        self.assertEqual(second["reused"], first["id"])
+        self.assertEqual(second["teach"], teach)
+        self.assertEqual(second["title"], first["title"])
+        self.assertEqual(second["detail"], first["detail"])
+        self.assertEqual(second["questions"], first["questions"])
+        self.assertEqual(second["passed"], first["passed"])
+
 
 class NoReuseTest(VaultCase):
+    def test_the_prompt_names_earlier_missed_points_and_follow_up_teach(self):
+        vault = self.vault()
+        grade(vault, "a1", recorder(untaught_miss_checklist()))
+
+        add_attempt(vault, make_entry("b1", answer="A different answer entirely."))
+        complete = recorder(met_checklist())
+        grade(vault, "b1", complete)
+
+        prompt = complete.calls[0]["prompt"]
+        miss_lines = [line for line in prompt.splitlines()
+                      if "1a" in line and "miss" in line.lower()]
+        self.assertTrue(miss_lines, prompt)
+        follow_lines = [line for line in prompt.splitlines()
+                        if "follow-up" in line.lower() and "teach" in line.lower()]
+        self.assertTrue(follow_lines, prompt)
+
     def test_changed_field_calls_the_model(self):
         vault = self.vault()
         complete = recorder(met_checklist())
