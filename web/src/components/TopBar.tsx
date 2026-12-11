@@ -24,6 +24,7 @@ const TABS: ReadonlyArray<{ id: NavTab; label: string }> = [
   { id: "session", label: "Session" },
   { id: "topics", label: "Topics" },
   { id: "history", label: "History" },
+  { id: "you", label: "You" },
 ];
 
 export function TopBar({

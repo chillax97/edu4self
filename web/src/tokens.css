@@ -2371,3 +2371,51 @@ button.drawer-backdrop {
   margin: var(--space-2) 0 calc(var(--space-2) * -1);
   font-size: var(--text-lg);
 }
+
+.you-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.profile-updated {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.profile-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.profile-line:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.profile-line-text {
+  margin: 0;
+}
+
+.profile-evidence {
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.profile-evidence-question {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.profile-evidence-quote {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border-strong);
+  font-size: var(--text-sm);
+}

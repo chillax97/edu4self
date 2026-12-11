@@ -6,6 +6,7 @@ import { TopBar } from "./components/TopBar";
 import { HistoryView } from "./views/HistoryView";
 import { SessionView } from "./views/SessionView";
 import { TopicsView } from "./views/TopicsView";
+import { YouView } from "./views/YouView";
 import { bestStreak, computeStreak } from "./streak";
 import type { AuthorStart, NavTab, StatePayload } from "./types";
 
@@ -244,6 +245,7 @@ export function App() {
         {tab === "history" && (
           <HistoryView data={data} streakDays={streakDays} onRefresh={handleRefresh} />
         )}
+        {tab === "you" && <YouView />}
       </main>
       <SettingsDrawer
         open={settingsOpen}

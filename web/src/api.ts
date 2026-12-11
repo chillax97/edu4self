@@ -15,6 +15,7 @@ import type {
   HintsResponse,
   InboxReceipt,
   InboxSubmission,
+  ProfileResponse,
   ProvidersResponse,
   SocraticRequest,
   SocraticResponse,
@@ -121,6 +122,14 @@ export function postConfig(update: ConfigUpdate): Promise<ConfigSaveResponse> {
 
 export function postInbox(submission: InboxSubmission): Promise<InboxReceipt> {
   return writeJson<InboxReceipt>("/api/inbox", submission);
+}
+
+export function getProfile(): Promise<ProfileResponse> {
+  return getJson<ProfileResponse>("/api/profile");
+}
+
+export function postProfileDispute(ref: string, note: string): Promise<InboxReceipt> {
+  return writeJson<InboxReceipt>("/api/inbox", { kind: "profile-dispute", ref, note });
 }
 
 export function postGrade(attempt: string): Promise<GradeResponse> {

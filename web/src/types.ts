@@ -1,6 +1,6 @@
 import type { SettingsConfig } from "./settings.generated";
 
-export type NavTab = "session" | "topics" | "history";
+export type NavTab = "session" | "topics" | "history" | "you";
 
 export type Confidence = "guessed" | "shaky" | "solid";
 
@@ -15,6 +15,7 @@ export type SubmissionKind =
   | "recall"
   | "follow-up"
   | "dispute"
+  | "profile-dispute"
   | "skip";
 
 export type ContentType = "html" | "markdown" | "none";
@@ -535,6 +536,37 @@ export interface InboxReceipt {
   ok: true;
   id: string;
   ts: string;
+}
+
+export interface ProfileLine {
+  id: string;
+  skill_id: string | null;
+  text: string;
+  evidence_ids: string[];
+}
+
+export interface ProfileResolution {
+  misconception_id: string;
+  reason: "passed" | "disputed";
+  evidence_id: string;
+}
+
+export interface Profile {
+  updated: string;
+  knows: ProfileLine[];
+  misconceptions: ProfileLine[];
+  habits: ProfileLine[];
+  resolved: ProfileResolution[];
+}
+
+export interface ProfileEvidence {
+  question: string;
+  quote: string;
+}
+
+export interface ProfileResponse {
+  profile: Profile | null;
+  evidence: Record<string, ProfileEvidence>;
 }
 
 export interface GradingState {
