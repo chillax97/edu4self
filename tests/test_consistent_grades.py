@@ -194,6 +194,9 @@ def untaught_miss_checklist():
     }
 
 
+LEARNER_KEYS = {"observations", "knows"}
+
+
 def recorder(data):
     calls = []
 
@@ -511,6 +514,8 @@ class SocraticModelTest(ServerTestBase):
 
     def models_used(self):
         calls = [call for call in self.fake_calls() if "--json-schema" in call.get("argv", [])]
+        calls = [call for call in calls if not LEARNER_KEYS & set(
+            (json.loads(flag_value(call["argv"], "--json-schema")).get("properties") or {}))]
         return [flag_value(call["argv"], "--model") for call in calls]
 
     def socratic(self, attempt):

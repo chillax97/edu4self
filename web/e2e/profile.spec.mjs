@@ -195,6 +195,7 @@ async function evidenceOpens(browser, root, env) {
   await withServer(root, env, 'vault-you-evidence', true, async (server) => {
     await withPage(browser, server, async (page) => {
       const line = page.getByTestId('profile-line').filter({ hasText: PROFILE.misconceptions[0].text });
+      await line.first().waitFor({ state: 'visible', timeout: 10000 });
       assert.equal(await line.count(), 1, 'the misconception line must be on the page');
       await line.getByRole('button', { name: 'From your answer' }).click();
       const evidence = line.getByTestId('profile-evidence');

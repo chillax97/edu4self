@@ -281,6 +281,22 @@ class GradeHookTest(LearnerCase):
         self.assertIs(result["grade"]["passed"], True)
         self.assertEqual(self.observations(vault), [])
 
+    def test_the_grade_returns_before_the_observer_and_profiler_run(self):
+        vault = self.vault()
+        complete = Script(grades=[checklist(second=False)], observations=[{"observations": [
+            observation("strength", 1, "First answer text.", "You know the first idea."),
+            observation("misconception", 2, "Second answer text.", "You miss the second idea."),
+        ]}])
+        deferred = []
+        result = grader.grade_attempt(vault, "a1", {}, now=NOW, complete=complete, later=deferred.append)
+
+        self.assertEqual(result["grade"]["attempt"], "a1")
+        self.assertEqual((complete.observer_calls, complete.profile_calls), (0, 0))
+        self.assertEqual(len(deferred), 1)
+        deferred[0]()
+        self.assertEqual((complete.observer_calls, complete.profile_calls), (1, 1))
+        self.assertEqual(len(self.observations(vault)), 2)
+
     def test_a_fully_reused_grade_runs_neither_the_observer_nor_the_profiler(self):
         vault = self.vault()
         first = Script(grades=[checklist()], observations=[{"observations": [

@@ -22,6 +22,7 @@ import posixpath
 import re
 import socketserver
 import sys
+import threading
 import urllib.parse
 import uuid
 from datetime import datetime
@@ -360,7 +361,8 @@ class Handler(BaseHTTPRequestHandler):
     def post_grade(self, parsed, body, state, task):
         try:
             res = grader.grade_attempt(self.server.vault.root, body.get("attempt"),
-                                       config.load_config(self.server.vault)[0], datetime.now().astimezone())
+                                       config.load_config(self.server.vault)[0], datetime.now().astimezone(),
+                                       later=_in_background)
         except grader.GraderError as exc:
             payload = {"error": str(exc)}
             if exc.reasons:
@@ -406,13 +408,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": str(exc)})
         submissions.append_inbox(self.server.vault, entry)
         if entry.get("kind") == "profile-dispute":
-            try:
-                learner.profile_after_dispute(self.server.vault.root,
-                                              config.load_config(self.server.vault)[0],
-                                              now=datetime.now().astimezone())
-            except Exception as exc:
-                if sys.stderr is not None:
-                    sys.stderr.write("profile update failed: %s\n" % exc)
+            _in_background(lambda: _update_profile(self.server.vault))
         return self.send_json(201, {"ok": True, "id": entry["id"], "ts": entry["ts"]})
 
     def post_withdraw(self, parsed, body, state, task):
@@ -433,6 +429,19 @@ class Handler(BaseHTTPRequestHandler):
         new = state_view.sync_keepsakes(self.server.vault) if added else []
         return self.send_json(201 if added else 200, {"ok": True, "duplicate": not added,
                                                       "keepsakes": [i["id"] for i in new]})
+
+
+def _in_background(task):
+    threading.Thread(target=task, daemon=True).start()
+
+
+def _update_profile(vault):
+    try:
+        learner.profile_after_dispute(vault.root, config.load_config(vault)[0],
+                                      now=datetime.now().astimezone())
+    except Exception as exc:
+        if sys.stderr is not None:
+            sys.stderr.write("profile update failed: %s\n" % exc)
 
 
 GET_ROUTES = {

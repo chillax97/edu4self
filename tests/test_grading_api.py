@@ -133,6 +133,20 @@ def gemini(argv, item):
     return item.get("exit", 0)
 
 
+def learner_reply(argv):
+    if "--json-schema" not in argv:
+        return None
+    try:
+        properties = json.loads(argv[argv.index("--json-schema") + 1]).get("properties") or {}
+    except (ValueError, IndexError, AttributeError):
+        return None
+    if "observations" in properties:
+        return {"observations": []}
+    if "knows" in properties:
+        return {"knows": [], "misconceptions": [], "habits": [], "resolved": []}
+    return None
+
+
 def main():
     argv = sys.argv[1:]
     name = os.path.basename(os.path.abspath(__file__))
@@ -149,6 +163,9 @@ def main():
         except (OSError, ValueError, AttributeError):
             stdin = ""
     log({"argv": argv, "cwd": os.getcwd(), "cwd_entries": cwd_entries(), "stdin": stdin})
+    learner = learner_reply(argv)
+    if learner is not None:
+        return claude(argv, {"object": learner})
     if is_codex:
         return codex(argv, next_item())
     if is_gemini:

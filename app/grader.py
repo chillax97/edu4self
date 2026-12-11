@@ -640,6 +640,10 @@ def _reuse_request(grade, reused, task, attempt_id, basis, hashes):
     return request
 
 
+def _now(task):
+    task()
+
+
 def _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now):
     if not isinstance(entry, dict) or entry.get("kind") not in ("answers", "done"):
         return
@@ -651,7 +655,7 @@ def _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, 
             sys.stderr.write("learner update failed: %s\n" % exc)
 
 
-def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
+def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, later=None):
     if not isinstance(attempt_id, str) or not attempt_id.strip():
         raise GraderError(400, "missing or invalid attempt")
     now = now or datetime.now().astimezone()
@@ -769,7 +773,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
             request.pop("follow_up", None)
         event, reasons = evidence.record_grade(vault, request, now)
         if not reasons:
-            _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now)
+            (later or _now)(lambda: _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now))
             updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
             projection = progress.project(state, content_map, inbox, updated, now)
             return {"grade": event, "progress": projection}
@@ -778,7 +782,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
             request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model)
             event, reasons = evidence.record_grade(vault, request, now)
             if not reasons:
-                _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now)
+                (later or _now)(lambda: _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now))
                 updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
                 projection = progress.project(state, content_map, inbox, updated, now)
                 return {"grade": event, "progress": projection}
