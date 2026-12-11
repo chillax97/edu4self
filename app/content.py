@@ -577,6 +577,35 @@ def parse_key(text: str) -> List[KeySection]:
     return sections
 
 
+def key_section_text(key_text: str, n: int) -> Optional[str]:
+    if not isinstance(key_text, str) or not isinstance(n, int) or isinstance(n, bool):
+        return None
+    lines = key_text.splitlines()
+    start = None
+    end = len(lines)
+    for i, line in enumerate(lines):
+        heading = SECTION.match(line)
+        if heading is None:
+            continue
+        if start is not None:
+            end = i
+            break
+        if int(heading.group(1)) == n:
+            start = i
+    if start is None:
+        return None
+    section = "\n".join(lines[start:end]).strip()
+    return section or None
+
+
+def key_points_text(key_text: str, n: int) -> Optional[str]:
+    section = key_section_text(key_text, n)
+    if section is None:
+        return None
+    points = [line.strip() for line in section.splitlines() if POINT_LINE.match(line.strip())]
+    return "\n".join(points) if points else None
+
+
 def task_skills(topic: TopicContent, task_id: str) -> List[str]:
     skills = []
     for section in topic.keys.get(task_id, []):

@@ -89,12 +89,16 @@ def load_view_safe(vault):
         return {}
 
 
-def task_for_path(vault, path):
+def task_and_topic_for_path(vault, path):
     for topic in load_view_safe(vault).get("topics", []):
         for task in topic.get("queue", []):
             if task.get("status") != "done" and urllib.parse.unquote(task.get("href") or "") == path:
-                return task
-    return None
+                return task, topic.get("id")
+    return None, None
+
+
+def task_for_path(vault, path):
+    return task_and_topic_for_path(vault, path)[0]
 
 
 def keys_and_graphs(vault):

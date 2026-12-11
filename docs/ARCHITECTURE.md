@@ -25,6 +25,7 @@ edu4self is a local web dashboard around one folder of plain files (the **vault*
 | frontend | `web/` → `app/static/` | React 19 + TypeScript + Vite light-themed Session Runner, Topics (milestones, task queue, and Skill Map DAG), History, Focus Timer, and Settings/Author drawers (compiled to static assets; zero Node at runtime) |
 | LLM runtime | `app/llm.py`, `app/claude_cli.py` | two-speed provider layer (`claude`, `codex`, `gemini`, optional direct HTTP `api`): fast zero-tool JSON (`complete_json`) and deep vault-fenced authoring (`start_author`) |
 | live grader | `app/grader.py` | builds strict per-section JSON schemas from answer keys, runs fast grading (`grade_attempt`) and 1–2 turn ungraded Socratic coaching (`socratic_turn`), writes only via `evidence.record_grade` |
+| live help | `app/live_help.py` | writes a personal hint for one question behind a word-overlap and giveaway check, and explains a selected passage in a lesson; appends `_system/hints.jsonl` and `_system/explains.jsonl` |
 | evidence & mastery | `app/content.py`, `app/evidence.py`, `app/mastery.py`, `app/progress.py` | parses `graph.json`, structured `units/*.json`, and answer keys; computes pass/fail deterministically; appends `grades.jsonl`; projects BKT+decay skill levels, recall due dates, and calibration |
 | learner | `app/learner.py` | after each graded lesson, observes the attempt (quotes must be in the answers, one per graded question), appends `observations.jsonl` under a lock, and rebuilds `profile.json` from evidence, resolving a misconception only with a later passing observation or a dispute |
 | focus & trophies | `app/activity.py`, `app/keepsakes.py` | focus-block rollups, streaks, and lightweight day/week/die keepsakes |
@@ -47,6 +48,8 @@ _system/config.json    Settings (profile, blocks, water, llm, editor)
 _system/grading/       optional file-drop grade requests, <attempt-id>.json (tutor writes; engine ingests)
 _system/grades.jsonl   the engine's record of every accepted grade and ack (append-only; engine only)
 _system/observations.jsonl  what each graded attempt shows about the learner (append-only; engine only)
+_system/hints.jsonl    each hint the learner asked for: personal, static, or none, with the check behind it (append-only; engine only)
+_system/explains.jsonl each passage a learner asked to have explained, with the explanation (append-only; engine only)
 _system/profile.json   the learner's known skills, misconceptions and habits, each backed by observations (engine only)
 _system/progress.json  the engine's computed levels, due dates, needs and pending attempts (server writes)
 _system/keepsakes.json trophies won from focus blocks (server only)
@@ -63,8 +66,9 @@ Direct HTTP API keys (optional fallback when no CLI subscription is used) live o
 `~/.config/edu4self/llm.json` (mode `0600`) or environment variables, never in the vault.
 
 **Single writer per file.** `state.json` (the plan) and `_system/grading/` are written only by the
-tutor. `_system/grades.jsonl`, `_system/observations.jsonl`, `_system/profile.json` and
-`_system/progress.json` belong to the engine: the tutor reads them and never writes them.
+tutor. `_system/grades.jsonl`, `_system/observations.jsonl`, `_system/hints.jsonl`,
+`_system/explains.jsonl`, `_system/profile.json` and `_system/progress.json` belong to the engine: the
+tutor reads them and never writes them.
 `inbox.jsonl` and `blocks.jsonl` are appended only by the server. `config.json` is written by the
 server (from Settings) or by hand. Nothing writes the topic folders except the tutor.
 
@@ -93,6 +97,8 @@ All routes require `Host: 127.0.0.1:<port>` or `localhost:<port>`. POSTs from an
 | POST | `/api/inbox` | `{topic, task, kind, title, fields, note, honor?, confidence?, recall?, ref?, calc?}` | 201 `{id}`; 400 on validation error |
 | POST | `/api/grade` | `{attempt}` | 200 `{grade, progress}` (fast JSON tier via `app/grader.py` → `evidence.record_grade`); 404/409/422/503 |
 | POST | `/api/socratic` | `{attempt, turn, message, history?}` | 200 `{probe, done}` (1–2 turn ungraded coaching after a miss, writes nothing to disk); 400/404/503 |
+| POST | `/api/question-hint` | `{topic, task, n}` | 200 `{text, source}` (`personal`, `static` or `none`); 400 on an invalid task or number |
+| POST | `/api/explain` | `{topic, task, selection, token?}` | 200 `{text}`; 400 when the selection is outside 2 to 1000 characters; 503 `{error}` when no provider is ready |
 | GET | `/api/author?since=N[&recheck=1]` | | deep authoring run state, events[N:], provider availability |
 | POST | `/api/author` | `{kind: grade\|chat\|topic\|first, text}` | 202 `{ok, kind}`; 409 busy; 503 no ready provider |
 | POST | `/api/author/stop`, `/api/author/reset` | `{}` | stop active run / clear session |
@@ -143,7 +149,10 @@ providers), or can be pinned to any one provider in `_system/config.json`.
   check on POST, JSON body limit (64 KB), strict path containment for `/vault/`, `_system/` never
   served.
 - **Sandboxed vault HTML/SVG:** served with CSP `sandbox` (no `allow-same-origin`), so scripts inside
-  a lesson cannot reach `/api/*`.
+  a lesson cannot reach `/api/*`. The one exception is `/api/explain`, which a lesson page's own
+  Explain script calls: the page is served a one-time token and only a request carrying it, from the
+  null origin of a sandboxed page, is answered (`Access-Control-Allow-Origin: null`). No other route
+  or method is opened to that origin.
 - **Zero-tool live grading:** `POST /api/grade` and `POST /api/socratic` pass the answer key and
   submission as data with tools disabled; the model cannot touch files, shell, or network, and cannot
   forge `passed`/`outcome`/`skill`/`level` (stripped/rejected by `evidence.judge()`).

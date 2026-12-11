@@ -112,6 +112,88 @@ def with_back_bar(page, task):
     return page[:i] + snippet + page[i:] if i >= 0 else page + snippet
 
 
+EXPLAIN_TEMPLATE = (
+    '<script data-edu-explain data-task="%s" data-topic="%s" data-token="%s">(function(){'
+    'var s=document.currentScript;'
+    'var task=s.getAttribute("data-task"),topic=s.getAttribute("data-topic"),token=s.getAttribute("data-token");'
+    'var button=null,box=null,request=null,chosen=null;'
+    'function trimmed(t){return (t||"").replace(/\\s+/g," ").trim()}'
+    'function holds(el,node){return !!(el&&node&&el.contains(node))}'
+    'function dropButton(){if(button){button.remove();button=null}}'
+    'function dropBox(){if(box){box.remove();box=null}if(request){request.abort();request=null}}'
+    'function blockOf(node){var el=node&&node.nodeType===1?node:(node&&node.parentElement);'
+    'while(el&&el!==document.body){if(/^(P|LI|PRE|BLOCKQUOTE|TABLE|H1|H2|H3|H4|H5|H6)$/.test(el.tagName))return el;'
+    'el=el.parentElement}return null}'
+    'function refused(node){var el=node&&node.nodeType===1?node:(node&&node.parentElement);'
+    'return !!(el&&el.closest&&el.closest(".quiz,[data-edu-explain-box]"))}'
+    'function placeButton(range,text){dropButton();var rect=range.getBoundingClientRect();'
+    'if(!rect||(!rect.width&&!rect.height))return;'
+    'var b=document.createElement("button");b.type="button";b.textContent="Explain";'
+    'b.setAttribute("data-edu-explain-btn","1");'
+    'b.style.cssText="position:fixed;z-index:2147483646;font:14px system-ui,-apple-system,\'Segoe UI\',sans-serif;'
+    'padding:4px 10px;border:1px solid #b8b2a6;border-radius:8px;background:#ffffff;color:#1c1917;cursor:pointer;'
+    'box-shadow:0 2px 6px rgba(0,0,0,.12)";'
+    'var top=rect.bottom+6,left=rect.left;'
+    'if(top+34>window.innerHeight)top=Math.max(6,rect.top-34);'
+    'left=Math.max(6,Math.min(left,window.innerWidth-96));'
+    'b.style.top=top+"px";b.style.left=left+"px";'
+    'b.addEventListener("mousedown",function(e){e.preventDefault()});'
+    'b.addEventListener("click",function(e){e.preventDefault();open(chosen)});'
+    'document.body.appendChild(b);button=b}'
+    'function boxAfter(block,text){dropBox();'
+    'var wrap=document.createElement("div");wrap.setAttribute("data-edu-explain-box","1");'
+    'wrap.style.cssText="margin:10px 0 18px;padding:12px 14px;border:1px solid #b8b2a6;border-radius:10px;'
+    'background:#ffffff;color:#1c1917;font:15px/1.55 system-ui,-apple-system,\'Segoe UI\',sans-serif";'
+    'var head=document.createElement("div");'
+    'head.style.cssText="display:flex;gap:10px;align-items:flex-start;justify-content:space-between";'
+    'var quote=document.createElement("p");quote.style.cssText="margin:0;color:#57534e;font-style:italic";'
+    'quote.textContent="\\u201c"+text+"\\u201d";'
+    'var close=document.createElement("button");close.type="button";close.textContent="Close";'
+    'close.setAttribute("data-edu-explain-close","1");'
+    'close.style.cssText="font:14px system-ui,sans-serif;padding:2px 9px;border:1px solid #b8b2a6;border-radius:7px;'
+    'background:#ffffff;color:#1c1917;cursor:pointer;flex:none";'
+    'head.appendChild(quote);head.appendChild(close);'
+    'var body=document.createElement("p");body.style.cssText="margin:10px 0 0";'
+    'body.textContent="Explaining\\u2026";wrap.appendChild(head);wrap.appendChild(body);'
+    'if(block&&block.parentNode){block.parentNode.insertBefore(wrap,block.nextSibling)}else{document.body.appendChild(wrap)}'
+    'box=wrap;close.addEventListener("click",dropBox);return body}'
+    'function open(sel){if(!sel||!sel.text)return;dropButton();var out=boxAfter(sel.block,sel.text);'
+    'var ctrl=window.AbortController?new AbortController():null;request=ctrl;'
+    'var options={method:"POST",headers:{"Content-Type":"application/json"},credentials:"omit",'
+    'body:JSON.stringify({topic:topic,task:task,selection:sel.text,token:token})};'
+    'if(ctrl)options.signal=ctrl.signal;'
+    'fetch("/api/explain",options).then(function(r){return r.json().then(function(d){return {ok:r.ok,data:d}})})'
+    '.then(function(res){if(!box)return;var d=res.data||{};'
+    'if(res.ok&&typeof d.text==="string"&&d.text){out.textContent=d.text}'
+    'else{out.textContent=typeof d.error==="string"&&d.error?d.error:"Explain did not work. Try again."}'
+    'request=null})'
+    '.catch(function(){if(!box)return;out.textContent="Explain did not work. Try again.";request=null})}'
+    'function fromSelection(){var sel=window.getSelection();'
+    'if(!sel||sel.rangeCount===0||sel.isCollapsed)return null;'
+    'var range=sel.getRangeAt(0);if(refused(range.startContainer))return null;'
+    'var text=trimmed(sel.toString());if(text.length<2||text.length>1000)return null;'
+    'return {text:text,block:blockOf(range.startContainer),range:range}}'
+    'function refresh(){var found=fromSelection();chosen=found;if(!found){dropButton();return}'
+    'placeButton(found.range,found.text)}'
+    'document.addEventListener("mouseup",function(e){'
+    'if(holds(button,e.target)||holds(box,e.target))return;setTimeout(refresh,0)});'
+    'document.addEventListener("keyup",function(e){if(e.shiftKey||e.key==="Shift")setTimeout(refresh,0)});'
+    'document.addEventListener("keydown",function(e){if(e.key==="Escape"){dropButton();dropBox()}});'
+    'document.addEventListener("mousedown",function(e){'
+    'if(holds(button,e.target)||holds(box,e.target))return;dropButton()});'
+    '})()</script>'
+)
+
+
+def with_explain(page, task_id, topic, token):
+    if not task_id or not token:
+        return page
+    script = (EXPLAIN_TEMPLATE % (html.escape(str(task_id), True), html.escape(str(topic or ""), True),
+                                  html.escape(str(token), True))).encode("utf-8")
+    i = page.lower().rfind(b"</body>")
+    return page[:i] + script + page[i:] if i >= 0 else page + script
+
+
 MD_PAGE_CSS = (
     "body{margin:0;background:#f8f7f4;color:#1c1917;"
     'font-family:"Inter","Segoe UI",system-ui,-apple-system,sans-serif;'

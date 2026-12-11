@@ -16,13 +16,15 @@ A tutor without a shell can do all of it: every step below is reading and writin
 | `_system/grading/<attempt-id>.json` | **the tutor only** | grade requests (section 1). The engine records each one, then deletes it |
 | `_system/grades.jsonl` | the engine (append-only) | every recorded grade and acknowledgement |
 | `_system/observations.jsonl` | the engine (append-only) | what each graded attempt shows about the learner, with the answer quote behind it |
+| `_system/hints.jsonl` | the engine (append-only) | each question hint the learner asked for: the text shown, where it came from, and the check behind it |
+| `_system/explains.jsonl` | the engine (append-only) | each passage the learner asked to have explained, and the explanation |
 | `_system/profile.json` | the engine | what the learner knows, the misconceptions they still hold, and their habits, each built from observations |
 | `_system/progress.json` | the engine | levels, passes, what is due, what is pending, refused requests (section 3) |
 | `_system/inbox.jsonl` | dashboard (append-only) | the learner's submissions, notes, withdrawals, disputes, skips and profile disputes |
 | `_system/blocks.jsonl` | dashboard (append-only) | finished focus blocks |
 | `_system/config.json` | dashboard Settings (or the learner by hand) | name, goals, block kinds |
 
-The tutor never writes `grades.jsonl`, `observations.jsonl`, `profile.json`, `progress.json`, `inbox.jsonl` or `blocks.jsonl`. It may
+The tutor never writes `grades.jsonl`, `observations.jsonl`, `hints.jsonl`, `explains.jsonl`, `profile.json`, `progress.json`, `inbox.jsonl` or `blocks.jsonl`. It may
 edit `config.json` only when the learner asks for a settings change, and must then run `edu4self check`.
 
 Levels, passes and what's due are computed by the engine from grades; you never write them.
@@ -135,7 +137,11 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
    grade of that task against the same key, or when the request grades a follow-up reply.
    An entry may carry `hints_opened`, the question numbers whose "What this asks" hint the learner
    opened. A hint explains the question and never gives the answer, so opening one never lowers a
-   grade.
+   grade. The dashboard can also write a hint of its own: `_system/hints.jsonl` records every hint the
+   learner asked for, whether it was written for them, the static one, or none, and the check that
+   rejected it. `_system/explains.jsonl` records every passage the learner selected to have explained
+   in a lesson. Read both when you plan: a passage explained again in a later lesson, or the same
+   question hint asked for twice, is a teaching gap, not a learner who did not try.
    **Grading a follow-up reply.** The learner answers from the dashboard: an entry with `kind:
    "follow-up"`, `ref` the id of the answer you asked about, and `fields` mapping your question to the
    reply. Grade it together with that original answer, against the same key section. Its request has

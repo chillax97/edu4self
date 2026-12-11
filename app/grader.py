@@ -127,8 +127,33 @@ def _has_key_text(vault, topic_path, task_id):
     return bool((_read_key_text(vault, topic_path, task_id) or "").strip())
 
 
+UNIT_LESSON_FIELDS = {"explain": ("body",), "worked": ("steps",), "predict": ("reveal",), "faded": ("explain",)}
+
+
+def _unit_lesson_text(vault, rel):
+    try:
+        unit = content.load_unit(vault, rel)
+    except (content.ContentError, OSError):
+        return ""
+    parts = []
+    for step in unit.get("steps") or []:
+        if not isinstance(step, dict):
+            continue
+        for field in UNIT_LESSON_FIELDS.get(step.get("kind"), ()):
+            value = step.get(field)
+            if isinstance(value, str) and value.strip():
+                parts.append(value.strip())
+            elif isinstance(value, list):
+                lines = [item.strip() for item in value if isinstance(item, str) and item.strip()]
+                if lines:
+                    parts.append("\n".join(lines))
+    return "\n\n".join(parts)[:LESSON_TEXT_CAP]
+
+
 def _lesson_text(vault, task):
     import gate
+    if isinstance(task, dict) and isinstance(task.get("unit"), str):
+        return _unit_lesson_text(vault, task["unit"])
     href = task.get("href") if isinstance(task, dict) else None
     path = gate._lesson_page_path(vault, href)
     if path is None:

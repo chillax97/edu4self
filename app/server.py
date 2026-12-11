@@ -35,6 +35,7 @@ import config
 import evidence
 import grader
 import learner
+import live_help
 import llm
 import migrate
 import progress
@@ -87,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write("%s %s\n" % (now_iso(), fmt % args))
 
     # responses
-    def send_json(self, code, payload):
+    def send_json(self, code, payload, headers=None):
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         if self.command == "POST" and not getattr(self, "body_read", True):
@@ -95,6 +96,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -170,6 +173,34 @@ class Handler(BaseHTTPRequestHandler):
         base_real = os.path.realpath(base)
         return target if target == base_real or target.startswith(base_real + os.sep) else None
 
+    def new_explain_token(self):
+        token = uuid.uuid4().hex
+        with self.server.explain_lock:
+            self.server.explain_tokens.add(token)
+            while len(self.server.explain_tokens) > 500:
+                self.server.explain_tokens.pop()
+        return token
+
+    def cors_headers(self):
+        if self.headers.get("Origin") == "null":
+            return {"Access-Control-Allow-Origin": "null", "Vary": "Origin"}
+        return None
+
+    def do_OPTIONS(self):
+        if not self.host_ok():
+            return
+        parsed = urllib.parse.urlsplit(self.path)
+        if parsed.path != "/api/explain":
+            return self.send_error(404)
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "null")
+        self.send_header("Access-Control-Allow-Methods", "POST")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Vary", "Origin")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def dispatch(self, spec, parsed, body):
         handler, needs_state, needs_task = spec
         state = None
@@ -218,6 +249,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(404)
         obs = config.load_config(vault)[0]["obsidian"]
         embed = urllib.parse.parse_qs(query).get("embed", [""])[0] == "1"
+        task, topic = state_view.task_and_topic_for_path(vault, "/vault/" + "/".join(parts))
         if target.endswith(".md") and (embed or "raw=1" not in query):
             if not embed and obs["enabled"]:
                 name = obs["vault"] or os.path.basename(vault.root)
@@ -229,16 +261,22 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with open(target, "rb") as fh:
                 page = vault_pages.md_page(fh.read().decode("utf-8", errors="replace"), parts[-1])
-            page = vault_pages.with_height_report(page) if embed else \
-                vault_pages.with_back_bar(page, state_view.task_for_path(vault, "/vault/" + "/".join(parts)))
+            if embed:
+                page = vault_pages.with_height_report(page)
+            elif task:
+                page = vault_pages.with_back_bar(page, task)
+                page = vault_pages.with_explain(page, task.get("id"), topic, self.new_explain_token())
             return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": vault_pages.VAULT_CSP})
         # Pages in the vault (lessons, maybe shared by someone) run in a sandbox: their own blank
         # origin, so they can't read the API, change settings or start Claude. Their scripts still run.
         if target.endswith((".html", ".htm")):
             with open(target, "rb") as fh:
                 page = vault_pages.with_quiz_shuffle(fh.read())
-            page = vault_pages.with_height_report(page) if embed else \
-                vault_pages.with_back_bar(page, state_view.task_for_path(vault, "/vault/" + "/".join(parts)))
+            if embed:
+                page = vault_pages.with_height_report(page)
+            elif task:
+                page = vault_pages.with_back_bar(page, task)
+                page = vault_pages.with_explain(page, task.get("id"), topic, self.new_explain_token())
             return self.send_text("text/html; charset=utf-8", page, {"Content-Security-Policy": vault_pages.VAULT_CSP})
         if target.endswith(".svg"):
             return self.send_file(target, {"Content-Security-Policy": vault_pages.VAULT_CSP})
@@ -252,10 +290,11 @@ class Handler(BaseHTTPRequestHandler):
         self.body_read = False   # set once the body is read; until then a refusal also closes the connection
         if not self.host_ok():
             return
-        origin = self.headers.get("Origin")
-        if origin is not None and origin not in self.server.vault.allowed_origins:
-            return self.send_json(403, {"error": "cross-origin request refused"})
         parsed = urllib.parse.urlsplit(self.path)
+        origin = self.headers.get("Origin")
+        sandboxed_explain = origin == "null" and parsed.path == "/api/explain"
+        if origin is not None and origin not in self.server.vault.allowed_origins and not sandboxed_explain:
+            return self.send_json(403, {"error": "cross-origin request refused"})
         spec = POST_ROUTES.get(parsed.path)
         if spec is None:
             return self.send_json(404, {"error": "no such endpoint"})
@@ -378,6 +417,37 @@ class Handler(BaseHTTPRequestHandler):
             pass
         return self.send_json(200, {"ok": True, "grade": res["grade"], "progress": res["progress"]})
 
+    def post_question_hint(self, parsed, body, state, task):
+        n = body.get("n")
+        if task is None or type(n) is not int or n < 1:
+            return self.send_json(400, {"error": "invalid task or n"})
+        topic, _found = state_view.find_task_topic(state, task.get("id"))
+        topic_id = topic.get("id") if isinstance(topic, dict) else body.get("topic")
+        cfg = config.load_config(self.server.vault)[0]
+        try:
+            result = live_help.hint(self.server.vault.root, topic_id, task.get("id"), n, cfg)
+        except live_help.LiveHelpError as exc:
+            return self.send_json(exc.code, {"error": str(exc)})
+        return self.send_json(200, {"text": result["text"], "source": result["source"]})
+
+    def post_explain(self, parsed, body, state, task):
+        cors = self.cors_headers()
+        if self.headers.get("Origin") == "null" and body.get("token") not in self.server.explain_tokens:
+            return self.send_json(403, {"error": "cross-origin request refused"}, cors)
+        selection = body.get("selection")
+        if task is None:
+            return self.send_json(400, {"error": "invalid task"}, cors)
+        if not isinstance(selection, str) or not 2 <= len(selection.strip()) <= 1000:
+            return self.send_json(400, {"error": "select between 2 and 1000 characters"}, cors)
+        topic, _found = state_view.find_task_topic(state, task.get("id"))
+        topic_id = topic.get("id") if isinstance(topic, dict) else body.get("topic")
+        cfg = config.load_config(self.server.vault)[0]
+        try:
+            result = live_help.explain(self.server.vault.root, topic_id, task.get("id"), selection, cfg)
+        except live_help.LiveHelpError as exc:
+            return self.send_json(exc.code, {"error": str(exc)}, cors)
+        return self.send_json(200, {"text": result["text"]}, cors)
+
     def post_socratic(self, parsed, body, state, task):
         try:
             res = grader.socratic_turn(self.server.vault.root, body.get("attempt"), body.get("message"),
@@ -473,6 +543,8 @@ POST_ROUTES = {
     "/api/blocks": (Handler.post_blocks, True, False),
     "/api/grade": (Handler.post_grade, False, False),
     "/api/socratic": (Handler.post_socratic, False, False),
+    "/api/question-hint": (Handler.post_question_hint, True, True),
+    "/api/explain": (Handler.post_explain, True, True),
 }
 
 
@@ -515,6 +587,8 @@ def make_server(vault, port):
     add_types()
     httpd = Server((HOST, vault.port), Handler)
     httpd.vault = vault
+    httpd.explain_tokens = set()
+    httpd.explain_lock = threading.Lock()
     httpd.daemon_threads = True
     return httpd
 
