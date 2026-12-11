@@ -137,6 +137,9 @@ def plan(*responses):
     calls = []
 
     def complete(prompt, schema):
+        properties = (schema or {}).get("properties") or {}
+        if "questions" not in properties and set(properties) != {"teach"}:
+            return {}
         calls.append({"prompt": prompt, "schema": schema})
         return remaining.pop(0) if remaining else {}
 

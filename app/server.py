@@ -33,6 +33,7 @@ sys.path.insert(0, APP)
 import config
 import evidence
 import grader
+import learner
 import llm
 import migrate
 import progress
@@ -330,6 +331,9 @@ class Handler(BaseHTTPRequestHandler):
         cfg, err = config.load_config(self.server.vault)
         return self.send_json(200, {"config": cfg, "defaults": config.DEFAULT_CONFIG, "error": err})
 
+    def get_profile(self, parsed, body, state, task):
+        return self.send_json(200, learner.profile_payload(self.server.vault.root))
+
     # POST handlers
     def post_config(self, parsed, body, state, task):
         """Save settings. {"reset": true} goes back to the defaults."""
@@ -401,6 +405,14 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as exc:
             return self.send_json(400, {"error": str(exc)})
         submissions.append_inbox(self.server.vault, entry)
+        if entry.get("kind") == "profile-dispute":
+            try:
+                learner.profile_after_dispute(self.server.vault.root,
+                                              config.load_config(self.server.vault)[0],
+                                              now=datetime.now().astimezone())
+            except Exception as exc:
+                if sys.stderr is not None:
+                    sys.stderr.write("profile update failed: %s\n" % exc)
         return self.send_json(201, {"ok": True, "id": entry["id"], "ts": entry["ts"]})
 
     def post_withdraw(self, parsed, body, state, task):
@@ -437,6 +449,7 @@ GET_ROUTES = {
     "/favicon.ico": (Handler.get_favicon, False, False),
     "/api/health": (Handler.get_health, False, False),
     "/api/config": (Handler.get_config, False, False),
+    "/api/profile": (Handler.get_profile, False, False),
 }
 
 POST_ROUTES = {

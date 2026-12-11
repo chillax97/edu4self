@@ -198,6 +198,9 @@ def recorder(data):
     calls = []
 
     def complete(prompt, schema):
+        properties = (schema or {}).get("properties") or {}
+        if "questions" not in properties and set(properties) != {"teach"}:
+            return {}
         calls.append({"prompt": prompt, "schema": schema})
         return json.loads(json.dumps(data))
 
@@ -209,10 +212,13 @@ def teach_only_recorder(checklist, teach):
     calls = []
 
     def complete(prompt, schema):
-        calls.append({"prompt": prompt, "schema": schema})
         properties = (schema or {}).get("properties") or {}
         if set(properties) == {"teach"}:
+            calls.append({"prompt": prompt, "schema": schema})
             return {"teach": teach}
+        if "questions" not in properties:
+            return {}
+        calls.append({"prompt": prompt, "schema": schema})
         data = json.loads(json.dumps(checklist))
         if len(calls) > 1:
             data["teach"] = teach

@@ -26,6 +26,7 @@ edu4self is a local web dashboard around one folder of plain files (the **vault*
 | LLM runtime | `app/llm.py`, `app/claude_cli.py` | two-speed provider layer (`claude`, `codex`, `gemini`, optional direct HTTP `api`): fast zero-tool JSON (`complete_json`) and deep vault-fenced authoring (`start_author`) |
 | live grader | `app/grader.py` | builds strict per-section JSON schemas from answer keys, runs fast grading (`grade_attempt`) and 1–2 turn ungraded Socratic coaching (`socratic_turn`), writes only via `evidence.record_grade` |
 | evidence & mastery | `app/content.py`, `app/evidence.py`, `app/mastery.py`, `app/progress.py` | parses `graph.json`, structured `units/*.json`, and answer keys; computes pass/fail deterministically; appends `grades.jsonl`; projects BKT+decay skill levels, recall due dates, and calibration |
+| learner | `app/learner.py` | after each graded lesson, observes the attempt (quotes must be in the answers, one per graded question), appends `observations.jsonl` under a lock, and rebuilds `profile.json` from evidence, resolving a misconception only with a later passing observation or a dispute |
 | focus & trophies | `app/activity.py`, `app/keepsakes.py` | focus-block rollups, streaks, and lightweight day/week/die keepsakes |
 | work record | `app/edu_trace.py` (copied to `<vault>/_system/` at start) | records checker runs and opened hints under `<exercise>/trace/` for grading context |
 | MCP | `app/mcp_server.py` | `edu4self mcp`: progress for any AI tool over MCP (stdio); reads `/api/state`, notes go through `/api/inbox` |
@@ -45,6 +46,8 @@ _system/blocks.jsonl   finished focus blocks (append-only)
 _system/config.json    Settings (profile, blocks, water, llm, editor)
 _system/grading/       optional file-drop grade requests, <attempt-id>.json (tutor writes; engine ingests)
 _system/grades.jsonl   the engine's record of every accepted grade and ack (append-only; engine only)
+_system/observations.jsonl  what each graded attempt shows about the learner (append-only; engine only)
+_system/profile.json   the learner's known skills, misconceptions and habits, each backed by observations (engine only)
 _system/progress.json  the engine's computed levels, due dates, needs and pending attempts (server writes)
 _system/keepsakes.json trophies won from focus blocks (server only)
 _system/dashboard.json the dashboard's address, for a stuck checker's link (server only)
@@ -60,9 +63,10 @@ Direct HTTP API keys (optional fallback when no CLI subscription is used) live o
 `~/.config/edu4self/llm.json` (mode `0600`) or environment variables, never in the vault.
 
 **Single writer per file.** `state.json` (the plan) and `_system/grading/` are written only by the
-tutor. `_system/grades.jsonl` and `_system/progress.json` belong to the engine: the tutor reads them
-and never writes them. `inbox.jsonl` and `blocks.jsonl` are appended only by the server. `config.json`
-is written by the server (from Settings) or by hand. Nothing writes the topic folders except the tutor.
+tutor. `_system/grades.jsonl`, `_system/observations.jsonl`, `_system/profile.json` and
+`_system/progress.json` belong to the engine: the tutor reads them and never writes them.
+`inbox.jsonl` and `blocks.jsonl` are appended only by the server. `config.json` is written by the
+server (from Settings) or by hand. Nothing writes the topic folders except the tutor.
 
 `<topic>/graph.json` is the topic's skill map: its regions, what each skill lets the learner do, and
 which skills it requires. `edu4self check` validates it together with the `Skill:` line in each
@@ -82,6 +86,7 @@ All routes require `Host: 127.0.0.1:<port>` or `localhost:<port>`. POSTs from an
 | GET | `/api/unit?task=<id>` | | `{mode: "unit", unit, ...}` for structured `units/*.json` tasks or `{mode: "legacy", content_type, embed_href, ...}` for legacy `.html`/`.md`/no-`href` tasks; 400/404/422 |
 | GET | `/api/stamp` | | `{stamp}`, fingerprint of state.json, unit files, inbox, blocks, config, grades, and trace/ runs |
 | GET | `/api/config` | | `{config, defaults, error}` |
+| GET | `/api/profile` | | `{profile, evidence: {obs-id: {question, quote}}}`; `profile` is null before the first graded lesson |
 | POST | `/api/config` | `{config}` or `{reset: true}` | 200 `{config}`, 400 `{error}` |
 | GET | `/api/health` | | `{ok, now, version}` |
 | GET | `/api/providers` | | `{providers: [{id, installed, logged_in, ready, problem, detail}], active, configured}` |

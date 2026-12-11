@@ -1,0 +1,636 @@
+import json
+import os
+import threading
+import time
+import uuid
+from datetime import datetime
+
+import llm
+
+LOCK_WAIT = 5.0
+OBSERVATION_KINDS = ("misconception", "strength", "habit")
+SECTIONS = ("knows", "misconceptions", "habits")
+DISPUTE_KIND = "profile-dispute"
+
+OBSERVER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "observations": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": list(OBSERVATION_KINDS)},
+                    "skill_id": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                    "statement": {"type": "string"},
+                    "evidence": {
+                        "type": "object",
+                        "properties": {
+                            "attempt": {"type": "string"},
+                            "question": {"type": "integer"},
+                            "quote": {"type": "string"},
+                        },
+                        "required": ["attempt", "question", "quote"],
+                        "additionalProperties": False,
+                    },
+                },
+                "required": ["kind", "skill_id", "statement", "evidence"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["observations"],
+    "additionalProperties": False,
+}
+
+LINE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "id": {"type": "string"},
+        "skill_id": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "text": {"type": "string"},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["skill_id", "text", "evidence_ids"],
+    "additionalProperties": False,
+}
+
+PROFILE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "knows": {"type": "array", "items": LINE_SCHEMA},
+        "misconceptions": {"type": "array", "items": LINE_SCHEMA},
+        "habits": {"type": "array", "items": LINE_SCHEMA},
+        "resolved": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "misconception_id": {"type": "string"},
+                    "reason": {"type": "string", "enum": ["passed", "disputed"]},
+                    "evidence_id": {"type": "string"},
+                },
+                "required": ["misconception_id", "reason", "evidence_id"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["knows", "misconceptions", "habits", "resolved"],
+    "additionalProperties": False,
+}
+
+
+class LearnerLock:
+    def __init__(self, vault, wait=LOCK_WAIT):
+        self.path = os.path.join(vault, "_system", ".learner.lock")
+        self.wait = wait
+        self.fd = None
+
+    def _lock(self):
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(self.fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def _unlock(self):
+        if os.name == "nt":
+            import msvcrt
+            os.lseek(self.fd, 0, os.SEEK_SET)
+            msvcrt.locking(self.fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(self.fd, fcntl.LOCK_UN)
+
+    def __enter__(self):
+        self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
+        deadline = time.monotonic() + self.wait
+        while True:
+            try:
+                self._lock()
+                return self
+            except OSError:
+                if time.monotonic() >= deadline:
+                    os.close(self.fd)
+                    self.fd = None
+                    raise TimeoutError()
+                time.sleep(0.05)
+
+    def __exit__(self, *exc):
+        if self.fd is not None:
+            try:
+                self._unlock()
+            finally:
+                os.close(self.fd)
+                self.fd = None
+        return False
+
+
+def _log(message):
+    import sys
+    try:
+        if sys.stderr is not None:
+            sys.stderr.write("%s\n" % message)
+    except Exception:
+        pass
+
+
+def _system_path(vault, name):
+    return os.path.join(vault, "_system", name)
+
+
+def _read_jsonl(path):
+    entries = []
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(item, dict):
+                    entries.append(item)
+    except OSError:
+        return []
+    return entries
+
+
+def read_observations(vault):
+    return _read_jsonl(_system_path(vault, "observations.jsonl"))
+
+
+def read_profile(vault):
+    try:
+        with open(_system_path(vault, "profile.json"), encoding="utf-8") as fh:
+            profile = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return profile if isinstance(profile, dict) else None
+
+
+def _disputes(vault):
+    return [entry for entry in _read_jsonl(_system_path(vault, "inbox.jsonl"))
+            if entry.get("kind") == DISPUTE_KIND]
+
+
+def _append_observations(vault, observations):
+    path = _system_path(vault, "observations.jsonl")
+    try:
+        with LearnerLock(vault):
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+            try:
+                os.write(fd, "".join(
+                    json.dumps(item, ensure_ascii=False) + "\n" for item in observations).encode("utf-8"))
+            finally:
+                os.close(fd)
+    except (OSError, TimeoutError) as exc:
+        _log("could not write observations: %s" % exc)
+        return False
+    return True
+
+
+def _write_profile(vault, profile):
+    path = _system_path(vault, "profile.json")
+    tmp = path + ".tmp"
+    try:
+        with LearnerLock(vault):
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(profile, fh, ensure_ascii=False, indent=1)
+            os.replace(tmp, path)
+    except (OSError, TimeoutError) as exc:
+        _log("could not write the profile: %s" % exc)
+        return False
+    return True
+
+
+def _field_values(entry):
+    fields = entry.get("fields") if isinstance(entry, dict) else None
+    return list(fields.values()) if isinstance(fields, dict) else []
+
+
+def _answer_text(entry, number):
+    values = _field_values(entry)
+    if type(number) is not int or not 0 < number <= len(values):
+        return ""
+    value = values[number - 1]
+    return value if isinstance(value, str) else ""
+
+
+def _answer_label(entry, number):
+    fields = entry.get("fields") if isinstance(entry, dict) else None
+    labels = list(fields.keys()) if isinstance(fields, dict) else []
+    if type(number) is not int or not 0 < number <= len(labels):
+        return "Question %s" % number
+    return labels[number - 1]
+
+
+def _split_key(key):
+    if not isinstance(key, str) or "#" not in key:
+        return None, None
+    task, _, number = key.rpartition("#")
+    try:
+        return task, int(number)
+    except ValueError:
+        return None, None
+
+
+def _question_numbers(grade):
+    numbers = []
+    for item in grade.get("questions") if isinstance(grade, dict) else []:
+        if isinstance(item, dict):
+            _, number = _split_key(item.get("q"))
+            if number is not None and number not in numbers:
+                numbers.append(number)
+    return numbers
+
+
+def _grade_outcomes(grade):
+    outcomes = {}
+    for item in grade.get("questions") if isinstance(grade, dict) else []:
+        if not isinstance(item, dict):
+            continue
+        _, number = _split_key(item.get("q"))
+        if number is not None:
+            outcomes[number] = item
+    return outcomes
+
+
+def _split_result(result):
+    if isinstance(result, tuple) and len(result) == 2 and isinstance(result[0], dict):
+        return result[0]
+    return result if isinstance(result, dict) else {}
+
+
+def _complete_fn(complete, provider, model, env):
+    return complete or (lambda prompt, schema: llm.complete_json(provider, prompt, schema, model=model, env=env))
+
+
+def _fast_model(cfg, provider):
+    llm_cfg = cfg.get("llm") if isinstance(cfg, dict) else None
+    fast = llm_cfg.get("fast_model") if isinstance(llm_cfg, dict) else ""
+    fast = fast if isinstance(fast, str) else ""
+    if provider == "claude" and not fast:
+        fast = "sonnet"
+    return fast
+
+
+def _writing_rules():
+    import grader
+    return list(grader.WRITING_RULES)
+
+
+def _observer_prompt(entry, grade, lesson_text, retry_reasons=None):
+    outcomes = _grade_outcomes(grade)
+    numbers = _question_numbers(grade)
+    parts = [
+        "You are the edu4self observer. Read one graded lesson attempt and record what it shows about the learner.",
+        "Attempt: %s (topic %s, task %s)" % (entry.get("id"), entry.get("topic"), entry.get("task")),
+    ]
+    if lesson_text:
+        parts.append("The lesson the learner studied:")
+        parts.append(lesson_text)
+    parts.append("Questions and the learner's answers:")
+    for number in numbers:
+        item = outcomes.get(number) or {}
+        label = _answer_label(entry, number)
+        outcome = item.get("outcome") or "not graded"
+        skill = item.get("skill") or "none"
+        parts.append("- Question %d: %s" % (number, label))
+        parts.append("  Answer: %s" % (_answer_text(entry, number) or "(blank)"))
+        parts.append("  Result: %s" % outcome)
+        parts.append("  Skill: %s" % skill)
+        errors = item.get("errors") or []
+        if errors:
+            parts.append("  Errors: %s" % "; ".join(str(error) for error in errors))
+    parts.append("Rules:")
+    parts.append("- Return at least one observation for every graded question, and at most three for each.")
+    parts.append("- kind is \"strength\" for something the answer shows they know, \"misconception\" for a wrong idea they still hold, and \"habit\" for a way they work or answer.")
+    parts.append("- statement is one plain sentence about the learner. skill_id is a skill id listed above, or null.")
+    parts.append('- evidence.question is the question number. evidence.quote is an exact, word for word part of that answer. Never quote the answer key.')
+    parts.append('- evidence.attempt is the attempt id "%s".' % entry.get("id"))
+    parts.append("- Never write an id, a time or passed. The engine fills those in.")
+    parts.extend(_writing_rules())
+    parts.append('Return ONLY a JSON object with "observations".')
+    if retry_reasons:
+        parts.append("Your previous JSON was rejected for these reasons. Fix them and return ONLY valid JSON:\n- "
+                     + "\n- ".join(str(reason) for reason in retry_reasons))
+    return "\n".join(parts)
+
+
+def _observation_reasons(observations, entry, grade):
+    reasons = []
+    if not isinstance(observations, list) or not observations:
+        return ["observations must be a non-empty list"]
+    numbers = _question_numbers(grade)
+    covered = set()
+    for index, item in enumerate(observations, start=1):
+        label = "observation %d" % index
+        if not isinstance(item, dict):
+            reasons.append("%s must be an object" % label)
+            continue
+        if item.get("kind") not in OBSERVATION_KINDS:
+            reasons.append("%s: kind must be misconception, strength or habit" % label)
+        if item.get("skill_id") is not None and not isinstance(item.get("skill_id"), str):
+            reasons.append("%s: skill_id must be a string or null" % label)
+        statement = item.get("statement")
+        if not isinstance(statement, str) or not statement.strip():
+            reasons.append("%s: statement must be a non-empty string" % label)
+        evidence = item.get("evidence")
+        if not isinstance(evidence, dict):
+            reasons.append("%s: evidence must be an object" % label)
+            continue
+        if evidence.get("attempt") != entry.get("id"):
+            reasons.append("%s: evidence.attempt must be %s" % (label, entry.get("id")))
+        number = evidence.get("question")
+        if type(number) is not int or number not in numbers:
+            reasons.append("%s: evidence.question must be a graded question number" % label)
+            continue
+        quote = evidence.get("quote")
+        if not isinstance(quote, str) or not quote:
+            reasons.append("%s: evidence.quote must be a non-empty string" % label)
+        elif quote not in _answer_text(entry, number):
+            reasons.append("%s: the quote is not part of the answer to question %d" % (label, number))
+        else:
+            covered.add(number)
+    missing = [number for number in numbers if number not in covered]
+    if missing:
+        reasons.append("no observation covers question %s" % ", ".join(str(number) for number in missing))
+    return reasons
+
+
+def _fill_observations(observations, entry, grade, now):
+    outcomes = _grade_outcomes(grade)
+    filled = []
+    for item in observations:
+        number = item["evidence"]["question"]
+        item_outcome = (outcomes.get(number) or {}).get("outcome")
+        filled.append({
+            "id": "obs-" + uuid.uuid4().hex[:12],
+            "ts": now.isoformat(timespec="seconds"),
+            "kind": item["kind"],
+            "skill_id": item["skill_id"] if isinstance(item.get("skill_id"), str) else None,
+            "statement": item["statement"].strip(),
+            "evidence": {
+                "attempt": entry.get("id"),
+                "question": number,
+                "quote": item["evidence"]["quote"],
+            },
+            "passed": item_outcome == "met",
+        })
+    return filled
+
+
+def observe_attempt(vault, entry, grade, lesson_text="", complete=None, provider=None, model="",
+                    env=None, now=None):
+    if not isinstance(entry, dict) or not isinstance(grade, dict):
+        return None
+    if entry.get("kind") not in ("answers", "done"):
+        return None
+    if not _question_numbers(grade):
+        return None
+    now = now or datetime.now().astimezone()
+    complete_fn = _complete_fn(complete, provider, model, env)
+    reasons = []
+    for attempt in range(2):
+        prompt = _observer_prompt(entry, grade, lesson_text, reasons if attempt else None)
+        try:
+            data = _split_result(complete_fn(prompt, OBSERVER_SCHEMA))
+        except Exception as exc:
+            reasons = [str(exc)]
+            continue
+        observations = data.get("observations")
+        reasons = _observation_reasons(observations, entry, grade)
+        if not reasons:
+            filled = _fill_observations(observations, entry, grade, now)
+            if not _append_observations(vault, filled):
+                return None
+            return filled
+    _log("observer gave up on %s: %s" % (entry.get("id"), "; ".join(reasons)))
+    return None
+
+
+def _ts(value):
+    try:
+        return datetime.fromisoformat(str(value)).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _observation_index(observations):
+    return {item.get("id"): item for item in observations
+            if isinstance(item, dict) and isinstance(item.get("id"), str)}
+
+
+def _normalize_line(line):
+    evidence = line.get("evidence_ids")
+    return {
+        "id": line.get("id") if isinstance(line.get("id"), str) and line.get("id") else "p-" + uuid.uuid4().hex[:12],
+        "skill_id": line.get("skill_id") if isinstance(line.get("skill_id"), str) else None,
+        "text": line.get("text").strip() if isinstance(line.get("text"), str) else "",
+        "evidence_ids": [item for item in evidence if isinstance(item, str)] if isinstance(evidence, list) else [],
+    }
+
+
+def _normalize_profile(data):
+    profile = {"updated": None, "knows": [], "misconceptions": [], "habits": [], "resolved": []}
+    for section in SECTIONS:
+        lines = data.get(section)
+        if not isinstance(lines, list):
+            continue
+        for line in lines:
+            if isinstance(line, dict):
+                profile[section].append(_normalize_line(line))
+    resolved = data.get("resolved")
+    if isinstance(resolved, list):
+        for item in resolved:
+            if not isinstance(item, dict):
+                continue
+            profile["resolved"].append({
+                "misconception_id": item.get("misconception_id") if isinstance(item.get("misconception_id"), str) else "",
+                "reason": item.get("reason") if item.get("reason") in ("passed", "disputed") else "",
+                "evidence_id": item.get("evidence_id") if isinstance(item.get("evidence_id"), str) else "",
+            })
+    return profile
+
+
+def _newest_evidence(old_line, obs_by_id):
+    stamps = []
+    for obs_id in old_line.get("evidence_ids") or []:
+        item = obs_by_id.get(obs_id)
+        stamp = _ts(item.get("ts")) if item else None
+        if stamp is not None:
+            stamps.append(stamp)
+    return max(stamps) if stamps else None
+
+
+def _profile_reasons(profile, observations, disputes, old):
+    reasons = []
+    obs_by_id = _observation_index(observations)
+    disputes_by_id = {entry.get("id"): entry for entry in disputes if isinstance(entry.get("id"), str)}
+    seen_ids = set()
+    for section in SECTIONS:
+        lines = profile.get(section)
+        if not isinstance(lines, list):
+            reasons.append("%s must be a list" % section)
+            continue
+        for line in lines:
+            line_id = line.get("id")
+            if line_id in seen_ids:
+                reasons.append("profile line id %s appears more than once" % line_id)
+            seen_ids.add(line_id)
+            if not line.get("text"):
+                reasons.append("%s: every line needs a sentence" % line_id)
+            ids = line.get("evidence_ids") or []
+            if not ids:
+                reasons.append("%s: every line needs at least one observation" % line_id)
+            for obs_id in ids:
+                if obs_id not in obs_by_id:
+                    reasons.append("%s: %s is not an observation" % (line_id, obs_id))
+    old_lines = {line.get("id"): line for line in (old or {}).get("misconceptions") or []
+                 if isinstance(line, dict) and isinstance(line.get("id"), str)}
+    new_ids = {line.get("id") for line in profile.get("misconceptions") or []}
+    resolved_by_id = {}
+    for item in profile.get("resolved") or []:
+        misconception_id = item.get("misconception_id")
+        if item.get("reason") not in ("passed", "disputed"):
+            reasons.append("resolved %s must have reason passed or disputed" % misconception_id)
+            continue
+        old_line = old_lines.get(misconception_id)
+        if old_line is None:
+            reasons.append("resolved %s names no misconception in the current profile" % misconception_id)
+            continue
+        resolved_by_id[misconception_id] = item
+        obs_id = item.get("evidence_id")
+        if item.get("reason") == "passed":
+            observation = obs_by_id.get(obs_id)
+            if observation is None:
+                reasons.append("resolved %s cites %s, which is not an observation" % (misconception_id, obs_id))
+                continue
+            if observation.get("passed") is not True:
+                reasons.append("resolved %s cites %s, which did not pass" % (misconception_id, obs_id))
+            if observation.get("skill_id") != old_line.get("skill_id"):
+                reasons.append("resolved %s cites an observation of a different skill" % misconception_id)
+            stamp = _ts(observation.get("ts"))
+            newest = _newest_evidence(old_line, obs_by_id)
+            if stamp is None:
+                reasons.append("resolved %s cites an observation with no time" % misconception_id)
+            elif newest is not None and stamp <= newest:
+                reasons.append("resolved %s cites an observation that is not newer than its evidence"
+                               % misconception_id)
+        else:
+            dispute = disputes_by_id.get(obs_id)
+            if dispute is None or dispute.get("ref") != misconception_id:
+                reasons.append("resolved %s cites no dispute about it" % misconception_id)
+    for misconception_id in old_lines:
+        if misconception_id not in new_ids and misconception_id not in resolved_by_id:
+            reasons.append("misconception %s is gone without a resolved entry" % misconception_id)
+    return reasons
+
+
+def _profiler_prompt(observations, disputes, profile, retry_reasons=None):
+    parts = [
+        "You are the edu4self profiler. Rebuild the learner's profile from the observation log about them.",
+        "The observations, one JSON object per line:",
+    ]
+    if observations:
+        for item in observations:
+            parts.append(json.dumps(item, ensure_ascii=False))
+    else:
+        parts.append("(none)")
+    parts.append("The learner's disputes about the current profile:")
+    if disputes:
+        for entry in disputes:
+            parts.append(json.dumps({"id": entry.get("id"), "ref": entry.get("ref"), "note": entry.get("note")},
+                                    ensure_ascii=False))
+    else:
+        parts.append("(none)")
+    parts.append("The current profile:")
+    parts.append(json.dumps(profile, ensure_ascii=False, indent=1) if profile else "(none)")
+    parts.append("Rules:")
+    parts.append("- knows is what the learner can do or has shown they know, misconceptions is wrong ideas they still hold, habits is how they work or answer.")
+    parts.append("- Every line is one plain sentence addressed to the learner as \"you\", and cites evidence_ids from the observations above.")
+    parts.append("- Keep the id of every line that stays. Leave the id out of a new line.")
+    parts.append("- When a misconception is fixed, remove it from misconceptions and add to resolved: {\"misconception_id\": its old id, \"reason\": \"passed\", \"evidence_id\": the newer passing observation on the same skill}.")
+    parts.append("- When the learner disputes a misconception, remove it and use reason \"disputed\" with the dispute's inbox id as evidence_id.")
+    parts.append("- Keep a misconception that no evidence has fixed or disputed.")
+    parts.append("- Never write \"updated\". The engine fills it in.")
+    parts.extend(_writing_rules())
+    parts.append('Return ONLY a JSON object with "knows", "misconceptions", "habits" and "resolved".')
+    if retry_reasons:
+        parts.append("Your previous JSON was rejected for these reasons. Fix them and return ONLY valid JSON:\n- "
+                     + "\n- ".join(str(reason) for reason in retry_reasons))
+    return "\n".join(parts)
+
+
+def rebuild_profile(vault, complete=None, provider=None, model="", env=None, now=None):
+    now = now or datetime.now().astimezone()
+    observations = read_observations(vault)
+    disputes = _disputes(vault)
+    old = read_profile(vault)
+    complete_fn = _complete_fn(complete, provider, model, env)
+    reasons = []
+    for attempt in range(2):
+        prompt = _profiler_prompt(observations, disputes, old, reasons if attempt else None)
+        try:
+            data = _split_result(complete_fn(prompt, PROFILE_SCHEMA))
+        except Exception as exc:
+            reasons = [str(exc)]
+            continue
+        profile = _normalize_profile(data)
+        reasons = _profile_reasons(profile, observations, disputes, old)
+        if not reasons:
+            profile["updated"] = now.isoformat(timespec="seconds")
+            if _write_profile(vault, profile):
+                return profile
+            return None
+    _log("profiler kept the old profile: %s" % "; ".join(reasons))
+    return old
+
+
+def after_grade(vault, entry, grade, lesson_text="", complete=None, provider=None, model="",
+                env=None, now=None):
+    if not isinstance(entry, dict) or entry.get("kind") not in ("answers", "done"):
+        return
+    try:
+        observe_attempt(vault, entry, grade, lesson_text, complete=complete, provider=provider,
+                        model=model, env=env, now=now)
+    except Exception as exc:
+        _log("observer failed: %s" % exc)
+    try:
+        rebuild_profile(vault, complete=complete, provider=provider, model=model, env=env, now=now)
+    except Exception as exc:
+        _log("profiler failed: %s" % exc)
+
+
+def profile_after_dispute(vault, cfg, complete=None, env=None, now=None):
+    provider = None
+    if complete is None:
+        provider = llm.resolve_provider(cfg, env=env)
+        if provider is None:
+            _log("profile dispute recorded, but no LLM provider is ready")
+            return read_profile(vault)
+    model = _fast_model(cfg, provider)
+    return rebuild_profile(vault, complete=complete, provider=provider, model=model, env=env, now=now)
+
+
+def profile_payload(vault):
+    profile = read_profile(vault)
+    entries = {entry.get("id"): entry for entry in _read_jsonl(_system_path(vault, "inbox.jsonl"))
+               if isinstance(entry.get("id"), str)}
+    evidence = {}
+    for item in read_observations(vault):
+        obs_id = item.get("id")
+        if not isinstance(obs_id, str):
+            continue
+        value = item.get("evidence") if isinstance(item.get("evidence"), dict) else {}
+        entry = entries.get(value.get("attempt"))
+        number = value.get("question")
+        evidence[obs_id] = {
+            "question": _answer_label(entry, number) if entry is not None else "Question %s" % number,
+            "quote": value.get("quote") if isinstance(value.get("quote"), str) else "",
+        }
+    return {"profile": profile, "evidence": evidence}

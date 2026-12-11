@@ -527,6 +527,20 @@ class ServerTestBase(VaultServerMixin, EnvMixin, unittest.TestCase):
     def fake_calls(self):
         return read_jsonl(os.path.join(self.fake_folder, "calls.jsonl"))
 
+    def grading_calls(self):
+        calls = []
+        for call in self.fake_calls():
+            argv = call.get("argv") or []
+            if "--json-schema" not in argv:
+                continue
+            try:
+                schema = json.loads(argv[argv.index("--json-schema") + 1])
+            except (ValueError, IndexError):
+                continue
+            if "questions" in (schema.get("properties") or {}):
+                calls.append(call)
+        return calls
+
 
 class GradePassTest(ServerTestBase):
     @classmethod
@@ -602,7 +616,7 @@ class GradeRetryTest(ServerTestBase):
         self.assertEqual(code, 200, payload)
         self.assertIs(payload["grade"]["passed"], True)
         self.assertEqual(len(self.grade_lines()), before + 1)
-        calls = [call for call in self.fake_calls() if "--json-schema" in call.get("argv", [])]
+        calls = self.grading_calls()
         self.assertEqual(len(calls), 2)
         retry_prompt = flag_value(calls[1]["argv"], "-p")
         self.assertIn("point ids", retry_prompt.lower())
@@ -617,7 +631,7 @@ class GradeRetryTest(ServerTestBase):
         self.assertEqual(code, 200, payload)
         self.assertIs(payload["grade"]["passed"], True)
         self.assertEqual(len(self.grade_lines()), before + 1)
-        calls = [call for call in self.fake_calls() if "--json-schema" in call.get("argv", [])]
+        calls = self.grading_calls()
         self.assertEqual(len(calls), 2)
         retry_prompt = flag_value(calls[1]["argv"], "-p")
         self.assertIn("passed is not allowed", retry_prompt)
@@ -630,7 +644,7 @@ class GradeRetryTest(ServerTestBase):
         self.assertEqual(code, 200, payload)
         self.assertIs(payload["grade"]["passed"], True)
         self.assertEqual(len(self.grade_lines()), before + 1)
-        calls = [call for call in self.fake_calls() if "--json-schema" in call.get("argv", [])]
+        calls = self.grading_calls()
         self.assertEqual(len(calls), 2)
 
 

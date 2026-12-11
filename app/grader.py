@@ -1,11 +1,13 @@
 import hashlib
 import json
 import os
+import sys
 import uuid
 from datetime import datetime
 
 import content
 import evidence
+import learner
 import llm
 import mastery
 import progress
@@ -638,6 +640,17 @@ def _reuse_request(grade, reused, task, attempt_id, basis, hashes):
     return request
 
 
+def _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now):
+    if not isinstance(entry, dict) or entry.get("kind") not in ("answers", "done"):
+        return
+    try:
+        learner.after_grade(vault, entry, event, lesson_text, complete=complete_fn,
+                            provider=provider, model=model, env=env, now=now)
+    except Exception as exc:
+        if sys.stderr is not None:
+            sys.stderr.write("learner update failed: %s\n" % exc)
+
+
 def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
     if not isinstance(attempt_id, str) or not attempt_id.strip():
         raise GraderError(400, "missing or invalid attempt")
@@ -756,6 +769,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
             request.pop("follow_up", None)
         event, reasons = evidence.record_grade(vault, request, now)
         if not reasons:
+            _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now)
             updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
             projection = progress.project(state, content_map, inbox, updated, now)
             return {"grade": event, "progress": projection}
@@ -764,6 +778,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
             request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model)
             event, reasons = evidence.record_grade(vault, request, now)
             if not reasons:
+                _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now)
                 updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
                 projection = progress.project(state, content_map, inbox, updated, now)
                 return {"grade": event, "progress": projection}

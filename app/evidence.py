@@ -13,7 +13,7 @@ INGEST_LOCK = threading.Lock()
 LOCK_WAIT = 5.0
 FORBIDDEN = ("outcome", "passed", "skill", "level")
 GRADABLE = ("answers", "done", "recall", "follow-up")
-NEVER_GRADED = ("dispute", "skip", "withdraw")
+NEVER_GRADED = ("dispute", "skip", "withdraw", "profile-dispute")
 HONOR_TASK_KINDS = ("probe", "checkpoint")
 
 

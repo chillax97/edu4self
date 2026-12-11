@@ -6,11 +6,12 @@ from datetime import datetime
 import config
 import content
 import evidence
+import learner
 import mastery
 import progress
 from vault import now_iso
 
-KINDS = {"answers", "done", "note", "recall", "follow-up"}
+KINDS = {"answers", "done", "note", "recall", "follow-up", "profile-dispute"}
 CONFIDENCE = ("guessed", "shaky", "solid")
 FIELD_LABEL_MAX = 1000
 CALC_MAX, CALC_EXPR_MAX, CALC_RESULT_MAX = 50, 200, 100
@@ -161,6 +162,25 @@ def _dispute(vault, body, topic, task, state):
     return entry
 
 
+def _profile_dispute(vault, body, topic, task, state):
+    entry = clean_episode(body, topic, task, "profile-dispute")
+    if not entry["note"].strip():
+        raise ValueError("say what is wrong with the profile line")
+    ref = body.get("ref")
+    if not isinstance(ref, str) or not ref:
+        raise ValueError("bad profile line id")
+    profile = learner.read_profile(vault.root)
+    ids = set()
+    for section in ("knows", "misconceptions", "habits"):
+        for line in (profile or {}).get(section) or []:
+            if isinstance(line, dict) and isinstance(line.get("id"), str):
+                ids.add(line["id"])
+    if ref not in ids:
+        raise ValueError("ref must be a line of the profile")
+    entry["ref"] = ref
+    return entry
+
+
 def _skip(vault, body, topic, task, state):
     entry = clean_episode(body, topic, task, "skip")
     entries = vault.inbox_entries()
@@ -201,14 +221,21 @@ KIND_HANDLERS = {
     "follow-up": _follow_up,
     "dispute": _dispute,
     "skip": _skip,
+    "profile-dispute": _profile_dispute,
 }
 
 
 def clean_submission(vault, body, state):
     topics = {t["id"] for t in state.get("topics", [])} | {"general"}
+    kind = body.get("kind")
+    if kind == "profile-dispute":
+        body = dict(body)
+        if not body.get("topic"):
+            body["topic"] = "general"
+        if not body.get("task"):
+            body["task"] = "profile"
     topic = body.get("topic")
     task = body.get("task")
-    kind = body.get("kind")
     if topic not in topics:
         raise ValueError("unknown topic")
     if not isinstance(task, str) or not re.match(r"^[A-Za-z0-9._-]{1,80}$", task):

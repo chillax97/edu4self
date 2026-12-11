@@ -134,6 +134,9 @@ def recorder(data):
     calls = []
 
     def complete(prompt, schema):
+        properties = (schema or {}).get("properties") or {}
+        if "questions" not in properties and set(properties) != {"teach"}:
+            return {}
         calls.append({"prompt": prompt, "schema": schema})
         return json.loads(json.dumps(data))
 
