@@ -41,10 +41,12 @@ function writeLines(file, entries) {
 const QUESTION_ONE = 'What does retrieval strength mean?';
 const QUESTION_TWO = 'Why does rereading feel easy?';
 const QUESTION_THREE = 'When do you review your notes?';
+const INTAKE_QUESTION = 'What do you want to learn, and by when?';
 
 const ANSWER_ONE = 'Retrieval strength is how easily an idea comes to mind right now.';
 const ANSWER_TWO = 'It makes the page feel familiar and easy.';
 const ANSWER_THREE = 'I review my notes late in the evening, once the house is quiet.';
+const INTAKE_REPLY = 'I want to pass the calculus exam by June.';
 
 const PROFILE = {
   updated: '2026-12-11T14:32:00+03:00',
@@ -70,6 +72,14 @@ const PROFILE = {
       skill_id: null,
       text: 'You do your best thinking late in the evening.',
       evidence_ids: ['obs-555eee666fff'],
+    },
+  ],
+  said: [
+    {
+      id: 'p-77aa88bb99cc',
+      skill_id: null,
+      text: 'You want to pass the calculus exam by June.',
+      evidence_ids: ['obs-999fff000aaa'],
     },
   ],
   resolved: [],
@@ -102,6 +112,19 @@ const OBSERVATIONS = [
     statement: 'The learner studies late in the evening.',
     evidence: { attempt: 'a-y1', question: 3, quote: ANSWER_THREE },
     passed: true,
+  },
+  {
+    id: 'obs-999fff000aaa',
+    ts: '2026-12-09T09:00:00+03:00',
+    kind: 'stated',
+    skill_id: null,
+    statement: 'The learner wants to pass the calculus exam by June.',
+    evidence: {
+      source: 'intake',
+      file: 'how-learning-works/learning-records/intake.md',
+      question: INTAKE_QUESTION,
+      quote: INTAKE_REPLY,
+    },
   },
 ];
 
@@ -168,15 +191,15 @@ async function profileShows(browser, root, env) {
       );
 
       const sections = page.getByTestId('profile-section');
-      assert.equal(await sections.count(), 3, 'the tab must show three sections');
+      assert.equal(await sections.count(), 4, 'the tab must show four sections');
       const titles = [];
-      for (let index = 0; index < 3; index += 1) {
+      for (let index = 0; index < 4; index += 1) {
         titles.push(normalize(await sections.nth(index).locator('h2').innerText()));
       }
-      assert.deepEqual(titles, ['What you know', 'Misconceptions you still have', 'Habits']);
+      assert.deepEqual(titles, ['What you know', 'Misconceptions you still have', 'Habits', 'You said']);
 
       const lines = page.getByTestId('profile-line');
-      assert.equal(await lines.count(), 3, 'each profile line must be shown once');
+      assert.equal(await lines.count(), 4, 'each profile line must be shown once');
       const body = normalize(await page.locator('body').textContent());
       assert.equal(body.includes(PROFILE.knows[0].text), true, 'the known line must show as written');
       assert.equal(
@@ -185,6 +208,7 @@ async function profileShows(browser, root, env) {
         'the misconception line must show as written',
       );
       assert.equal(body.includes(PROFILE.habits[0].text), true, 'the habit line must show as written');
+      assert.equal(body.includes(PROFILE.said[0].text), true, 'the said line must show as written');
       assert.equal(body.includes('obs-'), false, 'no observation id may appear');
       assert.equal(body.includes('p-9f8e'), false, 'no profile line id may appear');
     });
@@ -242,6 +266,39 @@ async function disputeSends(browser, root, env) {
   });
 }
 
+async function saidLineShows(browser, root, env) {
+  await withServer(root, env, 'vault-you-said', true, async (server) => {
+    await withPage(browser, server, async (page) => {
+      const line = page.getByTestId('profile-line').filter({ hasText: PROFILE.said[0].text });
+      await line.first().waitFor({ state: 'visible', timeout: 10000 });
+      assert.equal(await line.count(), 1, 'the said line must be in the You said section');
+      await line.getByRole('button', { name: 'What you said' }).click();
+      const evidence = line.getByTestId('profile-evidence');
+      await evidence.waitFor({ state: 'visible', timeout: 10000 });
+      const text = normalize(await evidence.innerText());
+      assert.equal(text.includes(INTAKE_QUESTION), true, 'the evidence must show the question, got: ' + text);
+      assert.equal(text.includes(INTAKE_REPLY), true, 'the evidence must quote the reply, got: ' + text);
+
+      await line.getByRole('button', { name: 'Dispute' }).click();
+      const box = line.getByLabel("What's wrong with this?");
+      await box.waitFor({ state: 'visible', timeout: 10000 });
+      await box.fill('June is the deadline for the course, not the exam.');
+      await line.getByRole('button', { name: 'Send' }).click();
+      await page.getByTestId('profile-dispute-sent').waitFor({ state: 'visible', timeout: 15000 });
+
+      const inbox = fs
+        .readFileSync(path.join(server.vault, '_system', 'inbox.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .filter((row) => row.length > 0)
+        .map((row) => JSON.parse(row));
+      const dispute = inbox.find((entry) => entry.kind === 'profile-dispute');
+      assert.ok(dispute !== undefined, 'the dispute must be written to the inbox');
+      assert.equal(dispute.ref, PROFILE.said[0].id, 'the dispute must point at the said line');
+    });
+  });
+}
+
 async function emptyState(browser, root, env) {
   await withServer(root, env, 'vault-you-empty', false, async (server) => {
     await withPage(browser, server, async (page) => {
@@ -249,7 +306,7 @@ async function emptyState(browser, root, env) {
       await empty.waitFor({ state: 'visible', timeout: 20000 });
       assert.equal(
         normalize(await empty.innerText()),
-        'Your profile starts after your first graded lesson.',
+        "Your profile starts after your first graded lesson or a new topic's first questions.",
         'the empty state must read exactly as written',
       );
       assert.equal(await page.getByTestId('profile-section').count(), 0, 'no sections before a profile exists');
@@ -259,10 +316,11 @@ async function emptyState(browser, root, env) {
 }
 
 const TEST_NAMES = [
-  'Y1.1 three sections and the status line',
+  'Y1.1 four sections and the status line',
   'Y1.2 evidence opens',
   'Y1.3 dispute sends',
   'Y1.4 empty state',
+  'Y1.5 a said line shows what you said and takes a dispute',
 ];
 
 async function main() {
@@ -278,10 +336,11 @@ async function main() {
   }
 
   const tests = [
-    ['Y1.1 three sections and the status line', () => profileShows(browser, root, env)],
+    ['Y1.1 four sections and the status line', () => profileShows(browser, root, env)],
     ['Y1.2 evidence opens', () => evidenceOpens(browser, root, env)],
     ['Y1.3 dispute sends', () => disputeSends(browser, root, env)],
     ['Y1.4 empty state', () => emptyState(browser, root, env)],
+    ['Y1.5 a said line shows what you said and takes a dispute', () => saidLineShows(browser, root, env)],
   ];
 
   let passed = 0;

@@ -12,9 +12,11 @@ function errorText(err: unknown): string {
 function ProfileLineRow({
   line,
   evidence,
+  evidenceLabel,
 }: {
   line: ProfileLine;
   evidence: Record<string, ProfileEvidence>;
+  evidenceLabel: string;
 }) {
   const [open, setOpen] = useState(false);
   const [disputing, setDisputing] = useState(false);
@@ -52,7 +54,7 @@ function ProfileLineRow({
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
           >
-            From your answer
+            {evidenceLabel}
           </button>
         )}
         {!sent && !disputing && (
@@ -159,7 +161,7 @@ export function YouView() {
       ) : profile === null ? (
         <div className="card">
           <div className="card-body muted" data-testid="profile-empty">
-            Your profile starts after your first graded lesson.
+            Your profile starts after your first graded lesson or a new topic's first questions.
           </div>
         </div>
       ) : (
@@ -177,7 +179,12 @@ export function YouView() {
                   <p className="muted">Nothing yet.</p>
                 ) : (
                   section.lines.map((line) => (
-                    <ProfileLineRow key={line.id} line={line} evidence={evidence} />
+                    <ProfileLineRow
+                      key={line.id}
+                      line={line}
+                      evidence={evidence}
+                      evidenceLabel={section.evidenceLabel}
+                    />
                   ))
                 )}
               </div>

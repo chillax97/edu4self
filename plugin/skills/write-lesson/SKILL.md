@@ -8,9 +8,11 @@ A **lesson** is one short HTML page that teaches one idea and ends in closed-boo
 answers from the dashboard. Reading it is not proof; the graded answers are. Write it for: $ARGUMENTS
 
 1. **Read before writing.** In the topic folder: `MISSION.md`, `NOTES.md` (how they like to be
-   taught), `GLOSSARY.md`, `RESOURCES.md`, the newest `learning-records/`, `assets/`, and the last
-   lesson. In the vault: `PLAN.md` (which unit this is and what comes after), the topic's `graph.json`
-   (its skills and what each requires) and `_system/progress.json` (each skill's level). *Done when you can name the one idea, the skill it
+   taught), `GLOSSARY.md`, `RESOURCES.md`, `learning-records/` (the intake first), `assets/`, and the
+   last lesson. In the vault: `PLAN.md` (which unit this is and what comes after), the topic's
+   `graph.json` (its skills and what each requires), `_system/progress.json` (each skill's level) and
+   `_system/profile.json`: its **You said** lines are what the learner told you in the intake, and a
+   line that names a gap or a wish is the one to teach to. *Done when you can name the one idea, the skill it
    teaches, the learner's evidence that they're ready for it, and the source you'll teach it from.* A
    skill the lesson requires that is below level 2 in `progress.json` means a probe or a repair unit
    first (`write-probe` skill), not this lesson.
@@ -31,8 +33,9 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    - Short numbered sections, each with an in-page `.quiz` for instant feedback. Options are the same
      length, and the right one moves position between questions. (The dashboard also shuffles
      them; mark a quiz `data-fixed` when its order matters, as with "all of the above".)
-   - Facts come from `RESOURCES.md`; cite them inline and list them under Sources. Point at one
-     primary source worth reading next.
+   - Facts come from `RESOURCES.md`; cite them inline and list them under Sources, with the same
+     source each note ends in. A fact you know without a source is tagged `[model knowledge]` there.
+     Point at one primary source worth reading next.
    - **Last section, "Exercises (submit these from the dashboard)":** "Close this page first," then
      numbered questions answered from memory, in `<ol class="exercises">`: explain, apply, predict.
      None of them can be answered by copying a line of the page.

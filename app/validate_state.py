@@ -93,6 +93,15 @@ for t in s.get("topics", []):
         err("topic %s: schema 2 keeps no regions: grades go in _system/grading/ and levels are computed" % tid)
     if not os.path.isdir(os.path.join(ROOT, t.get("path", ""))):
         err("topic %s path does not exist: %s" % (tid, t.get("path")))
+    _resources = os.path.join(ROOT, t.get("path") or "", "RESOURCES.md")
+    if os.path.isfile(_resources):
+        try:
+            with open(_resources, encoding="utf-8") as _fh:
+                _notes = content.resources_problems(_fh.read())
+        except OSError:
+            _notes = []
+        for _line, _problem in _notes:
+            err("topic %s RESOURCES.md:%d: %s" % (tid, _line, _problem))
     if "gate" in t and (t.get("gate") or {}).get("level") not in ("RED", "AMBER", "GREEN"):
         err("topic %s gate.level must be RED/AMBER/GREEN (or leave the gate out)" % tid)
     if t.get("block") is not None and t["block"] not in KIND_IDS:

@@ -15,10 +15,10 @@ A tutor without a shell can do all of it: every step below is reading and writin
 | `_system/keys/<topic path>/<task-id>.md` | **the tutor only** | answer keys, one per task (section 7) |
 | `_system/grading/<attempt-id>.json` | **the tutor only** | grade requests (section 1). The engine records each one, then deletes it |
 | `_system/grades.jsonl` | the engine (append-only) | every recorded grade and acknowledgement |
-| `_system/observations.jsonl` | the engine (append-only) | what each graded attempt shows about the learner, with the answer quote behind it |
+| `_system/observations.jsonl` | the engine (append-only) | what each graded attempt and the intake show about the learner, with the quote behind it |
 | `_system/hints.jsonl` | the engine (append-only) | each question hint the learner asked for: the text shown, where it came from, and the check behind it |
 | `_system/explains.jsonl` | the engine (append-only) | each passage the learner asked to have explained, and the explanation |
-| `_system/profile.json` | the engine | what the learner knows, the misconceptions they still hold, and their habits, each built from observations |
+| `_system/profile.json` | the engine | what the learner knows, the misconceptions they still hold, their habits, and what they said about themselves, each built from observations |
 | `_system/progress.json` | the engine | levels, passes, what is due, what is pending, refused requests (section 3) |
 | `_system/inbox.jsonl` | dashboard (append-only) | the learner's submissions, notes, withdrawals, disputes, skips and profile disputes |
 | `_system/blocks.jsonl` | dashboard (append-only) | finished focus blocks |
@@ -312,6 +312,22 @@ skills from this file. Then register the topic in `state.json → topics` so it 
 Topics are shown in order; the first one drives the finish line. The first `todo` task without a
 pending submission, across all topics, becomes **Up next**.
 
+**Intake.** Before the first unit, the `new-topic` skill asks five things, one at a time: what the
+learner wants and by when, what they already know, what they think they know but aren't sure of,
+where they feel weak, and how much time they have. Each question and the reply, word for word, go
+into `<topic>/learning-records/intake.md`, the question as a `## ` heading and the reply under it.
+The tutor turns the replies worth keeping into `stated` observations (section 3), writes them to a
+JSON file, and runs
+`./edu4self observe --vault <vault> --topic <topic> --file <file>`. The command checks each one
+against the intake file, prints a line for every one it rejects, and appends the rest to
+`_system/observations.jsonl`. The You page shows them as **You said** lines, each with the question
+and the reply behind it, and the learner can dispute one like any other line.
+
+**Resources.** `RESOURCES.md` lists the sources the lessons are built from. Every note under a
+heading ends with a URL, the tag `[model knowledge]` for something the tutor knows without a
+source, or a vault link `[[...]]`. Notes under **Gaps** say what no source covers yet and need none.
+`edu4self check` names every note that has none, with its line.
+
 **Linking a topic.** A topic made before skills existed has no `graph.json`, and `progress.json →
 unlinked` names it. Link it before you grade in it:
 1. Write `graph.json`. Reuse the topic's old region codes and names (the `regions` of its
@@ -417,22 +433,33 @@ The old grades stay in the history and count for nothing until the skills are ch
   |---|---|
   | `id` | `obs-` and 12 hex characters |
   | `ts` | the local ISO time |
-  | `kind` | `misconception`, `strength` or `habit` |
+  | `kind` | `misconception`, `strength`, `habit` or `stated` |
   | `skill_id` | a skill id from the topic's `graph.json`, or null |
   | `statement` | one sentence about the learner |
-  | evidence | an object with `attempt` (the inbox id), `question` (the section number) and `quote` (an exact part of that answer) |
-  | `passed` | whether that question passed in the grade |
+  | evidence | an object with `attempt` (the inbox id), `question` (the section number) and `quote` (an exact part of that answer), or for a `stated` observation `source`: `"intake"`, `file`, `question` (the question text) and `quote` (an exact part of the reply) |
+  | `passed` | whether that question passed in the grade (`stated` observations have none) |
 
-  The engine writes it after each graded `answers` or `done` attempt. Each graded question has at least
-  one observation, and each quote is a word for word part of its answer.
-- `profile.json` is rebuilt from the observations after each graded lesson and after a profile dispute:
-  `{"updated": "<iso>", "knows": [...], "misconceptions": [...], "habits": [...], "resolved": [...]}`.
+  The engine writes `misconception`, `strength` and `habit` after each graded `answers` or `done`
+  attempt. Each graded question has at least one observation, and each quote is a word for word part
+  of its answer. It writes `stated` from the intake: the tutor proposes them in a JSON file
+  (`[{"kind": "stated", "skill_id": null, "statement": "...", "question": "...", "quote": "..."}]`,
+  or an object with `observations`) and
+  `./edu4self observe --vault <vault> --topic <topic> --file <file>` checks each one against
+  `learning-records/intake.md` and appends the valid ones. A quote that isn't in the reply, a skill
+  id that isn't in the topic's `graph.json`, or a question that isn't in the file is rejected, with a
+  line saying why; the command exits 1 when anything was rejected. It then rebuilds the profile when
+  a provider is ready, and otherwise says the You page updates after the next grade.
+- `profile.json` is rebuilt from the observations after each graded lesson, after a profile dispute,
+  and after `observe`:
+  `{"updated": "<iso>", "knows": [...], "misconceptions": [...], "habits": [...], "said": [...], "resolved": [...]}`.
+  `said` holds what the learner told you about themselves in the intake, close to their words.
   Each line is `{"id": "p-<hex>", "skill_id": "...|null", "text": "<one sentence>", "evidence_ids": ["obs-..."]}`.
-  A misconception that leaves the profile is recorded in `resolved` as
+  A misconception or a `said` line that leaves the profile is recorded in `resolved` as
   `{"misconception_id": "p-...", "reason": "passed", "evidence_id": "obs-..."}` with a later passing
   observation on the same skill, or `{"reason": "disputed", "evidence_id": "<profile-dispute inbox id>"}`.
-  A misconception no evidence has fixed stays. `GET /api/profile` returns the profile with the question
-  and quote behind every observation; the dashboard shows those as the evidence for each line.
+  A misconception no evidence has fixed stays, and so does a `said` line no one disputed.
+  `GET /api/profile` returns the profile with the question and quote behind every observation; the
+  dashboard shows those as the evidence for each line.
 - Inbox entries (`inbox.jsonl`, written by the dashboard) have `kind` `answers`, `done`, `note`,
   `recall`, `withdraw`, `follow-up`, `dispute`, `skip` or `profile-dispute`. A `follow-up` entry is
   the learner's reply to a follow-up question: `{kind: "follow-up", ref: "<inbox id of the graded

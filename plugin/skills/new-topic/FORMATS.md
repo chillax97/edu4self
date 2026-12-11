@@ -10,6 +10,7 @@ skill by Matt Pocock (MIT, notice at the end).
 | `RESOURCES.md` | the trusted sources lessons draw from | the topic starts; a gap is found |
 | `graph.json` | the skills the topic teaches, their regions and prerequisites (format in PROTOCOL.md section 3) | the topic starts; grades show the map is wrong |
 | `GLOSSARY.md` | terms the learner has proven they can use | a term is used right without notes |
+| `learning-records/intake.md` | the intake questions, each with the reply word for word | the topic starts |
 | `learning-records/NNNN-<slug>.md` | decision-grade facts about the learner | a grade shows something non-obvious |
 | `NOTES.md` | how the learner likes to be taught, working notes | they say so, or you notice |
 | `Dashboard.md` | one line per event, newest last | every grading |
@@ -43,12 +44,11 @@ When the goal moves, confirm with them, update the file and write a learning rec
 # {Topic} Resources
 
 ## Knowledge
-- [Kind: title, by author](url)
-  One line: what it covers and when to reach for it.
+- Kind: title, by author. One line: what it covers and when to reach for it.
+  See [the source](url).
 
 ## Wisdom (communities)
-- [name](url)
-  One line: what to bring there.
+- Name. One line: what to bring there. url
 
 ## Gaps
 - {what the mission needs that no good source covers yet}
@@ -56,7 +56,45 @@ When the goal moves, confirm with them, update the file and write a learning rec
 
 High trust only: primary sources, recognized experts, well-moderated communities. Every entry gets its
 line. Prune what proved wrong or shallow. If the learner doesn't want communities, write that here.
-Lessons take their facts from these sources, not from memory.
+Lessons take their facts from these sources, not from memory. Every note ends with a source the
+learner can reach: a URL, the tag `[model knowledge]` for a fact you know without one, or a vault
+link `[[...]]`. `edu4self check` names any note that has none, with its line. Notes under **Gaps**
+need none, because a gap is what no source covers yet.
+
+## learning-records/intake.md
+
+The five intake questions of `new-topic` step 1, each a `## ` heading, then the learner's reply under
+it, word for word:
+
+```md
+## What do you want to learn, and by when?
+Order dinner and rent a flat in Madrid by June.
+
+## What do you already know?
+I took two years of Spanish at school, but I have not spoken it since.
+```
+
+Then write one `stated` observation for each reply worth keeping, with the question and a quote from
+the reply, and no id or time (the engine fills those in):
+
+```json
+{"observations": [
+  {"kind": "stated", "skill_id": null,
+   "statement": "You want to rent a flat in Madrid by June.",
+   "question": "What do you want to learn, and by when?",
+   "quote": "Order dinner and rent a flat in Madrid by June."},
+  {"kind": "stated", "skill_id": "greet-and-introduce",
+   "statement": "You studied Spanish at school but have not spoken it since.",
+   "question": "What do you already know?",
+   "quote": "I took two years of Spanish at school, but I have not spoken it since."}
+]}
+```
+
+`evidence.quote` is a part of that reply exactly as written, and `evidence.question` is its heading.
+`skill_id` is a skill from the topic's `graph.json`, or null. Save it as
+`learning-records/intake-observations.json` and run `./edu4self observe --vault <vault> --topic <topic> --file <topic>/learning-records/intake-observations.json`.
+It adds each valid observation to `_system/observations.jsonl`, prints a line for each one it
+rejects, and exits 1 when anything was rejected.
 
 ## Learning records
 

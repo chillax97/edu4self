@@ -8,9 +8,10 @@ from datetime import datetime
 import llm
 
 LOCK_WAIT = 5.0
-OBSERVATION_KINDS = ("misconception", "strength", "habit")
-SECTIONS = ("knows", "misconceptions", "habits")
+GRADE_KINDS = ("misconception", "strength", "habit")
+SECTIONS = ("knows", "misconceptions", "habits", "said")
 DISPUTE_KIND = "profile-dispute"
+INTAKE_SOURCE = "intake"
 
 OBSERVER_SCHEMA = {
     "type": "object",
@@ -20,7 +21,7 @@ OBSERVER_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "kind": {"type": "string", "enum": list(OBSERVATION_KINDS)},
+                    "kind": {"type": "string", "enum": list(GRADE_KINDS)},
                     "skill_id": {"anyOf": [{"type": "string"}, {"type": "null"}]},
                     "statement": {"type": "string"},
                     "evidence": {
@@ -61,6 +62,7 @@ PROFILE_SCHEMA = {
         "knows": {"type": "array", "items": LINE_SCHEMA},
         "misconceptions": {"type": "array", "items": LINE_SCHEMA},
         "habits": {"type": "array", "items": LINE_SCHEMA},
+        "said": {"type": "array", "items": LINE_SCHEMA},
         "resolved": {
             "type": "array",
             "items": {
@@ -75,7 +77,7 @@ PROFILE_SCHEMA = {
             },
         },
     },
-    "required": ["knows", "misconceptions", "habits", "resolved"],
+    "required": ["knows", "misconceptions", "habits", "said", "resolved"],
     "additionalProperties": False,
 }
 
@@ -332,7 +334,7 @@ def _observation_reasons(observations, entry, grade):
         if not isinstance(item, dict):
             reasons.append("%s must be an object" % label)
             continue
-        if item.get("kind") not in OBSERVATION_KINDS:
+        if item.get("kind") not in GRADE_KINDS:
             reasons.append("%s: kind must be misconception, strength or habit" % label)
         if item.get("skill_id") is not None and not isinstance(item.get("skill_id"), str):
             reasons.append("%s: skill_id must be a string or null" % label)
@@ -413,6 +415,95 @@ def observe_attempt(vault, entry, grade, lesson_text="", complete=None, provider
     return None
 
 
+def intake_replies(text):
+    """{question: reply} from intake.md, each question a `## ` heading and the reply under it verbatim."""
+    replies = {}
+    question = None
+    lines = []
+
+    def keep():
+        if question is not None and question not in replies:
+            replies[question] = "\n".join(lines).strip()
+
+    for line in text.splitlines():
+        if line.startswith("## "):
+            keep()
+            question = line[3:].strip()
+            lines = []
+        elif question is not None:
+            lines.append(line)
+    keep()
+    return replies
+
+
+def _stated_reasons(item, replies, skill_ids):
+    if not isinstance(item, dict):
+        return ["must be an object"]
+    reasons = []
+    if item.get("kind") != "stated":
+        reasons.append("kind must be stated")
+    skill_id = item.get("skill_id")
+    if skill_id is not None and (not isinstance(skill_id, str) or skill_id not in skill_ids):
+        reasons.append("%r is not a skill in the topic's graph.json" % (skill_id,))
+    statement = item.get("statement")
+    if not isinstance(statement, str) or not statement.strip():
+        reasons.append("statement must be a non-empty sentence about the learner")
+    evidence = _stated_evidence(item)
+    question = evidence.get("question")
+    if not isinstance(question, str) or question.strip() not in replies:
+        return reasons + ["the question must be a heading in intake.md"]
+    quote = evidence.get("quote")
+    if not isinstance(quote, str) or not quote.strip():
+        reasons.append("the quote must be the learner's exact words")
+    elif quote not in replies[question.strip()]:
+        reasons.append("the quote is not part of the reply to that question in intake.md")
+    return reasons
+
+
+def _stated_evidence(item):
+    evidence = item.get("evidence")
+    return evidence if isinstance(evidence, dict) else item
+
+
+def _stated_observation(item, intake_rel, now):
+    evidence = _stated_evidence(item)
+    return {
+        "id": "obs-" + uuid.uuid4().hex[:12],
+        "ts": now.isoformat(timespec="seconds"),
+        "kind": "stated",
+        "skill_id": item.get("skill_id") if isinstance(item.get("skill_id"), str) else None,
+        "statement": item["statement"].strip(),
+        "evidence": {
+            "source": INTAKE_SOURCE,
+            "file": intake_rel,
+            "question": evidence["question"].strip(),
+            "quote": evidence["quote"],
+        },
+    }
+
+
+def observe_intake(vault, topic, items, skill_ids, now=None):
+    """Check the tutor's intake observations against intake.md and append the valid ones.
+    Returns (the observations written, [(number, reasons)] for the rejected ones)."""
+    now = now or datetime.now().astimezone()
+    intake_rel = "%s/learning-records/intake.md" % topic
+    try:
+        with open(os.path.join(vault, intake_rel), encoding="utf-8") as fh:
+            replies = intake_replies(fh.read())
+    except OSError:
+        replies = {}
+    filled, rejected = [], []
+    for number, item in enumerate(items, start=1):
+        reasons = _stated_reasons(item, replies, skill_ids)
+        if reasons:
+            rejected.append((number, reasons))
+        else:
+            filled.append(_stated_observation(item, intake_rel, now))
+    if filled and not _append_observations(vault, filled):
+        return [], rejected
+    return filled, rejected
+
+
 def _ts(value):
     try:
         return datetime.fromisoformat(str(value)).timestamp()
@@ -436,7 +527,7 @@ def _normalize_line(line):
 
 
 def _normalize_profile(data):
-    profile = {"updated": None, "knows": [], "misconceptions": [], "habits": [], "resolved": []}
+    profile = {"updated": None, "knows": [], "misconceptions": [], "habits": [], "said": [], "resolved": []}
     for section in SECTIONS:
         lines = data.get(section)
         if not isinstance(lines, list):
@@ -490,9 +581,16 @@ def _profile_reasons(profile, observations, disputes, old):
             for obs_id in ids:
                 if obs_id not in obs_by_id:
                     reasons.append("%s: %s is not an observation" % (line_id, obs_id))
-    old_lines = {line.get("id"): line for line in (old or {}).get("misconceptions") or []
-                 if isinstance(line, dict) and isinstance(line.get("id"), str)}
-    new_ids = {line.get("id") for line in profile.get("misconceptions") or []}
+    old_lines = {}
+    old_labels = {}
+    for section, label in (("misconceptions", "misconception"), ("said", "said line")):
+        for line in (old or {}).get(section) or []:
+            if isinstance(line, dict) and isinstance(line.get("id"), str):
+                old_lines[line["id"]] = line
+                old_labels[line["id"]] = label
+    new_ids = set()
+    for section in ("misconceptions", "said"):
+        new_ids |= {line.get("id") for line in profile.get(section) or []}
     resolved_by_id = {}
     for item in profile.get("resolved") or []:
         misconception_id = item.get("misconception_id")
@@ -501,7 +599,7 @@ def _profile_reasons(profile, observations, disputes, old):
             continue
         old_line = old_lines.get(misconception_id)
         if old_line is None:
-            reasons.append("resolved %s names no misconception in the current profile" % misconception_id)
+            reasons.append("resolved %s names no line in the current profile" % misconception_id)
             continue
         resolved_by_id[misconception_id] = item
         obs_id = item.get("evidence_id")
@@ -525,9 +623,9 @@ def _profile_reasons(profile, observations, disputes, old):
             dispute = disputes_by_id.get(obs_id)
             if dispute is None or dispute.get("ref") != misconception_id:
                 reasons.append("resolved %s cites no dispute about it" % misconception_id)
-    for misconception_id in old_lines:
-        if misconception_id not in new_ids and misconception_id not in resolved_by_id:
-            reasons.append("misconception %s is gone without a resolved entry" % misconception_id)
+    for old_id in old_lines:
+        if old_id not in new_ids and old_id not in resolved_by_id:
+            reasons.append("%s %s is gone without a resolved entry" % (old_labels[old_id], old_id))
     return reasons
 
 
@@ -552,14 +650,16 @@ def _profiler_prompt(observations, disputes, profile, retry_reasons=None):
     parts.append(json.dumps(profile, ensure_ascii=False, indent=1) if profile else "(none)")
     parts.append("Rules:")
     parts.append("- knows is what the learner can do or has shown they know, misconceptions is wrong ideas they still hold, habits is how they work or answer.")
+    parts.append("- said is what the learner told you about themselves in the intake, before any teaching: what they know, think they know, find hard, want or how they work. Keep each line close to their words and cite its stated observations.")
+    parts.append("- Keep every said line until the learner disputes it.")
     parts.append("- Every line is one plain sentence addressed to the learner as \"you\", and cites evidence_ids from the observations above.")
     parts.append("- Keep the id of every line that stays. Leave the id out of a new line.")
     parts.append("- When a misconception is fixed, remove it from misconceptions and add to resolved: {\"misconception_id\": its old id, \"reason\": \"passed\", \"evidence_id\": the newer passing observation on the same skill}.")
-    parts.append("- When the learner disputes a misconception, remove it and use reason \"disputed\" with the dispute's inbox id as evidence_id.")
+    parts.append("- When the learner disputes a line, remove it and use reason \"disputed\" with the dispute's inbox id as evidence_id.")
     parts.append("- Keep a misconception that no evidence has fixed or disputed.")
     parts.append("- Never write \"updated\". The engine fills it in.")
     parts.extend(_writing_rules())
-    parts.append('Return ONLY a JSON object with "knows", "misconceptions", "habits" and "resolved".')
+    parts.append('Return ONLY a JSON object with "knows", "misconceptions", "habits", "said" and "resolved".')
     if retry_reasons:
         parts.append("Your previous JSON was rejected for these reasons. Fix them and return ONLY valid JSON:\n- "
                      + "\n- ".join(str(reason) for reason in retry_reasons))
@@ -606,15 +706,20 @@ def after_grade(vault, entry, grade, lesson_text="", complete=None, provider=Non
         _log("profiler failed: %s" % exc)
 
 
-def profile_after_dispute(vault, cfg, complete=None, env=None, now=None):
+def refresh_profile(vault, cfg, complete=None, env=None, now=None, label="profile"):
     provider = None
     if complete is None:
         provider = llm.resolve_provider(cfg, env=env)
         if provider is None:
-            _log("profile dispute recorded, but no LLM provider is ready")
-            return read_profile(vault)
+            _log("%s recorded, but no LLM provider is ready" % label)
+            return None
     model = _fast_model(cfg, provider)
     return rebuild_profile(vault, complete=complete, provider=provider, model=model, env=env, now=now)
+
+
+def profile_after_dispute(vault, cfg, complete=None, env=None, now=None):
+    return refresh_profile(vault, cfg, complete=complete, env=env, now=now,
+                           label="profile dispute") or read_profile(vault)
 
 
 def profile_payload(vault):
@@ -627,10 +732,12 @@ def profile_payload(vault):
         if not isinstance(obs_id, str):
             continue
         value = item.get("evidence") if isinstance(item.get("evidence"), dict) else {}
-        entry = entries.get(value.get("attempt"))
-        number = value.get("question")
-        evidence[obs_id] = {
-            "question": _answer_label(entry, number) if entry is not None else "Question %s" % number,
-            "quote": value.get("quote") if isinstance(value.get("quote"), str) else "",
-        }
+        quote = value.get("quote") if isinstance(value.get("quote"), str) else ""
+        if value.get("source") == INTAKE_SOURCE:
+            question = value.get("question") if isinstance(value.get("question"), str) else ""
+        else:
+            entry = entries.get(value.get("attempt"))
+            number = value.get("question")
+            question = _answer_label(entry, number) if entry is not None else "Question %s" % number
+        evidence[obs_id] = {"question": question, "quote": quote}
     return {"profile": profile, "evidence": evidence}

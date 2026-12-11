@@ -20,28 +20,56 @@ const habitLine: ProfileLine = {
   text: "You answer in the evening.",
   evidence_ids: ["obs-4"],
 };
+const saidLine: ProfileLine = {
+  id: "p-4",
+  skill_id: null,
+  text: "You want to pass the exam by June.",
+  evidence_ids: ["obs-5"],
+};
 
 const profile: Profile = {
   updated: "2026-12-11T14:32:00+03:00",
   knows: [knowsLine],
   misconceptions: [misconceptionLine],
   habits: [habitLine],
+  said: [saidLine],
   resolved: [],
 };
 
 describe("profileSections", () => {
-  it("puts the three sections in order", () => {
+  it("puts the four sections in order, You said last", () => {
     const sections = profileSections(profile);
     expect(sections.map((section) => section.title)).toEqual([
       "What you know",
       "Misconceptions you still have",
       "Habits",
+      "You said",
     ]);
     expect(sections.map((section) => section.lines)).toEqual([
       profile.knows,
       profile.misconceptions,
       profile.habits,
+      profile.said,
     ]);
+  });
+
+  it("labels the evidence From your answer, but What you said on the intake lines", () => {
+    const labels = Object.fromEntries(
+      profileSections(profile).map((section) => [section.title, section.evidenceLabel]),
+    );
+    expect(labels).toEqual({
+      "What you know": "From your answer",
+      "Misconceptions you still have": "From your answer",
+      Habits: "From your answer",
+      "You said": "What you said",
+    });
+  });
+
+  it("shows an empty You said section when a profile predates it", () => {
+    const { said: _said, ...older } = profile;
+    const sections = profileSections(older as Profile);
+    expect(sections.map((section) => section.title)).toContain("You said");
+    expect(sections[3]?.lines).toEqual([]);
   });
 });
 

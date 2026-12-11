@@ -578,6 +578,7 @@ export interface Profile {
   knows: ProfileLine[];
   misconceptions: ProfileLine[];
   habits: ProfileLine[];
+  said: ProfileLine[];
   resolved: ProfileResolution[];
 }
 

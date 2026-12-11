@@ -5,13 +5,19 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export interface ProfileSection {
   title: string;
   lines: ProfileLine[];
+  evidenceLabel: string;
 }
 
 export function profileSections(profile: Profile): ProfileSection[] {
   return [
-    { title: "What you know", lines: profile.knows },
-    { title: "Misconceptions you still have", lines: profile.misconceptions },
-    { title: "Habits", lines: profile.habits },
+    { title: "What you know", lines: profile.knows, evidenceLabel: "From your answer" },
+    {
+      title: "Misconceptions you still have",
+      lines: profile.misconceptions,
+      evidenceLabel: "From your answer",
+    },
+    { title: "Habits", lines: profile.habits, evidenceLabel: "From your answer" },
+    { title: "You said", lines: profile.said ?? [], evidenceLabel: "What you said" },
   ];
 }
 

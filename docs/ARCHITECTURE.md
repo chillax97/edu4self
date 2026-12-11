@@ -27,12 +27,12 @@ edu4self is a local web dashboard around one folder of plain files (the **vault*
 | live grader | `app/grader.py` | builds strict per-section JSON schemas from answer keys, runs fast grading (`grade_attempt`) and 1–2 turn ungraded Socratic coaching (`socratic_turn`), writes only via `evidence.record_grade` |
 | live help | `app/live_help.py` | writes a personal hint for one question behind a word-overlap and giveaway check, and explains a selected passage in a lesson; appends `_system/hints.jsonl` and `_system/explains.jsonl` |
 | evidence & mastery | `app/content.py`, `app/evidence.py`, `app/mastery.py`, `app/progress.py` | parses `graph.json`, structured `units/*.json`, and answer keys; computes pass/fail deterministically; appends `grades.jsonl`; projects BKT+decay skill levels, recall due dates, and calibration |
-| learner | `app/learner.py` | after each graded lesson, observes the attempt (quotes must be in the answers, one per graded question), appends `observations.jsonl` under a lock, and rebuilds `profile.json` from evidence, resolving a misconception only with a later passing observation or a dispute |
+| learner | `app/learner.py` | after each graded lesson, observes the attempt (quotes must be in the answers, one per graded question), appends `observations.jsonl` under a lock, and rebuilds `profile.json` from evidence, resolving a misconception only with a later passing observation or a dispute; `edu4self observe` adds the tutor's `stated` intake observations once their quotes check out against `learning-records/intake.md` |
 | focus & trophies | `app/activity.py`, `app/keepsakes.py` | focus-block rollups, streaks, and lightweight day/week/die keepsakes |
 | work record | `app/edu_trace.py` (copied to `<vault>/_system/` at start) | records checker runs and opened hints under `<exercise>/trace/` for grading context |
 | MCP | `app/mcp_server.py` | `edu4self mcp`: progress for any AI tool over MCP (stdio); reads `/api/state`, notes go through `/api/inbox` |
 | migration & checks | `app/migrate.py`, `app/validate_state.py`, `app/check_links.py` | schema-2 migration, state/graph/key validation, link checks |
-| CLI | `edu4self` | setup, init, serve, login service, check, ingest, progress, doctor, mcp |
+| CLI | `edu4self` | setup, init, serve, login service, check, ingest, progress, observe, doctor, mcp |
 | template | `template/` | starter vault with the `how-learning-works` example topic |
 | plugin | `plugin/`, `.claude-plugin/marketplace.json` | tutor authoring skills: `check-inbox`, `new-topic`, `write-lesson`, `write-probe`, `customize` |
 
@@ -50,14 +50,15 @@ _system/grades.jsonl   the engine's record of every accepted grade and ack (appe
 _system/observations.jsonl  what each graded attempt shows about the learner (append-only; engine only)
 _system/hints.jsonl    each hint the learner asked for: personal, static, or none, with the check behind it (append-only; engine only)
 _system/explains.jsonl each passage a learner asked to have explained, with the explanation (append-only; engine only)
-_system/profile.json   the learner's known skills, misconceptions and habits, each backed by observations (engine only)
+_system/profile.json   the learner's known skills, misconceptions, habits and what they said in the intake, each backed by observations (engine only)
 _system/progress.json  the engine's computed levels, due dates, needs and pending attempts (server writes)
 _system/keepsakes.json trophies won from focus blocks (server only)
 _system/dashboard.json the dashboard's address, for a stuck checker's link (server only)
 _system/keys/          answer keys, <topic>/<task-id>.md (tutor only, never served over HTTP)
 _system/edu_trace.py   copied in by the server; checkers import it to save runs
 _system/logs/          service output (when installed)
-<topic>/               MISSION.md, graph.json, lessons/*, probes/*, learning-records/*, …
+<topic>/               MISSION.md, graph.json, lessons/*, probes/*, learning-records/ (intake.md,
+                       intake-observations.json, records), RESOURCES.md, …
 CLAUDE.md, AGENTS.md   tutor instructions, with this vault's paths and port filled in
 PLAN.md                the running plan: upcoming units across topics (tutor writes)
 ```

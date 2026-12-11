@@ -10,6 +10,7 @@
     ./edu4self check                 validate state.json and every link in the vault (Claude runs this)
     ./edu4self gate                  check authored exercises and answer keys before the learner meets them
     ./edu4self progress              print per-skill levels, due dates and task readiness from grades (read-only)
+    ./edu4self observe               check a topic's intake observations and add them to the profile
     ./edu4self migrate               move state.json to schema 2: history and regions live in grades.jsonl
     ./edu4self doctor                check everything and say how to fix what's wrong
     ./edu4self open                  open the dashboard in a browser
@@ -425,6 +426,57 @@ def cmd_ingest(args):
     report = evidence.ingest(vault, datetime.now().astimezone())
     print(json.dumps(report, indent=1))
     return 1 if report["rejected"] else 0
+
+
+def cmd_observe(args):
+    vault, port = resolve(args)
+    vault = need_vault(vault)
+    import config
+    import content
+    import learner
+    from vault import Vault
+    try:
+        with open(os.path.join(vault, "_system", "state.json"), encoding="utf-8") as fh:
+            state = json.load(fh)
+    except (OSError, ValueError) as exc:
+        print("state.json: %s" % exc, file=sys.stderr)
+        return 1
+    topic = next((t for t in state.get("topics") or []
+                  if isinstance(t, dict) and t.get("id") == args.topic), None)
+    if topic is None:
+        print("unknown topic: %s" % args.topic, file=sys.stderr)
+        return 1
+    graph_path = os.path.join(vault, topic.get("path") or "", "graph.json")
+    try:
+        with open(graph_path, encoding="utf-8") as fh:
+            graph = content.parse_graph(json.load(fh))
+    except (OSError, ValueError, content.ContentError) as exc:
+        print("%s: cannot read the topic's graph.json: %s" % (args.topic, exc), file=sys.stderr)
+        return 1
+    try:
+        with open(os.path.expanduser(args.file), encoding="utf-8") as fh:
+            body = json.load(fh)
+    except (OSError, ValueError) as exc:
+        print("%s: %s" % (args.file, exc), file=sys.stderr)
+        return 1
+    items = body.get("observations") if isinstance(body, dict) else body
+    if not isinstance(items, list):
+        print('%s: expected a list of observations, or an object with "observations"' % args.file,
+              file=sys.stderr)
+        return 1
+    filled, rejected = learner.observe_intake(vault, args.topic, items,
+                                              {skill.id for skill in graph.skills})
+    for number, reasons in rejected:
+        print("observation %d: %s" % (number, "; ".join(reasons)))
+    print("%d observation%s added." % (len(filled), "" if len(filled) == 1 else "s"))
+    if filled:
+        import llm
+        cfg = config.load_config(Vault(vault, port))[0]
+        if llm.resolve_provider(cfg) is None:
+            print("The You page updates after the next grade.")
+        else:
+            learner.refresh_profile(vault, cfg, label="intake")
+    return 1 if rejected else 0
 
 
 # ---------------------------------------------------------------- serve
@@ -1139,6 +1191,9 @@ def main(argv=None):
     p.add_argument("--dry-run", action="store_true", help="print what would change and write nothing")
     p.add_argument("--now", help="the time written on the migrated records (ISO 8601 with an offset)")
     common(sub.add_parser("ingest", help="grade the requests in _system/grading/"))
+    p = common(sub.add_parser("observe", help="check a topic's intake observations and add them to the profile"))
+    p.add_argument("--topic", required=True, help="the topic id the intake belongs to")
+    p.add_argument("--file", required=True, help="the JSON file the tutor wrote the observations in")
     common(sub.add_parser("mcp", help="progress for AI tools over MCP (stdio)"), vault=False)
     args = ap.parse_args(argv)
     if not args.cmd:
@@ -1154,8 +1209,8 @@ def main(argv=None):
     return {"setup": cmd_setup, "serve": cmd_serve, "install": cmd_install, "uninstall": cmd_uninstall,
             "restart": cmd_restart, "status": cmd_status, "check": cmd_check, "gate": cmd_gate,
             "progress": cmd_progress,
-            "migrate": cmd_migrate, "ingest": cmd_ingest, "doctor": cmd_doctor, "open": cmd_open,
-            "mcp": cmd_mcp}[args.cmd](args)
+            "migrate": cmd_migrate, "ingest": cmd_ingest, "observe": cmd_observe, "doctor": cmd_doctor,
+            "open": cmd_open, "mcp": cmd_mcp}[args.cmd](args)
 
 
 if __name__ == "__main__":

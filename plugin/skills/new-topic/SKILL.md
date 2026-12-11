@@ -9,13 +9,19 @@ The learner wants a new topic: $ARGUMENTS
 Everything the learner reads follows "Writing for the learner" in
 [PROTOCOL.md](../check-inbox/PROTOCOL.md).
 
-1. **Ask what's missing, one question at a time:** why they want it (a goal with a date beats a
-   subject), what they already know, and how much time they have. *Done when you can write the
-   mission's Why and Success lines without guessing.*
+1. **Ask the intake questions, one at a time:** what they want and by when (a goal with a date
+   beats a subject); what they already know; what they think they know but aren't sure of; where they
+   feel weak; how much time they have. Say that what they say is kept as "You said" lines on the You
+   page, where they can dispute it. Write each question and reply, word for word, into
+   `learning-records/intake.md` (format in [FORMATS.md](./FORMATS.md)), then write the observations
+   JSON and run `edu4self observe` with this vault, the topic and the file (the exact engine path is
+   in the vault's `CLAUDE.md`, in its check command). It exits 1 when it rejects an observation and
+   says why: fix that one, write a file with only the fixed observations, and run it again. *Done
+   when it exits 0, and you can write the mission's Why and Success lines without guessing.*
 2. Pick a short folder name (kebab-case) and create it in the vault with the topic files in
-   [FORMATS.md](./FORMATS.md): `MISSION.md`, `RESOURCES.md` (look sources up; lessons are built from
-   them), `NOTES.md`, `GLOSSARY.md`, `Dashboard.md`, and the folders `lessons/`, `probes/`,
-   `reference/`, `learning-records/`, `assets/`. Copy `lesson.css` and `quiz.js` into `assets/` from
+   [FORMATS.md](./FORMATS.md): `MISSION.md`, `RESOURCES.md` (look sources up, and give every note
+   its source, because lessons are built from them), `NOTES.md`, `GLOSSARY.md`, `Dashboard.md`, and
+   the folders `lessons/`, `probes/`, `reference/`, `learning-records/`, `assets/`. Copy `lesson.css` and `quiz.js` into `assets/` from
    the vault's `how-learning-works/assets/` if it exists, otherwise from
    `template/how-learning-works/assets/` in the engine (its folder is named in the vault's `CLAUDE.md`).
 3. **Map the skills** in `<topic>/graph.json` (PROTOCOL.md section 3): the skills the mission needs,

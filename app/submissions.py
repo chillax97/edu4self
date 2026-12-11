@@ -171,7 +171,7 @@ def _profile_dispute(vault, body, topic, task, state):
         raise ValueError("bad profile line id")
     profile = learner.read_profile(vault.root)
     ids = set()
-    for section in ("knows", "misconceptions", "habits"):
+    for section in learner.SECTIONS:
         for line in (profile or {}).get(section) or []:
             if isinstance(line, dict) and isinstance(line.get("id"), str):
                 ids.add(line["id"])
