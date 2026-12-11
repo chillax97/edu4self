@@ -1,8 +1,10 @@
 import { renderToString } from "katex";
+import { Fragment } from "react";
 import type { ReactElement, ReactNode } from "react";
 export interface MarkdownProps {
   text: string;
   className?: string;
+  blockExtras?: (index: number) => ReactNode;
 }
 function renderMath(expression: string, display: boolean, key: string): ReactElement | null {
   const trimmed = expression.trim();
@@ -120,7 +122,7 @@ function renderBlocks(text: string): ReactElement[] {
       }
       if (index < lines.length) index += 1;
       blocks.push(
-        <pre key={`block-${index}-${blocks.length}`}>
+        <pre key={`block-${index}-${blocks.length}`} data-block-index={blocks.length}>
           <code className={language.length > 0 ? `language-${language}` : undefined}>{body.join("\n")}</code>
         </pre>,
       );
@@ -131,7 +133,11 @@ function renderBlocks(text: string): ReactElement[] {
       const level = (heading[1] ?? "#").length;
       const content = heading[2] ?? "";
       const Tag = level === 1 ? "h1" : level === 2 ? "h2" : "h3";
-      blocks.push(<Tag key={`block-${index}-${blocks.length}`}>{parseInline(content, `h${index}`)}</Tag>);
+      blocks.push(
+        <Tag key={`block-${index}-${blocks.length}`} data-block-index={blocks.length}>
+          {parseInline(content, `h${index}`)}
+        </Tag>,
+      );
       index += 1;
       continue;
     }
@@ -144,7 +150,7 @@ function renderBlocks(text: string): ReactElement[] {
         index += 1;
       }
       blocks.push(
-        <ul key={`block-${index}-${blocks.length}`}>
+        <ul key={`block-${index}-${blocks.length}`} data-block-index={blocks.length}>
           {items.map((item, itemIndex) => (
             <li key={`item-${itemIndex}`}>{parseInline(item, `ul-${index}-${itemIndex}`)}</li>
           ))}
@@ -161,7 +167,7 @@ function renderBlocks(text: string): ReactElement[] {
         index += 1;
       }
       blocks.push(
-        <ol key={`block-${index}-${blocks.length}`}>
+        <ol key={`block-${index}-${blocks.length}`} data-block-index={blocks.length}>
           {items.map((item, itemIndex) => (
             <li key={`item-${itemIndex}`}>{parseInline(item, `ol-${index}-${itemIndex}`)}</li>
           ))}
@@ -190,7 +196,13 @@ function renderBlocks(text: string): ReactElement[] {
         expression = body.join("\n");
       }
       const math = renderMath(expression, true, `block-${index}-${blocks.length}`);
-      if (math !== null) blocks.push(<div key={`block-${index}-${blocks.length}`}>{math}</div>);
+      if (math !== null) {
+        blocks.push(
+          <div key={`block-${index}-${blocks.length}`} data-block-index={blocks.length}>
+            {math}
+          </div>,
+        );
+      }
       continue;
     }
     const next = lines[index + 1];
@@ -205,7 +217,7 @@ function renderBlocks(text: string): ReactElement[] {
         index += 1;
       }
       blocks.push(
-        <table key={`block-${index}-${blocks.length}`} className="calibration-table">
+        <table key={`block-${index}-${blocks.length}`} data-block-index={blocks.length} className="calibration-table">
           <thead>
             <tr>
               {header.map((cell, cellIndex) => (
@@ -237,12 +249,26 @@ function renderBlocks(text: string): ReactElement[] {
       index += 1;
     }
     blocks.push(
-      <p key={`block-${index}-${blocks.length}`}>{parseInline(paragraph.join(" "), `p-${index}`)}</p>,
+      <p key={`block-${index}-${blocks.length}`} data-block-index={blocks.length}>
+        {parseInline(paragraph.join(" "), `p-${index}`)}
+      </p>,
     );
   }
   return blocks;
 }
 
-export function Markdown({ text, className }: MarkdownProps): ReactElement {
-  return <div className={className ?? "step-body"}>{renderBlocks(text)}</div>;
+export function Markdown({ text, className, blockExtras }: MarkdownProps): ReactElement {
+  const blocks = renderBlocks(text);
+  return (
+    <div className={className ?? "step-body"}>
+      {blockExtras === undefined
+        ? blocks
+        : blocks.map((block, index) => (
+            <Fragment key={block.key ?? `block-${index}`}>
+              {block}
+              {blockExtras(index)}
+            </Fragment>
+          ))}
+    </div>
+  );
 }

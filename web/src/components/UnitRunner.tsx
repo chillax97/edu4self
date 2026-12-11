@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { ApiError, postExplain } from "../api";
 import { checkFaded } from "../checks";
 import { readDraft, unitDraftKey, writeDraft } from "../drafts";
+import { NO_PROVIDER_TEXT, canExplain } from "../explain";
+import { questionNumbers } from "../hint";
 import type { NextAction } from "../readiness";
 import type { CodeTraceStep, ExplainVisual, UnitResponse, UnitStep } from "../types";
 import { FormulaExplorer } from "./FormulaExplorer";
@@ -18,6 +21,52 @@ const STEP_LABELS: Record<string, string> = {
 
 function stepLabel(kind: UnitStep["kind"]): string {
   return STEP_LABELS[kind] ?? "Step";
+}
+
+function explainErrorText(err: unknown): string {
+  if (err instanceof ApiError && err.status === 503) return NO_PROVIDER_TEXT;
+  return err instanceof Error ? err.message : "Something went wrong.";
+}
+
+interface ExplainState {
+  stepIndex: number;
+  blockIndex: number;
+  selection: string;
+  text: string | null;
+  busy: boolean;
+  error: string | null;
+}
+
+interface SelectionPick {
+  stepIndex: number;
+  text: string;
+  blockIndex: number;
+  top: number;
+  left: number;
+}
+
+function ExplainBox({ explain, onClose }: { explain: ExplainState; onClose: () => void }) {
+  return (
+    <div className="explain-box" data-testid="explain-box">
+      <div className="row">
+        <span className="field-label">Explain</span>
+        <span className="spacer" />
+        <button className="btn btn-ghost btn-sm" type="button" data-testid="explain-close" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <blockquote className="explain-quote" data-testid="explain-quote">
+        {explain.selection}
+      </blockquote>
+      {explain.busy && (
+        <p className="muted" data-testid="explain-pending">
+          Explaining…
+        </p>
+      )}
+      {explain.error !== null && <p data-testid="explain-error">{explain.error}</p>}
+      {explain.text !== null && <Markdown text={explain.text} className="explain-text" />}
+    </div>
+  );
 }
 
 function sanitizeSvg(raw: string): string {
@@ -166,6 +215,7 @@ export function UnitRunner({
   unproven,
   onStartTask,
   onMoveOn,
+  providerReady,
   startAtAnswer = false,
 }: {
   response: Extract<UnitResponse, { mode: "unit" }>;
@@ -174,6 +224,7 @@ export function UnitRunner({
   unproven?: string[];
   onStartTask?: (taskId: string) => void;
   onMoveOn?: () => void;
+  providerReady: boolean;
   startAtAnswer?: boolean;
 }) {
   const steps = response.unit.steps;
@@ -201,17 +252,126 @@ export function UnitRunner({
   const [fadedResult, setFadedResult] = useState<{ ok: boolean; detail: string } | null>(null);
   const [fadedError, setFadedError] = useState<string | null>(null);
   const [produceGraded, setProduceGraded] = useState(false);
+  const [explain, setExplain] = useState<ExplainState | null>(null);
+  const [pick, setPick] = useState<SelectionPick | null>(null);
   const lastIndex = useRef(index);
+  const explainRef = useRef<HTMLDivElement | null>(null);
+  const explainAbort = useRef<AbortController | null>(null);
+  const explainSequence = useRef(0);
+
+  const closeExplain = useCallback(() => {
+    explainAbort.current?.abort();
+    explainAbort.current = null;
+    explainSequence.current += 1;
+    setExplain(null);
+    setPick(null);
+  }, []);
 
   useEffect(() => {
     if (lastIndex.current === index) return;
     lastIndex.current = index;
+    closeExplain();
     setPredictText(readDraft(predictKey(index)) ?? "");
     setFadedInput("");
     setFadedResult(null);
     setFadedError(null);
     setProduceGraded(false);
-  }, [index]);
+  }, [index, closeExplain]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeExplain();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [closeExplain]);
+
+  useEffect(
+    () => () => {
+      explainAbort.current?.abort();
+    },
+    [],
+  );
+
+  function startExplain(chosen: SelectionPick) {
+    setPick(null);
+    explainAbort.current?.abort();
+    explainAbort.current = null;
+    const sequence = explainSequence.current + 1;
+    explainSequence.current = sequence;
+    if (!providerReady) {
+      setExplain({
+        stepIndex: chosen.stepIndex,
+        blockIndex: chosen.blockIndex,
+        selection: chosen.text,
+        text: null,
+        busy: false,
+        error: NO_PROVIDER_TEXT,
+      });
+      return;
+    }
+    const controller = new AbortController();
+    explainAbort.current = controller;
+    setExplain({
+      stepIndex: chosen.stepIndex,
+      blockIndex: chosen.blockIndex,
+      selection: chosen.text,
+      text: null,
+      busy: true,
+      error: null,
+    });
+    postExplain({ topic: response.topic, task: response.task, selection: chosen.text }, controller.signal)
+      .then((result) => {
+        if (explainSequence.current !== sequence) return;
+        setExplain((current) => (current === null ? current : { ...current, text: result.text, busy: false }));
+      })
+      .catch((err: unknown) => {
+        if (explainSequence.current !== sequence) return;
+        setExplain((current) =>
+          current === null ? current : { ...current, busy: false, error: explainErrorText(err) },
+        );
+      });
+  }
+
+  function handleExplainMouseUp() {
+    const selection = window.getSelection();
+    if (selection === null || selection.rangeCount === 0 || selection.isCollapsed) {
+      setPick(null);
+      return;
+    }
+    const text = selection.toString().trim();
+    if (!canExplain(text)) {
+      setPick(null);
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    const holder = explainRef.current;
+    const node = range.startContainer;
+    const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+    const block = element?.closest("[data-block-index]") ?? null;
+    if (
+      holder === null ||
+      block === null ||
+      !holder.contains(block) ||
+      block.closest('[data-testid="explain-box"]') !== null
+    ) {
+      setPick(null);
+      return;
+    }
+    const blockIndex = Number.parseInt(block.getAttribute("data-block-index") ?? "", 10);
+    if (!Number.isInteger(blockIndex)) {
+      setPick(null);
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    setPick({
+      stepIndex: index,
+      text,
+      blockIndex,
+      top: Math.min(rect.bottom + 6, window.innerHeight - 48),
+      left: Math.min(rect.right + 6, Math.max(8, window.innerWidth - 88)),
+    });
+  }
 
   useEffect(() => {
     writeDraft(stepDraft, String(index));
@@ -292,9 +452,28 @@ export function UnitRunner({
         return (
           <div data-testid="step-explain">
             <h3 className="step-title">{current.heading}</h3>
-            <div className="step-body">
-              <Markdown text={current.body} />
+            <div className="step-body" ref={explainRef} onMouseUp={handleExplainMouseUp}>
+              <Markdown
+                text={current.body}
+                blockExtras={(blockIndex) =>
+                  explain !== null && explain.stepIndex === index && explain.blockIndex === blockIndex ? (
+                    <ExplainBox explain={explain} onClose={closeExplain} />
+                  ) : null
+                }
+              />
             </div>
+            {pick !== null && pick.stepIndex === index && (
+              <button
+                className="btn btn-sm explain-trigger"
+                type="button"
+                data-testid="explain-trigger"
+                style={{ top: `${pick.top}px`, left: `${pick.left}px` }}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => startExplain(pick)}
+              >
+                Explain
+              </button>
+            )}
             {current.visual !== undefined && renderVisual(current.visual)}
           </div>
         );
@@ -412,6 +591,8 @@ export function UnitRunner({
             intro={current.intro ?? response.submit?.intro}
             labels={labelsFor(current.questions, response.submit)}
             hints={hintsFor(current.questions, response.submit)}
+            numbers={questionNumbers(current.questions)}
+            providerReady={providerReady}
             calculator={response.calculator || current.calculator === true}
             exercise={current.exercise ?? response.exercise}
             submissionKind={response.submit?.type === "done" ? "done" : "answers"}

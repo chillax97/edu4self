@@ -444,6 +444,27 @@ export interface ProvidersResponse {
   configured: ProviderName;
 }
 
+export interface QuestionHintRequest {
+  topic: string;
+  task: string;
+  n: number;
+}
+
+export interface QuestionHintResponse {
+  text: string;
+  source: "personal" | "static" | "none";
+}
+
+export interface ExplainRequest {
+  topic: string;
+  task: string;
+  selection: string;
+}
+
+export interface ExplainResponse {
+  text: string;
+}
+
 export interface BlockKind {
   id: string;
   label: string;

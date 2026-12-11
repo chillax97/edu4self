@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getStamp, getState } from "./api";
+import { getProviders, getStamp, getState } from "./api";
 import { AuthorDrawer } from "./components/AuthorDrawer";
 import { SettingsDrawer } from "./components/SettingsDrawer";
 import { TopBar } from "./components/TopBar";
@@ -28,6 +28,7 @@ export function App() {
   const [authorKind, setAuthorKind] = useState<AuthorStart["kind"]>("chat");
   const [authorText, setAuthorText] = useState("");
   const [authorBusy, setAuthorBusy] = useState(false);
+  const [providerReady, setProviderReady] = useState(false);
   const stampRef = useRef<string | null>(null);
   const requestRef = useRef(0);
 
@@ -47,6 +48,19 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const refreshProviders = useCallback(async () => {
+    try {
+      const response = await getProviders();
+      setProviderReady(response.active !== null);
+    } catch {
+      setProviderReady(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshProviders();
+  }, [refreshProviders]);
 
   useEffect(() => {
     const read = () => {
@@ -169,6 +183,11 @@ export function App() {
     void refresh();
   }, [refresh]);
 
+  const handleSettingsSaved = useCallback(() => {
+    handleRefresh();
+    void refreshProviders();
+  }, [handleRefresh, refreshProviders]);
+
   const handleAuthor = useCallback(() => {
     openAuthor("chat");
   }, [openAuthor]);
@@ -225,6 +244,7 @@ export function App() {
             activeTopicId={topicId}
             activeTaskId={taskId}
             answerTaskId={answerTaskId}
+            providerReady={providerReady}
             onSelectTask={openTask}
             onRefresh={handleRefresh}
           />
@@ -247,7 +267,7 @@ export function App() {
       <SettingsDrawer
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
-        onSaved={handleRefresh}
+        onSaved={handleSettingsSaved}
       />
       <AuthorDrawer
         open={authorOpen}

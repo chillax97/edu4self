@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { getAttempts, getHints, postGrade, postHint, postInbox, postSocratic } from "../api";
+import { getAttempts, getHints, postGrade, postHint, postInbox, postQuestionHint, postSocratic } from "../api";
 import { evalCalcExpr } from "../checks";
 import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
+import { hintFallbackText, hintMode, hintResponseText } from "../hint";
 import { unprovenPrompt, waitingLine } from "../readiness";
 import type { NextAction } from "../readiness";
 import type {
@@ -29,6 +30,8 @@ export interface ProduceFormProps {
   intro?: string;
   labels: string[];
   hints?: Array<string | null>;
+  numbers?: number[];
+  providerReady?: boolean;
   calculator: boolean;
   exercise: string | null;
   submissionKind: "answers" | "done";
@@ -561,6 +564,8 @@ export function ProduceForm({
   intro,
   labels,
   hints = [],
+  numbers,
+  providerReady = true,
   calculator,
   exercise,
   submissionKind,
@@ -571,7 +576,8 @@ export function ProduceForm({
   onStartTask,
   onMoveOn,
 }: ProduceFormProps) {
-  const [shownHints, setShownHints] = useState<number[]>([]);
+  const [hintViews, setHintViews] = useState<Record<number, { text: string; open: boolean }>>({});
+  const [hintBusy, setHintBusy] = useState<number[]>([]);
   const [openedHints, setOpenedHints] = useState<number[]>([]);
   const [answers, setAnswers] = useState<string[]>(() => {
     const saved = readDraft(unitDraftKey(task, "produce"));
@@ -608,11 +614,40 @@ export function ProduceForm({
     });
   }
 
-  function toggleHint(number: number) {
-    setShownHints((current) =>
-      current.includes(number) ? current.filter((item) => item !== number) : [...current, number],
-    );
+  function markHintOpened(number: number) {
     setOpenedHints((current) => (current.includes(number) ? current : [...current, number]));
+  }
+
+  async function pressHint(index: number, number: number, staticHint: string | null) {
+    const existing = hintViews[index];
+    if (existing !== undefined) {
+      if (!existing.open) markHintOpened(number);
+      setHintViews((current) => {
+        const view = current[index];
+        if (view === undefined) return current;
+        return { ...current, [index]: { ...view, open: !view.open } };
+      });
+      return;
+    }
+    if (!providerReady) {
+      const text = hintFallbackText(staticHint);
+      setHintViews((current) => ({ ...current, [index]: { text, open: true } }));
+      markHintOpened(number);
+      return;
+    }
+    setHintBusy((current) => (current.includes(index) ? current : [...current, index]));
+    try {
+      const result = await postQuestionHint({ topic, task, n: number });
+      const text = hintResponseText(result, staticHint);
+      setHintViews((current) => ({ ...current, [index]: { text, open: true } }));
+      markHintOpened(number);
+    } catch {
+      const text = hintFallbackText(staticHint);
+      setHintViews((current) => ({ ...current, [index]: { text, open: true } }));
+      markHintOpened(number);
+    } finally {
+      setHintBusy((current) => current.filter((item) => item !== index));
+    }
   }
 
   function applyCalc() {
@@ -738,7 +773,11 @@ export function ProduceForm({
           {intro !== undefined && intro.trim().length > 0 && <p className="muted">{intro}</p>}
           {labels.map((label, index) => {
             const hint = hints[index] ?? null;
-            const number = index + 1;
+            const staticHint = hint !== null && hint.trim().length > 0 ? hint : null;
+            const number = numbers?.[index] ?? index + 1;
+            const mode = hintMode(providerReady, staticHint);
+            const view = hintViews[index];
+            const busy = hintBusy.includes(index);
             return (
               <div key={`${label}-${index}`} className="field">
                 <label className="field">
@@ -749,23 +788,22 @@ export function ProduceForm({
                     onChange={(event) => setAnswer(index, event.target.value)}
                   />
                 </label>
-                {hint !== null && hint.trim().length > 0 && (
-                  <>
-                    <div className="row">
-                      <button
-                        className="btn btn-sm btn-ghost"
-                        type="button"
-                        aria-expanded={shownHints.includes(number)}
-                        data-testid="question-hint-toggle"
-                        onClick={() => toggleHint(number)}
-                      >
-                        What this asks
-                      </button>
-                    </div>
-                    {shownHints.includes(number) && (
-                      <p className="muted" data-testid="question-hint">{hint}</p>
-                    )}
-                  </>
+                {mode !== "hidden" && (
+                  <div className="row">
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      type="button"
+                      aria-expanded={view?.open === true}
+                      data-testid="question-hint-toggle"
+                      disabled={busy}
+                      onClick={() => void pressHint(index, number, staticHint)}
+                    >
+                      {busy ? "Writing a hint…" : "Hint"}
+                    </button>
+                  </div>
+                )}
+                {view?.open === true && (
+                  <p className="muted" data-testid="question-hint">{view.text}</p>
                 )}
               </div>
             );

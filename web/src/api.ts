@@ -10,6 +10,8 @@ import type {
   ConfigResponse,
   ConfigSaveResponse,
   ConfigUpdate,
+  ExplainRequest,
+  ExplainResponse,
   GradeResponse,
   HintResponse,
   HintsResponse,
@@ -17,6 +19,8 @@ import type {
   InboxSubmission,
   ProfileResponse,
   ProvidersResponse,
+  QuestionHintRequest,
+  QuestionHintResponse,
   SocraticRequest,
   SocraticResponse,
   StampResponse,
@@ -78,11 +82,12 @@ function getJson<T>(path: string): Promise<T> {
   return send<T>(path, { headers: { Accept: "application/json" } });
 }
 
-function writeJson<T>(path: string, body: unknown): Promise<T> {
+function writeJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   return send<T>(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
 }
 
@@ -150,6 +155,14 @@ export function getHints(taskId: string): Promise<HintsResponse> {
 
 export function postHint(taskId: string, n: number): Promise<HintResponse> {
   return writeJson<HintResponse>("/api/hints", { task: taskId, n });
+}
+
+export function postQuestionHint(request: QuestionHintRequest): Promise<QuestionHintResponse> {
+  return writeJson<QuestionHintResponse>("/api/question-hint", request);
+}
+
+export function postExplain(request: ExplainRequest, signal?: AbortSignal): Promise<ExplainResponse> {
+  return writeJson<ExplainResponse>("/api/explain", request, signal);
 }
 
 export function getAttempts(taskId: string): Promise<AttemptsResponse> {

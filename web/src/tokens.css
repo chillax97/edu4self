@@ -2437,3 +2437,33 @@ button.drawer-backdrop {
   border-left: 2px solid var(--border-strong);
   font-size: var(--text-sm);
 }
+
+.explain-trigger {
+  position: fixed;
+  z-index: 40;
+  box-shadow: var(--shadow-sm);
+}
+
+.explain-box {
+  margin: var(--space-3) 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+
+.explain-quote {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--cobalt);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.explain-text {
+  font-size: var(--text-sm);
+}
+
+.explain-text p:last-child {
+  margin-bottom: 0;
+}

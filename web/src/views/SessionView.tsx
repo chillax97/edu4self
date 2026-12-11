@@ -21,6 +21,7 @@ export interface SessionViewProps {
   activeTopicId: string | null;
   activeTaskId: string | null;
   answerTaskId?: string | null;
+  providerReady: boolean;
   onSelectTask: (taskId: string) => void;
   onRefresh: () => void;
 }
@@ -50,6 +51,7 @@ function LegacyRunner({
   unproven,
   onStartTask,
   onMoveOn,
+  providerReady,
   startAtAnswer = false,
 }: {
   response: Extract<UnitResponse, { mode: "legacy" }>;
@@ -58,6 +60,7 @@ function LegacyRunner({
   unproven?: string[];
   onStartTask?: (taskId: string) => void;
   onMoveOn?: () => void;
+  providerReady: boolean;
   startAtAnswer?: boolean;
 }) {
   const [phase, setPhase] = useState<"study" | "produce">(startAtAnswer ? "produce" : "study");
@@ -84,6 +87,7 @@ function LegacyRunner({
         intro={response.submit?.intro}
         labels={labelsFor(undefined, response.submit)}
         hints={hintsFor(undefined, response.submit)}
+        providerReady={providerReady}
         calculator={response.calculator}
         exercise={response.exercise}
         submissionKind={response.submit?.type === "done" ? "done" : "answers"}
@@ -366,6 +370,7 @@ export function SessionView({
   activeTopicId,
   activeTaskId,
   answerTaskId = null,
+  providerReady,
   onSelectTask,
   onRefresh,
 }: SessionViewProps) {
@@ -653,6 +658,7 @@ export function SessionView({
               unproven={lessonUnproven}
               onStartTask={startUnitTask}
               onMoveOn={moveOn}
+              providerReady={providerReady}
             />
           ) : (
             <LegacyRunner
@@ -664,6 +670,7 @@ export function SessionView({
               unproven={lessonUnproven}
               onStartTask={startUnitTask}
               onMoveOn={moveOn}
+              providerReady={providerReady}
             />
           )
         ) : null)}
