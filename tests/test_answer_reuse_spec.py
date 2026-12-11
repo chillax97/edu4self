@@ -155,10 +155,13 @@ def results(questions):
 
 def by_number(questions, number):
     for question in questions:
-        _, n = str(question.get("q")).rpartition("#")
-        if n == str(number):
+        if str(question.get("q")).rpartition("#")[2] == str(number):
             return question
     return None
+
+
+def reused_from(stored, question):
+    return question.get("reused") or (stored.get("reused_questions") or {}).get(question.get("q"))
 
 
 def scrub_hashes(value):
@@ -272,8 +275,8 @@ class PartialReuseTest(SpecCase):
         changed = by_number(stored["questions"], 1)
         self.assertIsNotNone(unchanged)
         self.assertIsNotNone(changed)
-        self.assertEqual(unchanged.get("reused"), first["id"])
-        self.assertFalse(changed.get("reused"))
+        self.assertEqual(reused_from(stored, unchanged), first["id"])
+        self.assertFalse(reused_from(stored, changed))
 
 
 class KeyChangeTest(SpecCase):
@@ -296,7 +299,7 @@ class KeyChangeTest(SpecCase):
         self.assertIn("Second answer text.", prompt)
         stored = grade_lines(vault)[-1]
         for question in stored["questions"]:
-            self.assertFalse(question.get("reused"))
+            self.assertFalse(reused_from(stored, question))
 
 
 class LegacyGradeTest(SpecCase):
@@ -319,7 +322,7 @@ class LegacyGradeTest(SpecCase):
         self.assertEqual(results(second["questions"]), results(first["questions"]))
         stored = grade_lines(vault)[-1]
         for question in stored["questions"]:
-            self.assertEqual(question.get("reused"), first["id"])
+            self.assertEqual(reused_from(stored, question), first["id"])
 
 
 if __name__ == "__main__":
