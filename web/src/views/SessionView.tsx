@@ -6,6 +6,14 @@ import { minutesOn, openingTab, todayLine } from "../today";
 import { ProduceForm, hintsFor, labelsFor } from "../components/ProduceForm";
 import { RecallMode } from "../components/RecallMode";
 import { UnitRunner } from "../components/UnitRunner";
+import {
+  nextAction,
+  notReadyLine,
+  pickNextTask,
+  unprovenStatus,
+  waitingLine,
+} from "../readiness";
+import type { NextAction } from "../readiness";
 import type { SkillProgress, StatePayload, Topic, UnitResponse } from "../types";
 
 export interface SessionViewProps {
@@ -38,12 +46,18 @@ function localDate(offset = 0): string {
 function LegacyRunner({
   response,
   onRefresh,
-  onNextTask,
+  next,
+  unproven,
+  onStartTask,
+  onMoveOn,
   startAtAnswer = false,
 }: {
   response: Extract<UnitResponse, { mode: "legacy" }>;
   onRefresh: () => void;
-  onNextTask?: () => void;
+  next?: NextAction | null;
+  unproven?: string[];
+  onStartTask?: (taskId: string) => void;
+  onMoveOn?: () => void;
   startAtAnswer?: boolean;
 }) {
   const [phase, setPhase] = useState<"study" | "produce">(startAtAnswer ? "produce" : "study");
@@ -74,7 +88,10 @@ function LegacyRunner({
         exercise={response.exercise}
         submissionKind={response.submit?.type === "done" ? "done" : "answers"}
         onRefresh={onRefresh}
-        onNextTask={onNextTask}
+        next={next}
+        unproven={unproven}
+        onStartTask={onStartTask}
+        onMoveOn={onMoveOn}
       />
     );
   }
@@ -254,9 +271,11 @@ function WrapupMode({
       .filter((skill) => skill.level >= 2 && skill.last_met === today)
       .map((skill) => ({ topic: topic.title, name: skill.name }));
   });
-  const nextTask = data.state.topics
-    .flatMap((topic) => topic.queue.filter((task) => task.status === "todo"))
-    .find((task) => task !== undefined);
+  const next = nextAction(
+    pickNextTask(data.state.topics, data.derived.progress.topics),
+    data.state.topics,
+    data.derived.graphs,
+  );
 
   return (
     <div className="stack">
@@ -297,18 +316,44 @@ function WrapupMode({
         </div>
       </div>
       <div className="card">
-        <div className="card-body row">
-          {nextTask !== undefined ? (
-            <button
-              className="btn btn-primary"
-              type="button"
-              data-testid="wrapup-next-task"
-              onClick={() => onStartTask(nextTask.id)}
-            >
-              Start next task: {nextTask.title}
-            </button>
-          ) : (
+        <div className="card-body stack">
+          {next === null ? (
             <span className="muted">Every queued task is done. Nice work.</span>
+          ) : next.waiting !== null ? (
+            <div className="stack" data-testid="wrapup-next-waiting">
+              <p data-testid="wrapup-waiting-line">{waitingLine(next.title, next.waiting.skillName)}</p>
+              <div className="row">
+                {next.open !== null && (
+                  <button
+                    className="btn btn-primary"
+                    type="button"
+                    data-testid="wrapup-open-lesson"
+                    onClick={() => onStartTask(next.open!.id)}
+                  >
+                    Open: {next.open.title}
+                  </button>
+                )}
+                <button
+                  className="btn"
+                  type="button"
+                  data-testid="wrapup-start-anyway"
+                  onClick={() => onStartTask(next.taskId)}
+                >
+                  Start anyway
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="row">
+              <button
+                className="btn btn-primary"
+                type="button"
+                data-testid="wrapup-next-task"
+                onClick={() => onStartTask(next.taskId)}
+              >
+                Start next task: {next.title}
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -381,9 +426,40 @@ export function SessionView({
   }, [activeTaskId]);
 
   const recallDue = data.derived.recall.questions.length;
-  const nextTask = data.state.topics
-    .flatMap((topic) => topic.queue.filter((task) => task.status === "todo"))
-    .find((task) => task.id !== activeTaskId);
+  const pick = pickNextTask(
+    data.state.topics,
+    data.derived.progress.topics,
+    topic?.id ?? null,
+    activeTaskId,
+  );
+  const next = nextAction(pick, data.state.topics, data.derived.graphs);
+
+  const topicProjection = topic !== null ? data.derived.progress.topics[topic.id] : undefined;
+  const topicGraph = topic !== null ? data.derived.graphs[topic.id] : undefined;
+  const statusText = unprovenStatus(
+    (topicProjection?.unproven ?? []).map((id) => topicGraph?.skills[id]?.name ?? id),
+  );
+
+  const activeOwner =
+    activeTaskId !== null
+      ? data.state.topics.find((item) => item.queue.some((task) => task.id === activeTaskId))
+      : undefined;
+  const activeGraph = activeOwner !== undefined ? data.derived.graphs[activeOwner.id] : undefined;
+  const activeReadiness =
+    activeOwner !== undefined && activeTaskId !== null
+      ? data.derived.progress.topics[activeOwner.id]?.tasks[activeTaskId]
+      : undefined;
+  const ownerUnproven =
+    activeOwner !== undefined ? (data.derived.progress.topics[activeOwner.id]?.unproven ?? []) : [];
+  const lessonUnproven = Object.entries(activeGraph?.skill_tasks ?? {})
+    .filter(([, ids]) => activeTaskId !== null && ids.includes(activeTaskId))
+    .map(([id]) => id)
+    .filter((id) => ownerUnproven.includes(id))
+    .map((id) => activeGraph?.skills[id]?.name ?? id);
+  const needSkill = activeReadiness !== undefined && !activeReadiness.ready
+    ? activeReadiness.needs[0]
+    : undefined;
+  const needName = needSkill !== undefined ? (activeGraph?.skills[needSkill]?.name ?? needSkill) : "";
 
   const recallDone = recallDue === 0 && data.derived.recall.sent_today;
   const comebackDays =
@@ -414,6 +490,14 @@ export function SessionView({
     },
     [onSelectTask],
   );
+
+  const moveOn = useCallback(() => {
+    if (pick !== null) {
+      startUnitTask(pick.task.id);
+    } else {
+      setMode("wrapup");
+    }
+  }, [pick, startUnitTask]);
 
   return (
     <div className="stack">
@@ -452,6 +536,12 @@ export function SessionView({
             </p>
           )}
         </header>
+      )}
+
+      {statusText !== "" && (
+        <p className="unproven-status" data-testid="unproven-status">
+          {statusText}
+        </p>
       )}
 
       <div className="session-rail" role="tablist" aria-label="Session mode">
@@ -504,6 +594,12 @@ export function SessionView({
 
       {mode === "recall" && <RecallMode data={data} topic={topic} onRefresh={onRefresh} />}
 
+      {mode === "unit" && needSkill !== undefined && (
+        <p className="lesson-not-ready" data-testid="lesson-not-ready">
+          {notReadyLine(needName)}
+        </p>
+      )}
+
       {mode === "unit" &&
         (activeTaskId === null ? (
           <div className="card">
@@ -553,7 +649,10 @@ export function SessionView({
               response={unit}
               startAtAnswer={unit.task === answerTaskId}
               onRefresh={onRefresh}
-              onNextTask={nextTask !== undefined ? () => startUnitTask(nextTask.id) : undefined}
+              next={next}
+              unproven={lessonUnproven}
+              onStartTask={startUnitTask}
+              onMoveOn={moveOn}
             />
           ) : (
             <LegacyRunner
@@ -561,7 +660,10 @@ export function SessionView({
               response={unit}
               startAtAnswer={unit.task === answerTaskId}
               onRefresh={onRefresh}
-              onNextTask={nextTask !== undefined ? () => startUnitTask(nextTask.id) : undefined}
+              next={next}
+              unproven={lessonUnproven}
+              onStartTask={startUnitTask}
+              onMoveOn={moveOn}
             />
           )
         ) : null)}

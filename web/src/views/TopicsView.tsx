@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { getAttempts, getHints, postInbox } from "../api";
 import { ExerciseTrace } from "../components/ExerciseTrace";
 import { layoutSkillDag, resolveSkillAction } from "../layoutGraph";
+import { pickFromQueue } from "../readiness";
 import { useLevelRises } from "../seenLevels";
 import type { DagNode, SkillVisualState } from "../layoutGraph";
 import type {
@@ -14,6 +15,7 @@ import type {
   Milestone,
   QueueTask,
   StatePayload,
+  TaskReadiness,
   TaskStatus,
   Topic,
 } from "../types";
@@ -242,36 +244,52 @@ function ExercisePreview({ task }: { task: string }) {
   );
 }
 
-function resolveContinueTask(milestone: Milestone, queue: QueueTask[]): QueueTask | null {
+function resolveContinueTask(
+  milestone: Milestone,
+  topicId: string,
+  queue: QueueTask[],
+  readiness: Record<string, TaskReadiness>,
+): QueueTask | null {
+  let candidate: QueueTask | null = null;
   const currentTaskId = milestone.steps.find((step) => step.current === true)?.task;
   if (currentTaskId !== undefined) {
-    const current = queue.find((task) => task.id === currentTaskId && task.status === "todo");
-    if (current !== undefined) return current;
+    candidate = queue.find((task) => task.id === currentTaskId && task.status === "todo") ?? null;
   }
-  for (const step of milestone.steps) {
-    if (step.task === undefined) continue;
-    const match = queue.find((task) => task.id === step.task && task.status === "todo");
-    if (match !== undefined) return match;
+  if (candidate === null) {
+    for (const step of milestone.steps) {
+      if (step.task === undefined) continue;
+      const match = queue.find((task) => task.id === step.task && task.status === "todo");
+      if (match !== undefined) {
+        candidate = match;
+        break;
+      }
+    }
   }
-  return null;
+  if (candidate === null) return null;
+  if (readiness[candidate.id]?.ready !== false) return candidate;
+  return pickFromQueue(topicId, queue, readiness)?.task ?? candidate;
 }
 
 function MilestoneLane({
   milestone,
+  topicId,
   queue,
+  readiness,
   expanded,
   onToggle,
   onSelectTask,
 }: {
   milestone: Milestone;
+  topicId: string;
   queue: QueueTask[];
+  readiness: Record<string, TaskReadiness>;
   expanded: boolean;
   onToggle: (milestoneId: string) => void;
   onSelectTask: (taskId: string) => void;
 }) {
   const done = milestone.steps.filter((step) => step.done === true).length;
   const total = milestone.steps.length;
-  const continueTask = resolveContinueTask(milestone, queue);
+  const continueTask = resolveContinueTask(milestone, topicId, queue, readiness);
   const stepsId = `milestone-steps-${milestone.id}`;
   return (
     <article
@@ -353,9 +371,11 @@ function MilestoneLane({
 
 function MilestonePath({
   topic,
+  readiness,
   onSelectTask,
 }: {
   topic: Topic;
+  readiness: Record<string, TaskReadiness>;
   onSelectTask: (taskId: string) => void;
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
@@ -403,7 +423,9 @@ function MilestonePath({
             <MilestoneLane
               key={milestone.id}
               milestone={milestone}
+              topicId={topic.id}
               queue={topic.queue}
+              readiness={readiness}
               expanded={expanded[milestone.id] ?? false}
               onToggle={toggle}
               onSelectTask={onSelectTask}
@@ -980,7 +1002,11 @@ function TopicOverview({
           nextTask={topic.queue.find((task) => task.status === "todo") ?? null}
         />
       )}
-      <MilestonePath topic={topic} onSelectTask={onSelectTask} />
+      <MilestonePath
+        topic={topic}
+        readiness={data.derived.progress.topics[topic.id]?.tasks ?? {}}
+        onSelectTask={onSelectTask}
+      />
       <TaskQueue topic={topic} onSelectTask={onSelectTask} />
       {graph !== undefined && (graph.linked_task_count ?? 0) > 0 && (
         <h2 className="topic-section-title">Skills</h2>

@@ -8,6 +8,7 @@ import { SessionView } from "./views/SessionView";
 import { TopicsView } from "./views/TopicsView";
 import { YouView } from "./views/YouView";
 import { bestStreak, computeStreak } from "./streak";
+import { pickNextTask } from "./readiness";
 import type { AuthorStart, NavTab, StatePayload } from "./types";
 
 function errorText(err: unknown): string {
@@ -128,13 +129,9 @@ export function App() {
       if (current !== null && topics.some((topic) => topic.queue.some((task) => task.id === current))) {
         return current;
       }
+      const pick = pickNextTask(topics, data.derived.progress.topics, topicId);
+      if (pick !== null) return pick.task.id;
       const preferred = topicId !== null ? topics.find((topic) => topic.id === topicId) : undefined;
-      const own = preferred?.queue.find((task) => task.status === "todo");
-      if (own !== undefined) return own.id;
-      for (const topic of topics) {
-        const queued = topic.queue.find((task) => task.status === "todo");
-        if (queued !== undefined) return queued.id;
-      }
       return preferred?.queue[0]?.id ?? topics[0]?.queue[0]?.id ?? null;
     });
   }, [data, topicId]);

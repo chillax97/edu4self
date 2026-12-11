@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { checkFaded } from "../checks";
 import { readDraft, unitDraftKey, writeDraft } from "../drafts";
+import type { NextAction } from "../readiness";
 import type { CodeTraceStep, ExplainVisual, UnitResponse, UnitStep } from "../types";
 import { FormulaExplorer } from "./FormulaExplorer";
 import { Markdown } from "./Markdown";
@@ -161,12 +162,18 @@ function renderVisual(visual: ExplainVisual): ReactNode {
 export function UnitRunner({
   response,
   onRefresh,
-  onNextTask,
+  next,
+  unproven,
+  onStartTask,
+  onMoveOn,
   startAtAnswer = false,
 }: {
   response: Extract<UnitResponse, { mode: "unit" }>;
   onRefresh: () => void;
-  onNextTask?: () => void;
+  next?: NextAction | null;
+  unproven?: string[];
+  onStartTask?: (taskId: string) => void;
+  onMoveOn?: () => void;
   startAtAnswer?: boolean;
 }) {
   const steps = response.unit.steps;
@@ -410,7 +417,10 @@ export function UnitRunner({
             submissionKind={response.submit?.type === "done" ? "done" : "answers"}
             onRefresh={onRefresh}
             onGraded={() => setProduceGraded(true)}
-            onNextTask={onNextTask}
+            next={next}
+            unproven={unproven}
+            onStartTask={onStartTask}
+            onMoveOn={onMoveOn}
           />
         );
       default:

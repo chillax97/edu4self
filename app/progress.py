@@ -36,9 +36,39 @@ def _latest_grade(grades, topic: str, task: str) -> Optional[dict]:
     return max(enumerate(lines), key=lambda pair: (_when(pair[1]), pair[0]))[1]
 
 
+def _counts_as_miss(grade, queue):
+    if grade.get("kind") == "recall":
+        return True
+    task = queue.get(grade.get("task"))
+    return isinstance(task, dict) and task.get("kind") != "probe"
+
+
+def _counted_missed_skills(grades, tid, queue):
+    missed = set()
+    for grade in mastery.kept_grades(grades, tid):
+        if not _counts_as_miss(grade, queue):
+            continue
+        results = {}
+        for question in grade.get("questions") or []:
+            if not isinstance(question, dict):
+                continue
+            skill_id = question.get("skill")
+            if not isinstance(skill_id, str) or question.get("outcome") == "unsure":
+                continue
+            results.setdefault(skill_id, []).append(question.get("outcome") == "met")
+        for skill_id, met in results.items():
+            if not all(met):
+                missed.add(skill_id)
+    return missed
+
+
 def _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz):
     skills = [s for s in graph.skills if not s.retired]
     by_id = {s.id: s for s in skills}
+    queue = {}
+    for task in item.get("queue") or []:
+        if isinstance(task, dict) and isinstance(task.get("id"), str):
+            queue[task["id"]] = task
     entries = {}
     for skill in skills:
         observed = mastery.observations(grades, tid, skill.id)
@@ -108,7 +138,11 @@ def _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz):
             "ready": not needs,
         }
 
-    projection = {"skills": entries, "regions": regions, "tasks": tasks}
+    missed = _counted_missed_skills(grades, tid, queue)
+    unproven = [skill.id for skill in skills
+                if skill.id in missed and entries[skill.id]["level"] < 2
+                and not entries[skill.id]["skipped"]]
+    projection = {"skills": entries, "regions": regions, "tasks": tasks, "unproven": unproven}
     unpassed = [task_id for task_id, task in tasks.items() if not task["passed"]]
     if unpassed and not any(tasks[task_id]["ready"] for task_id in unpassed):
         blocked = set()
@@ -728,6 +762,36 @@ def _cap_and_order(ctx, comeback, due_picks, manual_extra):
     return (due_picks + manual_extra)[:ctx.remaining]
 
 
+def _unproven_pairs(projection):
+    pairs = []
+    for tid, topic in (projection.get("topics") or {}).items():
+        if not isinstance(topic, dict):
+            continue
+        for sid in topic.get("unproven") or []:
+            if isinstance(sid, str):
+                pairs.append((tid, sid))
+    return pairs
+
+
+def _unproven_picks(ctx, skipped_pairs, asked_today_skills, manual_candidates,
+                    topics_by_id, queue_tasks, resolver):
+    picks = []
+    missing = []
+    due = ctx.now.date().isoformat()
+    for tid, sid in _unproven_pairs(ctx.projection):
+        if (tid, sid) in skipped_pairs:
+            continue
+        item, gap = _due_skill_pick(ctx, tid, sid, due, asked_today_skills,
+                                    manual_candidates, topics_by_id, queue_tasks, resolver)
+        if item is None and gap is None:
+            continue
+        if gap is not None:
+            missing.append(gap)
+        else:
+            picks.append(item)
+    return picks, missing
+
+
 def _pick_with_skills(ctx, comeback):
     resolved = {}
     asked_today_skills = set()
@@ -758,8 +822,14 @@ def _pick_with_skills(ctx, comeback):
     due_picks.sort(key=lambda row: (row[0], row[1]))
     due_picks = [row[2] for row in due_picks]
 
-    manual_extra = _manual_extras(ctx, resolved, set(due_map.keys()), asked_today_skills)
-    return _cap_and_order(ctx, comeback, due_picks, manual_extra), missing
+    unproven_picks, unproven_missing = _unproven_picks(
+        ctx, set(due_map.keys()), asked_today_skills, manual_candidates,
+        topics_by_id, queue_tasks, resolver)
+    missing.extend(unproven_missing)
+
+    covered_pairs = set(due_map.keys()) | set(_unproven_pairs(ctx.projection))
+    manual_extra = _manual_extras(ctx, resolved, covered_pairs, asked_today_skills)
+    return _cap_and_order(ctx, comeback, due_picks + unproven_picks, manual_extra), missing
 
 
 def pick_recall(state, entries, blocks, grades, now, projection=None, content_map=None, vault=None):

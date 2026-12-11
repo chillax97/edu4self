@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { getAttempts, getHints, postGrade, postHint, postInbox, postSocratic } from "../api";
 import { evalCalcExpr } from "../checks";
 import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
+import { unprovenPrompt, waitingLine } from "../readiness";
+import type { NextAction } from "../readiness";
 import type {
   AttemptsResponse,
   CalcEntry,
@@ -32,7 +34,10 @@ export interface ProduceFormProps {
   submissionKind: "answers" | "done";
   onRefresh: () => void;
   onGraded?: () => void;
-  onNextTask?: () => void;
+  next?: NextAction | null;
+  unproven?: string[];
+  onStartTask?: (taskId: string) => void;
+  onMoveOn?: () => void;
 }
 
 const CONFIDENCE_OPTIONS: Array<{ value: Confidence; label: string }> = [
@@ -288,7 +293,17 @@ function FollowUpCard({
   );
 }
 
-function SocraticPanel({ attemptId, onRetry }: { attemptId: string | null; onRetry: () => void }) {
+function SocraticPanel({
+  attemptId,
+  unproven,
+  onRetry,
+  onMoveOn,
+}: {
+  attemptId: string | null;
+  unproven: string[];
+  onRetry: () => void;
+  onMoveOn?: () => void;
+}) {
   const [input, setInput] = useState("");
   const [history, setHistory] = useState<SocraticTurn[]>([]);
   const [busy, setBusy] = useState(false);
@@ -379,6 +394,9 @@ function SocraticPanel({ attemptId, onRetry }: { attemptId: string | null; onRet
       {done && (
         <p data-testid="socratic-done">That's the end of this conversation. Change your answers and try again.</p>
       )}
+      {unproven.length > 0 && (
+        <p data-testid="unproven-prompt">{unprovenPrompt(unproven)}</p>
+      )}
       <div className="row">
         {!done && (
           <button
@@ -394,6 +412,11 @@ function SocraticPanel({ attemptId, onRetry }: { attemptId: string | null; onRet
         <button className="btn btn-ghost" type="button" onClick={onRetry}>
           Try again
         </button>
+        {onMoveOn !== undefined && (
+          <button className="btn" type="button" data-testid="move-on" onClick={onMoveOn}>
+            Move on
+          </button>
+        )}
       </div>
       {error !== null && <p className="pill pill-error">{error}</p>}
     </div>
@@ -401,27 +424,61 @@ function SocraticPanel({ attemptId, onRetry }: { attemptId: string | null; onRet
 }
 
 function PassedActions({
+  next,
   onReset,
-  onNextTask,
+  onStartTask,
 }: {
+  next: NextAction | null;
   onReset: () => void;
-  onNextTask?: () => void;
+  onStartTask?: (taskId: string) => void;
 }) {
+  const again = (
+    <button className="btn btn-ghost" type="button" onClick={onReset}>
+      Answer again
+    </button>
+  );
+  if (next === null || onStartTask === undefined) {
+    return <div className="row">{again}</div>;
+  }
+  if (next.waiting !== null) {
+    return (
+      <div className="stack" data-testid="grade-next-waiting">
+        <p data-testid="grade-waiting-line">{waitingLine(next.title, next.waiting.skillName)}</p>
+        <div className="row">
+          {next.open !== null && (
+            <button
+              className="btn btn-primary"
+              type="button"
+              data-testid="grade-open-lesson"
+              onClick={() => onStartTask(next.open!.id)}
+            >
+              Open: {next.open.title}
+            </button>
+          )}
+          <button
+            className="btn"
+            type="button"
+            data-testid="grade-start-anyway"
+            onClick={() => onStartTask(next.taskId)}
+          >
+            Start anyway
+          </button>
+          {again}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="row">
-      {onNextTask !== undefined && (
-        <button
-          className="btn btn-primary"
-          type="button"
-          data-testid="grade-next-task"
-          onClick={onNextTask}
-        >
-          Next task
-        </button>
-      )}
-      <button className="btn btn-ghost" type="button" onClick={onReset}>
-        Answer again
+      <button
+        className="btn btn-primary"
+        type="button"
+        data-testid="grade-next-task"
+        onClick={() => onStartTask(next.taskId)}
+      >
+        Next task
       </button>
+      {again}
     </div>
   );
 }
@@ -430,20 +487,26 @@ function GradeResult({
   grade,
   labels,
   attemptId,
+  next,
+  unproven,
   onAttempt,
   onGrade,
   onRefresh,
   onReset,
-  onNextTask,
+  onStartTask,
+  onMoveOn,
 }: {
   grade: GradeRecord;
   labels: string[];
   attemptId: string | null;
+  next: NextAction | null;
+  unproven: string[];
   onAttempt: (id: string) => void;
   onGrade: (grade: GradeRecord) => void;
   onRefresh: () => void;
   onReset: () => void;
-  onNextTask?: () => void;
+  onStartTask?: (taskId: string) => void;
+  onMoveOn?: () => void;
 }) {
   const outcome = outcomeOf(grade);
   const verdict = VERDICTS[outcome];
@@ -460,8 +523,15 @@ function GradeResult({
           onRefresh={onRefresh}
         />
       ),
-    failed: <SocraticPanel attemptId={attemptId} onRetry={onReset} />,
-    passed: <PassedActions onReset={onReset} onNextTask={onNextTask} />,
+    failed: (
+      <SocraticPanel
+        attemptId={attemptId}
+        unproven={unproven}
+        onRetry={onReset}
+        onMoveOn={onMoveOn}
+      />
+    ),
+    passed: <PassedActions next={next} onReset={onReset} onStartTask={onStartTask} />,
   };
   return (
     <div className="stack grade-slot" data-testid="grade-result">
@@ -496,7 +566,10 @@ export function ProduceForm({
   submissionKind,
   onRefresh,
   onGraded,
-  onNextTask,
+  next = null,
+  unproven = [],
+  onStartTask,
+  onMoveOn,
 }: ProduceFormProps) {
   const [shownHints, setShownHints] = useState<number[]>([]);
   const [openedHints, setOpenedHints] = useState<number[]>([]);
@@ -638,11 +711,14 @@ export function ProduceForm({
           grade={grade}
           labels={labels}
           attemptId={attemptId}
+          next={next}
+          unproven={unproven}
           onAttempt={setAttemptId}
           onGrade={showGrade}
           onRefresh={onRefresh}
           onReset={resetForRetry}
-          onNextTask={onNextTask}
+          onStartTask={onStartTask}
+          onMoveOn={onMoveOn}
         />
       ),
   };

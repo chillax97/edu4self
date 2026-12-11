@@ -169,9 +169,12 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
    welcome back after a gap. Grade each answer against the key section that its recall question names
    in `key`. A recall id may instead be `auto:<task-id>#<n>`: it needs no entry in `state.json` and
    grades directly against `<task-id>.md` section `<n>`. A recall question without `key` can't be
-   graded: give it one first (section 2, "Linking a topic"). A missed one is knowledge that has faded:
-   pull the next recall check on that material forward in `PLAN.md` (the next slot of its track) and
-   say so. Keep feedback on a comeback short and warm.
+   graded: give it one first (section 2, "Linking a topic"). The warm-up also asks every skill in
+   `progress.json → topics.<topic>.unproven`: a skill the learner missed and has not shown since. So
+   each lesson needs a recall question, or a key section it can be asked from, for its skills. A skill
+   that lands in `missing` has no question at all: write one. A missed one is knowledge that has
+   faded: pull the next recall check on that material forward in `PLAN.md` (the next slot of its
+   track) and say so. Keep feedback on a comeback short and warm.
 3. **Write one grade request per attempt** to `_system/grading/<attempt-id>.json`, where the attempt id
    is the inbox entry's `id`. Write the whole file at once. For the answers above it is:
 
@@ -257,7 +260,8 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
      repair unit for the missed skill first. A `skip` from the learner means they go on without that
      skill: plan around it and keep it in mind.
    - Skills in `recall_due` need a warm-up: make sure each has a recall question whose `key` names a
-     section with that skill.
+     section with that skill. Skills in `topics.<topic>.unproven` come back in the next warm-up on
+     their own: give each one a recall question or a key section it can be asked from.
    - Update `milestones` (step `done`, the `current` step) and the optional `gate`. A step that is one
      queue task names it in `task` (its id), so the dashboard's Continue opens that task.
    - Add or refresh `recall` questions from work that just passed (section 3), each with its `key`, and
@@ -396,8 +400,9 @@ The old grades stay in the history and count for nothing until the skills are ch
   per topic (the old regions and done tasks).
 - `progress.json`: `topics.<topic>.skills.<id>` (`level`, `estimate`, `met`, `missed`, `last_met`,
   `due`, `skipped`), `topics.<topic>.regions.<code>` (`level`, `skills`, `started`), `topics.<topic>.tasks.<id>`
-  (`passed`, `grade`, `needs`, `ready`), `topics.<topic>.blocked` (present when no open task is ready),
-  `recall_due`, `pending.attempts`, `rejected` and `unlinked`. A skill's level: 0 no answer yet,
+  (`passed`, `grade`, `needs`, `ready`), `topics.<topic>.unproven` (skill ids in graph order that the
+  learner missed and has not shown to level 2, and did not skip), `topics.<topic>.blocked` (present
+  when no open task is ready), `recall_due`, `pending.attempts`, `rejected` and `unlinked`. A skill's level: 0 no answer yet,
   1 tried but not held yet, 2 shown, 3 shown again 3 or more days later and still strong, 4 still met
   30 or more days after it reached 3.
 - `observations.jsonl` has one JSON line per observation. The line holds:

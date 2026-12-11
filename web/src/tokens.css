@@ -2367,6 +2367,24 @@ button.drawer-backdrop {
   color: var(--ink-muted);
 }
 
+.unproven-status {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.lesson-not-ready {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  font-size: var(--text-sm);
+}
+
 .topic-section-title {
   margin: var(--space-2) 0 calc(var(--space-2) * -1);
   font-size: var(--text-lg);

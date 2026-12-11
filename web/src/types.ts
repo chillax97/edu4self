@@ -343,6 +343,7 @@ export interface TopicProjection {
   skills: Record<string, SkillProgress>;
   regions: Record<string, RegionProgress>;
   tasks: Record<string, TaskReadiness>;
+  unproven: string[];
   blocked?: { skills: string[] };
 }
 

@@ -11,8 +11,10 @@ checkpoint on one passed lesson, a few units after it. Write it for: $ARGUMENTS
 1. **Pick the atoms.** List the separate things to measure: for a calibration probe, the
    prerequisites the mission needs; for a checkpoint, the milestone's skills; for a recall check, the
    lesson's core idea. Read `MISSION.md`, the learning records, `PLAN.md`, the topic's `graph.json`
-   and `_system/progress.json` (levels and what is due) first. *Done when each atom is one skill of
-   `graph.json` (add it there if it is missing) that a single question can show or fail to show.*
+   and `_system/progress.json` (levels, what is due, and the topic's `unproven` skills) first. A probe
+   may include the `unproven` skills: they are the ones the learner missed and has not shown since.
+   *Done when each atom is one skill of `graph.json` (add it there if it is missing) that a single
+   question can show or fail to show.*
 2. **Write the questions,** one atom each, so a wrong answer names the missing piece. Ask the learner
    to produce (explain, compute, predict, write), never to recognize; no options to pick from, no
    hints, no worked example nearby. Build from easy to hard and stop at about 10 minutes. On a recall
