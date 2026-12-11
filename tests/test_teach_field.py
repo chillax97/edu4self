@@ -10,7 +10,7 @@ sys.path.insert(0, APP)
 sys.path.insert(0, HERE)
 
 import evidence
-from test_grading import VaultTestBase, make_inbox_entry, make_request
+from test_grading import VaultTestBase, make_inbox_entry, make_request, read_jsonl, write_jsonl
 
 BASIS = "a" * 40
 
@@ -102,6 +102,96 @@ class TeachFieldTest(VaultTestBase):
         )
         self.assertEqual(reasons2, [])
         self.assertEqual(event2["teach"], "Here is the idea again.")
+
+    def add_dispute(self, vault, grade_id):
+        path = os.path.join(vault, "_system", "inbox.jsonl")
+        entries = read_jsonl(path)
+        entries.append({
+            "id": "d-" + grade_id,
+            "ts": "2026-06-01T10:30:00+00:00",
+            "topic": "spanish",
+            "task": "sp-01",
+            "kind": "dispute",
+            "ref": grade_id,
+            "note": "That point was there.",
+            "fields": {},
+            "title": "",
+            "honor": False,
+        })
+        write_jsonl(path, entries)
+
+    def test_a_regrade_of_the_attempt_that_missed_needs_no_teach(self):
+        vault = self.build_vault(inbox=[make_inbox_entry("a1", task="sp-01")])
+        first, reasons = evidence.record_grade(
+            vault,
+            make_request("a1", questions=self.questions({"1b": False}), session="run-1"),
+            self.now(),
+        )
+        self.assertEqual(reasons, [])
+        self.add_dispute(vault, first["id"])
+
+        event, reasons = evidence.record_grade(
+            vault,
+            make_request("a1", questions=self.questions({"1b": False}),
+                         session="run-2", regrade_of=first["id"]),
+            self.now(),
+        )
+        self.assertEqual(reasons, [])
+        self.assertIsNotNone(event)
+
+    def test_a_miss_overturned_by_a_regrade_does_not_count(self):
+        vault = self.build_vault(inbox=[make_inbox_entry("a1", task="sp-01"),
+                                        make_inbox_entry("a2", task="sp-01")])
+        first, reasons = evidence.record_grade(
+            vault,
+            make_request("a1", questions=self.questions({"1b": False}), session="run-1"),
+            self.now(),
+        )
+        self.assertEqual(reasons, [])
+        self.add_dispute(vault, first["id"])
+
+        overturned, reasons = evidence.record_grade(
+            vault,
+            make_request("a1", questions=self.questions(), session="run-2",
+                         regrade_of=first["id"]),
+            self.now(),
+        )
+        self.assertEqual(reasons, [])
+        self.assertIs(overturned["passed"], True)
+
+        event, reasons = evidence.record_grade(
+            vault,
+            make_request("a2", questions=self.questions({"1b": False})),
+            self.now(),
+        )
+        self.assertEqual(reasons, [])
+        self.assertIsNotNone(event)
+
+    def test_an_earlier_grade_with_no_basis_counts_as_missed_before(self):
+        vault = self.build_vault(inbox=[make_inbox_entry("a1", task="sp-01"),
+                                        make_inbox_entry("a2", task="sp-01")])
+        first, reasons = evidence.record_grade(
+            vault,
+            make_request("a1", questions=self.questions({"1b": False})),
+            self.now(),
+        )
+        self.assertEqual(reasons, [])
+        self.assertIsNone(first.get("basis"))
+
+        request = make_request("a2", questions=self.questions({"1b": False}))
+        request["basis"] = BASIS
+        event, reasons = evidence.record_grade(vault, request, self.now())
+        self.assertIsNone(event)
+        joined = " ".join(reasons)
+        self.assertIn("teach", joined)
+        self.assertIn("1b", joined)
+
+    def test_a_whitespace_only_teach_is_rejected(self):
+        vault = self.build_vault(inbox=[make_inbox_entry("a1", task="sp-01")])
+        event, reasons = evidence.record_grade(
+            vault, self.request("a1", self.questions(), teach="   "), self.now())
+        self.assertIsNone(event)
+        self.assertTrue(any("teach" in reason for reason in reasons), reasons)
 
     def test_a_follow_up_with_a_false_point_needs_teach(self):
         inbox = [

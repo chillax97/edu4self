@@ -1124,5 +1124,28 @@ class PickRecallDueTest(unittest.TestCase):
             self.assertNotIn("due", item)
 
 
+class HistoryTeachTest(unittest.TestCase):
+    def test_a_history_item_for_a_grade_with_teach_carries_teach(self):
+        teach = "Here is the idea again, with an example."
+        grade = make_grade(
+            "g-0000000001",
+            attempt="a1",
+            answered="2026-06-01T10:00:00+00:00",
+            ts="2026-06-01T10:05:00+00:00",
+            topic="spanish",
+            task="sp-01",
+            questions=[{"q": "sp-01#1", "skill": "skill-alpha", "outcome": "missed"}],
+            passed=False,
+        )
+        grade["teach"] = teach
+        state = make_state([make_topic("spanish", [make_task("spanish", "sp-01")])])
+
+        data = progress.view(state, [grade], {})
+
+        history = data["topics"][0]["history"]
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0].get("teach"), teach)
+
+
 if __name__ == "__main__":
     unittest.main()

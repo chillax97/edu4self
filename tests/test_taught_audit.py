@@ -63,6 +63,37 @@ class FakeComplete:
         return data, {"agent": "fake", "model": "fake-fast", "session": "fake-session"}
 
 
+def hint_leak_reply(schema, give):
+    data = {"sections": [{
+        "n": 2,
+        "points": [{"id": pid, "taught": True, "why": "why for " + pid} for pid in POINTS],
+        "undefined_terms": [],
+    }]}
+    try:
+        properties = schema["properties"]["sections"]["items"]["properties"]
+    except (KeyError, TypeError):
+        properties = {}
+    for key in properties:
+        name = key.lower()
+        if any(token in name for token in ("hint", "give", "leak")):
+            data["sections"][0][key] = ["2c"] if give else []
+    return data
+
+
+class HintLeakComplete:
+    def __init__(self, gives):
+        self.gives = list(gives)
+        self.calls = 0
+        self.bodies = []
+
+    def __call__(self, body, schema):
+        give = self.gives[min(self.calls, len(self.gives) - 1)]
+        self.calls += 1
+        self.bodies.append(body)
+        return hint_leak_reply(schema, give), {
+            "agent": "fake", "model": "fake-fast", "session": "fake-session"}
+
+
 class TaughtAuditTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="edu4self-taught-")
@@ -207,6 +238,112 @@ class TaughtAuditTest(unittest.TestCase):
         self.assertIn("Earlier lesson marker CHARLIE", body)
         self.assertIn("Current lesson body marker DELTA", body)
         self.assertNotIn("Exercise list marker ALPHA", body)
+
+    def write_lesson(self, text):
+        write_text(os.path.join(self.vault, self.topic_path, "lessons", "0002-current.html"), text)
+
+    def set_question(self, prompt):
+        path = os.path.join(self.vault, self.topic_path, "units", self.task_id + ".json")
+        unit = read_json(path)
+        unit["steps"][0]["questions"][0]["prompt"] = prompt
+        write_json(path, unit)
+
+    def set_hint(self, hint):
+        path = os.path.join(self.vault, self.topic_path, "units", self.task_id + ".json")
+        unit = read_json(path)
+        unit["steps"][0]["questions"][0]["hint"] = hint
+        write_json(path, unit)
+
+    def set_href(self, href):
+        path = os.path.join(self.vault, "_system", "state.json")
+        state = read_json(path)
+        state["topics"][0]["queue"][0]["href"] = href
+        write_json(path, state)
+
+    def test_the_size_cap_keeps_the_current_page_and_glossary_whole(self):
+        head = "CURRENT-HEAD-MARKER"
+        tail = "CURRENT-TAIL-MARKER"
+        body = "x" * (gate.TAUGHT_SOURCE_CAP + 500)
+        self.write_lesson("<html><body><p>%s %s %s</p></body></html>" % (head, body, tail))
+        write_text(os.path.join(self.vault, self.topic_path, "GLOSSARY.md"),
+                   "# Glossary\n\nGLOSSARY-HEAD-MARKER\n")
+        complete = FakeComplete([taught_reply({}), taught_reply({}), taught_reply({})])
+        result = gate.taught_audit(self.vault, self.task(), self.cfg, complete=complete)
+        self.assertEqual(result["status"], "ok", result)
+        prompt = complete.bodies[0]
+        self.assertIn(tail, prompt)
+        self.assertIn("GLOSSARY-HEAD-MARKER", prompt)
+
+    def test_the_topic_path_drives_glossary_earlier_lessons_and_markdown(self):
+        self.set_href("/vault/%s/zzz-lesson.html" % self.topic_path)
+        write_text(os.path.join(self.vault, self.topic_path, "zzz-lesson.html"),
+                   "<html><body><p>Current page marker DELTA</p></body></html>")
+        write_text(os.path.join(self.vault, self.topic_path, "MISSION.md"),
+                   "# Mission\n\nMISSION marker\n")
+        write_text(os.path.join(self.vault, self.topic_path, "lessons", "0001-earlier.md"),
+                   "# Earlier\n\nPlain markdown with Vec<T> marker.\n")
+        complete = FakeComplete([taught_reply({}), taught_reply({}), taught_reply({})])
+        gate.taught_audit(self.vault, self.task(), self.cfg, complete=complete)
+        prompt = complete.bodies[0]
+        self.assertIn("Current page marker DELTA", prompt)
+        self.assertIn("Topic glossary (GLOSSARY.md):", prompt)
+        self.assertIn("Vec<T> marker", prompt)
+        self.assertNotIn("MISSION marker", prompt)
+
+    def test_a_term_only_inside_another_word_is_not_flagged(self):
+        self.set_question("How do you reset the timer?")
+        complete = FakeComplete([
+            taught_reply(terms=["set"]),
+            taught_reply(terms=["set"]),
+            taught_reply(terms=["set"]),
+        ])
+        result = gate.taught_audit(self.vault, self.task(), self.cfg, complete=complete)
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(result["problems"], [])
+
+    def test_a_point_in_an_open_section_is_not_flagged(self):
+        write_text(os.path.join(self.vault, "_system", "keys", self.topic_path,
+                                self.task_id + ".md"),
+                   "# Answer key: %s\n\n## 2. Question two\n\nCriteria:\n"
+                   "- 2a. The answer compares two currencies.\n"
+                   "- 2b. It names a price move.\n"
+                   "- 2c. It explains the last price.\n" % self.task_id)
+        complete = FakeComplete([
+            taught_reply({"2c": False}),
+            taught_reply({"2c": False}),
+            taught_reply({}),
+        ])
+        result = gate.taught_audit(self.vault, self.task(), self.cfg, complete=complete)
+        self.assertEqual(result["status"], "ok", result)
+        self.assertFalse(any("2c" in problem for problem in result["problems"]),
+                         result["problems"])
+
+    def test_a_hint_that_gives_away_a_point_in_two_runs_is_flagged(self):
+        self.set_hint("It keeps its own last price.")
+        complete = HintLeakComplete([True, True, False])
+        result = gate.taught_audit(self.vault, self.task(), self.cfg, complete=complete)
+        self.assertEqual(complete.calls, 3)
+        self.assertEqual(result["status"], "fail", result)
+        self.assertIn("section 2 hint gives away point 2c", result["problems"])
+
+    def test_a_nested_exercises_list_is_removed_whole(self):
+        self.write_lesson(
+            "<html><body><p>PAGE-BEFORE</p>"
+            "<ol class=\"exercises\">"
+            "<li>EXERCISE-ONE"
+            "<ol><li>NESTED-STEP</li></ol>"
+            "EXERCISE-TRAILING</li>"
+            "<li>EXERCISE-TWO</li>"
+            "</ol>"
+            "<p>PAGE-AFTER</p></body></html>"
+        )
+        complete = FakeComplete([taught_reply({})])
+        gate.taught_audit(self.vault, self.task(), self.cfg, complete=complete)
+        prompt = complete.bodies[0]
+        self.assertIn("PAGE-BEFORE", prompt)
+        self.assertIn("PAGE-AFTER", prompt)
+        for marker in ("EXERCISE-ONE", "NESTED-STEP", "EXERCISE-TRAILING", "EXERCISE-TWO"):
+            self.assertNotIn(marker, prompt)
 
 
 if __name__ == "__main__":

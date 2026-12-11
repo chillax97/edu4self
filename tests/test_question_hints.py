@@ -71,6 +71,13 @@ class StateHintsTest(unittest.TestCase):
         code, output = self.validate()
         self.assertEqual(code, 0, output)
 
+    def test_a_whitespace_only_item_is_rejected(self):
+        self.set_hints([None, "   ", None])
+        code, output = self.validate()
+        self.assertNotEqual(code, 0, output)
+        self.assertIn("hlw-lesson-01", output)
+        self.assertIn("hint", output.lower())
+
 
 class UnitHintTest(unittest.TestCase):
     def produce_question(self, unit):
@@ -96,6 +103,12 @@ class UnitHintTest(unittest.TestCase):
         content.parse_unit(unit)
         unit_absent = valid_unit()
         content.parse_unit(unit_absent)
+
+    def test_a_whitespace_only_hint_is_rejected(self):
+        unit = valid_unit()
+        self.produce_question(unit)["hint"] = "   "
+        with self.assertRaises(content.ContentError):
+            content.parse_unit(unit)
 
 
 class HintsOpenedTest(HttpCase):
@@ -135,6 +148,13 @@ class HintsOpenedTest(HttpCase):
 
     def test_a_malformed_hints_opened_answers_400(self):
         for bad in ([0], ["x"], [4]):
+            with self.subTest(value=bad):
+                code, payload = self.post_answers(hints_opened=bad)
+                self.assertEqual(code, 400, payload)
+                self.assertEqual(payload.get("error"), "bad hints_opened")
+
+    def test_falsy_non_list_hints_opened_answers_400(self):
+        for bad in (0, False, "", {}, True):
             with self.subTest(value=bad):
                 code, payload = self.post_answers(hints_opened=bad)
                 self.assertEqual(code, 400, payload)
