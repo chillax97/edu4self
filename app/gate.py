@@ -19,9 +19,8 @@ TAUGHT_SOURCE_CAP = 20000
 
 POINT_LINE = re.compile(r"^[-*]\s+(\d+[a-z]*)\.\s")
 SECTION_LINE = re.compile(r"^##\s+(\d+)\.\s*")
-EXERCISES_BLOCK = re.compile(
-    r"<ol\b[^>]*class\s*=\s*[\"'][^\"']*exercises[^\"']*[\"'][^>]*>.*?</ol>",
-    re.I | re.S)
+OL_TAG = re.compile(r"<(/?)ol\b[^>]*>", re.I)
+EXERCISES_CLASS = re.compile(r"\bclass\s*=\s*[\"'][^\"']*\bexercises\b", re.I)
 
 
 def _read_state(vault):
@@ -234,6 +233,34 @@ def _questions_by_section(vault, task):
     return questions
 
 
+def _hints_by_section(vault, task):
+    hints = {}
+    submit = task.get("submit") if isinstance(task.get("submit"), dict) else {}
+    fields = submit.get("hints")
+    if isinstance(fields, list):
+        for index, hint in enumerate(fields, start=1):
+            if isinstance(hint, str) and hint.strip():
+                hints[index] = hint.strip()
+    rel = task.get("unit")
+    if not isinstance(rel, str) or not rel:
+        return hints
+    try:
+        unit = content.load_unit(vault, rel)
+    except content.ContentError:
+        return hints
+    for step in unit.get("steps") or []:
+        if not isinstance(step, dict) or step.get("kind") != "produce":
+            continue
+        for question in step.get("questions") or []:
+            if not isinstance(question, dict):
+                continue
+            n = question.get("n")
+            hint = question.get("hint")
+            if isinstance(n, int) and not isinstance(n, bool) and isinstance(hint, str) and hint.strip():
+                hints[n] = hint.strip()
+    return hints
+
+
 def _audit_prompt(text, sections, questions):
     blocks = _key_blocks(text)
     lines = [
@@ -439,32 +466,65 @@ def _lesson_page_path(vault, href):
     return target
 
 
+def _strip_exercises(text):
+    out = []
+    pos = 0
+    start = None
+    depth = 0
+    for match in OL_TAG.finditer(text):
+        if start is None:
+            if not match.group(1) and EXERCISES_CLASS.search(match.group(0)):
+                start = match.start()
+                depth = 1
+            continue
+        if match.group(1):
+            depth -= 1
+            if depth == 0:
+                out.append(text[pos:start])
+                pos = match.end()
+                start = None
+        else:
+            depth += 1
+    out.append(text[pos:])
+    return " ".join(out)
+
+
 def _html_text(text):
     text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text)
-    text = EXERCISES_BLOCK.sub(" ", text)
+    text = _strip_exercises(text)
     text = re.sub(r"(?s)<[^>]+>", " ", text)
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
 
 
+def _source_text(path, raw):
+    if path.lower().endswith((".html", ".htm")):
+        return _html_text(raw)
+    return raw.strip()
+
+
 def _taught_sources(vault, task):
+    task_id = task.get("id") if isinstance(task.get("id"), str) else ""
+    topic_path = _topic_path(_read_state(vault), task_id)
+    topic_dir = os.path.join(vault, *[p for p in topic_path.split("/") if p]) \
+        if topic_path else None
     page = _lesson_page_path(vault, task.get("href"))
     current = None
     glossary = None
     earlier = []
     if page:
-        lessons_dir = os.path.dirname(page)
-        topic_dir = os.path.dirname(lessons_dir)
         raw = _read_text_file(page)
         if raw:
-            current = (os.path.basename(page), _html_text(raw))
+            current = (os.path.basename(page), _source_text(page, raw))
+    if topic_dir:
         raw = _read_text_file(os.path.join(topic_dir, "GLOSSARY.md"))
         if raw:
             glossary = raw.strip()
+        lessons_dir = os.path.join(topic_dir, "lessons")
         try:
             names = sorted(os.listdir(lessons_dir))
         except OSError:
             names = []
-        this_name = os.path.basename(page)
+        this_name = os.path.basename(page) if page else ""
         for name in names:
             if name >= this_name or not name.lower().endswith((".html", ".htm", ".md")):
                 continue
@@ -473,7 +533,7 @@ def _taught_sources(vault, task):
                 continue
             raw = _read_text_file(path)
             if raw:
-                earlier.append((name, _html_text(raw)))
+                earlier.append((name, _source_text(path, raw)))
     entries = []
     if current:
         entries.append(("current", current[0], current[1]))
@@ -488,11 +548,6 @@ def _taught_sources(vault, task):
             break
         total -= len(entries[drop][2])
         entries.pop(drop)
-    budget = TAUGHT_SOURCE_CAP
-    for i, (_kind, name, text) in enumerate(entries):
-        if len(text) > max(budget, 0):
-            entries[i] = (entries[i][0], name, text[:max(budget, 0)])
-        budget -= len(entries[i][2])
     return entries
 
 
@@ -510,11 +565,12 @@ def _sources_text(entries):
     return "\n".join(lines)
 
 
-def _taught_prompt(text, entries, sections, questions):
+def _taught_prompt(text, entries, sections, questions, hints):
     blocks = _key_blocks(text)
     lines = [
-        "You audit a lesson's exercises. The learner has read only the teaching sources below. For each Required point of each question, decide whether the sources teach it: taught is true when a learner who read only the sources could know it or work it out.",
+        "You audit a lesson's exercises. The learner has read only the teaching sources below. For each Required point of each question, decide whether the sources teach it: taught is true when a learner who read only the sources could know it or work it out. Another grammatical form of an explained term counts as explained: a lesson that says \"idempotent\" teaches \"idempotency\".",
         "Also list undefined_terms: words or phrases copied exactly from the question text (never from the Required points) that a newcomer to the topic would need explained and that no source explains. Leave it empty when there are none.",
+        "When a section has a hint, also list hint_gives: the required point ids that the hint states or gives away. Leave it empty when the hint gives none away.",
         "",
         "Teaching sources:",
         _sources_text(entries),
@@ -526,8 +582,10 @@ def _taught_prompt(text, entries, sections, questions):
         lines.append("Section %d question: %s" % (section.n, questions[section.n]))
         lines.append("Required:")
         lines.extend(block["required"] or ["- (none)"])
+        if section.n in hints:
+            lines.append("Hint: %s" % hints[section.n])
         lines.append("")
-    lines.append("Return every point id exactly once with taught true/false and a one-sentence why, plus undefined_terms for each section.")
+    lines.append("Return every point id exactly once with taught true/false and a one-sentence why, plus undefined_terms and hint_gives for each section.")
     return "\n".join(lines)
 
 
@@ -555,6 +613,7 @@ def _taught_schema(sections, questions):
                         "n": {"type": "integer", "enum": numbers},
                         "points": {"type": "array", "items": point},
                         "undefined_terms": {"type": "array", "items": {"type": "string"}},
+                        "hint_gives": {"type": "array", "items": {"type": "string"}},
                     },
                 },
             },
@@ -611,7 +670,18 @@ def _clean_taught_reply(data, sections):
                 continue
             if term.strip():
                 clean_terms.append(term.strip())
-        parsed[n] = {"points": entry, "terms": clean_terms}
+        gives = item.get("hint_gives", [])
+        if not isinstance(gives, list):
+            reasons.append("section %d hint_gives must be a list" % n)
+            gives = []
+        clean_gives = []
+        for pid in gives:
+            if not isinstance(pid, str):
+                reasons.append("section %d has a hint_gives entry that is not a string" % n)
+                continue
+            if pid.strip():
+                clean_gives.append(pid.strip())
+        parsed[n] = {"points": entry, "terms": clean_terms, "gives": clean_gives}
     for section in sections:
         if section.n not in parsed:
             reasons.append("missing section %d" % section.n)
@@ -659,7 +729,8 @@ def taught_audit(vault, task, cfg, complete=None):
     else:
         model = grader._fast_model(cfg, provider)
     entries = _taught_sources(vault, task)
-    prompt = _taught_prompt(text, entries, sections, questions)
+    hints = _hints_by_section(vault, task)
+    prompt = _taught_prompt(text, entries, sections, questions, hints)
     schema = _taught_schema(sections, questions)
     if complete is None:
         def complete_fn(body, body_schema):
@@ -694,15 +765,16 @@ def taught_audit(vault, task, cfg, complete=None):
     flagged = []
     problems = []
     for section in audited:
-        for pid in section.points:
-            false = [valid_run[section.n]["points"].get(pid) for valid_run in valid
-                     if section.n in valid_run]
-            false = [entry for entry in false if entry and entry[0] is False]
-            if len(false) >= 2:
-                why = next((entry[1] for entry in false if entry[1]), "")
-                flagged.append({"n": section.n, "id": pid, "why": why})
-                problems.append("section %d point %s is tested but not taught: %s" % (
-                    section.n, pid, why))
+        if not section.open:
+            for pid in section.points:
+                false = [valid_run[section.n]["points"].get(pid) for valid_run in valid
+                         if section.n in valid_run]
+                false = [entry for entry in false if entry and entry[0] is False]
+                if len(false) >= 2:
+                    why = next((entry[1] for entry in false if entry[1]), "")
+                    flagged.append({"n": section.n, "id": pid, "why": why})
+                    problems.append("section %d point %s is tested but not taught: %s" % (
+                        section.n, pid, why))
         counts = {}
         for valid_run in valid:
             if section.n not in valid_run:
@@ -714,12 +786,24 @@ def taught_audit(vault, task, cfg, complete=None):
                     continue
                 seen.add(key)
                 counts.setdefault(key, [0, term.strip()])[0] += 1
-        asked = questions.get(section.n, "").casefold()
+        asked = questions.get(section.n, "")
         for key, (count, term) in counts.items():
-            if count >= 2 and key in asked:
+            if count >= 2 and re.search(r"(?<!\w)%s(?!\w)" % re.escape(key), asked, re.I):
                 flagged.append({"n": section.n, "term": term})
                 problems.append('section %d uses "%s", which no lesson or glossary explains' % (
                     section.n, term))
+        if section.n in hints:
+            named = {}
+            for valid_run in valid:
+                if section.n not in valid_run:
+                    continue
+                for pid in valid_run[section.n]["gives"]:
+                    if pid in section.points:
+                        named[pid] = named.get(pid, 0) + 1
+            for pid, count in named.items():
+                if count >= 2:
+                    flagged.append({"n": section.n, "id": pid, "hint": True})
+                    problems.append("section %d hint gives away point %s" % (section.n, pid))
     return {"status": "fail" if flagged else "ok", "flagged": flagged, "problems": problems, "notes": notes}
 
 
