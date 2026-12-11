@@ -3,6 +3,7 @@ import { postGrade, postInbox } from "../api";
 import { clearDraft, readDraft, writeDraft } from "../drafts";
 import type { GradeRecord, RecallMissing, RecallQuestion, StatePayload, Topic } from "../types";
 import { GradeChecklist, VerdictBanner } from "./GradeChecklist";
+import { TeachBlock } from "./TeachBlock";
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong.";
@@ -184,6 +185,7 @@ export function RecallMode({
             <VerdictBanner grade={grade} />
             <p>{grade.detail}</p>
             <GradeChecklist grade={grade} />
+            <TeachBlock teach={grade.teach} />
           </div>
         ))}
         {missing.length > 0 && (

@@ -144,7 +144,7 @@ for t in s.get("topics", []):
                 err("task %s submit.hints must be a list the same length as fields" % k)
             else:
                 for i, hint in enumerate(hints):
-                    if hint is not None and (not isinstance(hint, str) or not 1 <= len(hint) <= 600):
+                    if hint is not None and (not isinstance(hint, str) or not 1 <= len(hint) <= 600 or not hint.strip()):
                         err("task %s submit.hints[%d] must be a string of 1 to 600 characters or null" % (k, i))
         asked = _page_exercises(href) if sub and sub.get("type") == "answers" else None
         for label in ((sub or {}).get("fields") or []) if asked is not None else []:
