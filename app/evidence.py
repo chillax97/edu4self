@@ -208,6 +208,9 @@ def _section_question(item, section, qid, label, reasons):
         stored["missing"] = {pid: text[:140] for pid, text in missing.items()
                              if isinstance(pid, str) and isinstance(text, str)
                              and points.get(pid) is False}
+    answer_hash = item.get("answer_hash")
+    if isinstance(answer_hash, str) and answer_hash:
+        stored["answer_hash"] = answer_hash
     return stored
 
 
@@ -223,7 +226,7 @@ def _answer_questions(questions, task, sections, reasons):
         if not isinstance(item, dict):
             reasons.append("question %d must be an object" % (index + 1))
             continue
-        extra = set(item) - {"n", "points", "errors", "unsure", "missing"}
+        extra = set(item) - {"n", "points", "errors", "unsure", "missing", "answer_hash"}
         if extra:
             reasons.append("question %d has unexpected fields: %s" % (index + 1, ", ".join(sorted(extra))))
         n = item.get("n")
@@ -420,6 +423,12 @@ def _body_reasons(request, reasons):
         reasons.append("regrade_of must be a grade id")
     if request.get("follow_up") is not None and not isinstance(request.get("follow_up"), dict):
         reasons.append("follow_up must be an object")
+    reused = request.get("reused_questions")
+    if reused is not None and (
+            not isinstance(reused, dict)
+            or not all(isinstance(key, str) and isinstance(value, str) and value
+                       for key, value in reused.items())):
+        reasons.append("reused_questions must map question ids to grade ids")
 
 
 def _filename_reasons(attempt, request, filename, reasons):
@@ -643,6 +652,8 @@ def _add_optional_fields(event, request, follow_up, follows):
         event["basis"] = request["basis"]
     if isinstance(request.get("reused"), str):
         event["reused"] = request["reused"]
+    if isinstance(request.get("reused_questions"), dict):
+        event["reused_questions"] = request["reused_questions"]
 
 
 def judge(request, filename, request_sha, inbox, state, content_map, grades, now):

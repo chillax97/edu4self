@@ -297,8 +297,9 @@ def _grade_schema(kind, sections, recall_items=None):
     }
 
 
-def _open_sections_line(key_text):
-    numbers = sorted(section.n for section in content.parse_key(key_text or "") if section.open)
+def _open_sections_line(key_text, wanted=None):
+    numbers = sorted(section.n for section in content.parse_key(key_text or "")
+                     if section.open and (wanted is None or section.n in wanted))
     return "Open sections: " + ", ".join(str(n) for n in numbers) if numbers else None
 
 
@@ -320,11 +321,15 @@ OPEN_RULES = [
 
 
 def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_reasons=None,
-                        recall_map=None, missed_before=None):
+                        recall_map=None, missed_before=None, numbers=None):
     kind = entry.get("kind")
     fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
+    if numbers is not None:
+        wanted = set(numbers)
+        fields = {key: value for index, (key, value) in enumerate(fields.items(), start=1)
+                  if index in wanted}
     label = "Learner's reply" if kind == "follow-up" else "Learner's answers"
-    open_line = _open_sections_line(key_text)
+    open_line = _open_sections_line(key_text, set(numbers) if numbers is not None else None)
     parts = [
         "You are the edu4self tutor grading one attempt. Grade closed sections strictly against their Required points and open sections with judgment against their Criteria.",
         "Kind: %s" % kind,
@@ -337,8 +342,10 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
         parts.append(label + ": (none)")
     hints_opened = entry.get("hints_opened")
     if isinstance(hints_opened, list) and hints_opened:
-        parts.append("Hints opened: questions %s." % ", ".join(str(n) for n in hints_opened))
-        parts.append("A hint explains its question, so opening one never lowers a grade.")
+        shown = hints_opened if numbers is None else [n for n in hints_opened if n in set(numbers)]
+        if shown:
+            parts.append("Hints opened: questions %s." % ", ".join(str(n) for n in shown))
+            parts.append("A hint explains its question, so opening one never lowers a grade.")
     if trace_text:
         parts.append("Work record:")
         parts.append(trace_text)
@@ -394,6 +401,9 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
             parts.append("%s -> %s.md section %d" % (rid, task, number))
     elif kind == "follow-up":
         parts.append("Return exactly one question item for the follow-up section.")
+    elif numbers is not None:
+        parts.append("Return exactly one question item for each of these questions, in this order: %s. Grade no other question."
+                     % ", ".join(str(n) for n in numbers))
     else:
         parts.append("Return one question item per section of the answer key, in section order.")
     parts.extend(WRITING_RULES)
@@ -514,30 +524,94 @@ def _basis(key_text, trace_text):
     return hashlib.sha1(((key_text or "") + "\n" + (trace_text or "")).encode("utf-8")).hexdigest()
 
 
-def _reusable_grade(grades, inbox, entry, basis):
+def _hash_answer(text):
+    return hashlib.sha256((text or "").strip().encode("utf-8")).hexdigest()
+
+
+def _answer_text(entry, number):
+    fields = entry.get("fields") if isinstance(entry, dict) and isinstance(entry.get("fields"), dict) else {}
+    values = list(fields.values())
+    if not 0 < number <= len(values):
+        return ""
+    value = values[number - 1]
+    return value if isinstance(value, str) else ""
+
+
+def _answer_hashes(entry, numbers):
+    return {number: _hash_answer(_answer_text(entry, number)) for number in numbers}
+
+
+def _reusable_questions(grades, inbox, entry, basis, hashes):
     by_id = {e.get("id"): e for e in inbox if isinstance(e, dict)}
+    found = {}
+    lead = None
     for grade in reversed(grades):
         if not isinstance(grade, dict) or grade.get("type") != "grade" or grade.get("basis") != basis:
             continue
         if (grade.get("topic"), grade.get("task"), grade.get("kind")) != (entry.get("topic"), entry.get("task"), entry.get("kind")):
             continue
         earlier = by_id.get(grade.get("attempt"))
-        if isinstance(earlier, dict) and earlier.get("fields") == entry.get("fields") and earlier.get("calc") == entry.get("calc"):
-            return grade
-    return None
+        matched = False
+        for item in grade.get("questions") or []:
+            if not isinstance(item, dict):
+                continue
+            _, number = _split_key(item.get("q"))
+            if number is None or number in found or number not in hashes:
+                continue
+            earlier_hash = item.get("answer_hash")
+            if not isinstance(earlier_hash, str):
+                if not isinstance(earlier, dict):
+                    continue
+                earlier_hash = _hash_answer(_answer_text(earlier, number))
+            if earlier_hash == hashes[number]:
+                found[number] = {"id": grade.get("id"), "item": item}
+                matched = True
+        if matched and lead is None:
+            lead = grade
+    return found, lead
 
 
-def _reuse_request(grade, attempt_id, basis):
-    questions = []
-    for item in grade.get("questions") or []:
-        _, number = _split_key(item.get("q"))
-        question = {"n": number, "points": item.get("points") or {}, "errors": item.get("errors") or [],
-                    "unsure": item.get("outcome") == "unsure"}
-        if item.get("missing"):
-            question["missing"] = item["missing"]
-        questions.append(question)
+def _reused_item(item, number, hashes):
+    question = {"n": number, "points": item.get("points") or {}, "errors": item.get("errors") or [],
+                "unsure": item.get("outcome") == "unsure"}
+    if item.get("missing"):
+        question["missing"] = item["missing"]
+    if number in hashes:
+        question["answer_hash"] = hashes[number]
+    return question
+
+
+def _reused_marks(task, reused):
+    return {"%s#%d" % (task, number): source["id"] for number, source in reused.items()}
+
+
+def _merge_questions(questions, reused, hashes):
+    items = []
+    for item in questions or []:
+        number = item.get("n") if isinstance(item, dict) else None
+        if isinstance(number, int) and not isinstance(number, bool):
+            if number in reused:
+                continue
+            if number in hashes:
+                item = dict(item)
+                item["answer_hash"] = hashes[number]
+        items.append(item)
+    for number in sorted(reused):
+        items.append(_reused_item(reused[number]["item"], number, hashes))
+    items.sort(key=_question_order)
+    return items
+
+
+def _question_order(item):
+    number = item.get("n") if isinstance(item, dict) else None
+    return number if isinstance(number, int) and not isinstance(number, bool) else 0
+
+
+def _reuse_request(grade, reused, task, attempt_id, basis, hashes):
+    questions = [_reused_item(reused[number]["item"], number, hashes) for number in sorted(reused)]
     request = {"attempt": attempt_id, "title": grade.get("title"), "detail": grade.get("detail") or "",
-               "questions": questions, "basis": basis, "reused": grade.get("id"),
+               "questions": questions, "basis": basis,
+               "reused_questions": _reused_marks(task, reused),
                "grader": dict(grade.get("grader") or {}, session="reuse-" + str(grade.get("id")))}
     if isinstance(grade.get("teach"), str):
         request["teach"] = grade.get("teach")
@@ -547,6 +621,9 @@ def _reuse_request(grade, attempt_id, basis):
         request["follow_up"] = {"n": number, "point": follow.get("point"), "q": follow.get("text")}
     else:
         request["follow_up"] = None
+    ids = {source["id"] for source in reused.values()}
+    if len(ids) == 1:
+        request["reused"] = ids.pop()
     return request
 
 
@@ -621,10 +698,13 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
         key_text = _read_key_text(vault, topic_path, task)
     basis = _basis(key_text, trace_text)
     complete_fn = complete or (lambda prompt, body: llm.complete_json(provider, prompt, body, model=model, env=env))
-    if kind not in ("follow-up", "recall"):
-        earlier = _reusable_grade(grades, inbox, entry, basis)
-        if earlier is not None:
-            request = _reuse_request(earlier, attempt_id, basis)
+    hashes = {}
+    reused = {}
+    if kind in ("answers", "done"):
+        hashes = _answer_hashes(entry, [section.n for section in sections])
+        reused, lead = _reusable_questions(grades, inbox, entry, basis, hashes)
+        if reused and len(reused) == len(sections):
+            request = _reuse_request(lead, reused, task, attempt_id, basis, hashes)
             event, reasons = evidence.record_grade(vault, request, now)
             if not reasons:
                 updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
@@ -636,13 +716,20 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
                     raise GraderError(422, "grade rejected", reasons)
                 updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
                 return {"grade": event, "progress": progress.project(state, content_map, inbox, updated, now)}
+            reused = {}
+    needed = [section for section in sections if section.n not in reused]
+    needed_numbers = [section.n for section in needed]
     missed_before = evidence._missed_before(grades, topic, task, basis, attempt_id)
-    schema = _grade_schema(kind, sections, recall_items if kind == "recall" else None)
+    if reused:
+        wanted = set(needed_numbers)
+        missed_before = {pair for pair in missed_before if _split_key(pair[0])[1] in wanted}
+    schema = _grade_schema(kind, needed, recall_items if kind == "recall" else None)
     last_reasons = []
     for attempt in range(2):
         prompt = _build_grade_prompt(entry, key_text, trace_text, original_ctx=original_ctx,
                                      retry_reasons=last_reasons if attempt else None, recall_map=recall_map,
-                                     missed_before=missed_before)
+                                     missed_before=missed_before,
+                                     numbers=needed_numbers if reused else None)
         try:
             result = complete_fn(prompt, schema)
         except llm.LlmError as exc:
@@ -650,6 +737,10 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
             continue
         data, grader = _split_completion(result, provider, model)
         request = dict(data) if isinstance(data, dict) else {}
+        if kind in ("answers", "done"):
+            request["questions"] = _merge_questions(request.get("questions"), reused, hashes)
+        if reused:
+            request["reused_questions"] = _reused_marks(task, reused)
         request["attempt"] = attempt_id
         request["grader"] = grader
         request["basis"] = basis
