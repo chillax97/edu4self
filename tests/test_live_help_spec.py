@@ -520,17 +520,18 @@ class ServerTest(SpecCase):
                 self.assertEqual(status, 400)
 
     def test_a_served_lesson_page_carries_the_explain_script(self):
-        status, body = self.request("GET", "/vault/%s/lessons/0001-retrieval.html" % TOPIC)
+        status, body = self.request("GET", "/vault/%s/lessons/0001-retrieval.html?embed=1" % TOPIC)
         self.assertEqual(status, 200)
-        self.assertIn(b"/api/explain", body)
+        self.assertIn(b"edu-explain", body)
+        self.assertNotIn(b"/api/explain", body)
         self.assertRegex(body.decode("utf-8"), r'data-[a-z_-]+="%s"' % re.escape(TASK))
         self.assertRegex(body.decode("utf-8"), r'data-[a-z_-]+="%s"' % re.escape(TOPIC))
 
     def test_a_page_without_a_task_gets_no_explain_script(self):
-        status, body = self.request("GET", "/vault/%s/lessons/0002-free.html" % TOPIC)
+        status, body = self.request("GET", "/vault/%s/lessons/0002-free.html?embed=1" % TOPIC)
         self.assertEqual(status, 200)
         self.assertIn(LESSON_FREE_MARKER.encode("utf-8"), body)
-        self.assertNotIn(b"/api/explain", body)
+        self.assertNotIn(b"edu-explain", body)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getUnit } from "../api";
+import { getUnit, postExplain } from "../api";
 import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
 import { layoutSkillDag } from "../layoutGraph";
 import { minutesOn, openingTab, todayLine } from "../today";
@@ -69,13 +69,29 @@ function LegacyRunner({
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== iframeRef.current?.contentWindow) return;
-      const height = (event.data as { edu4selfHeight?: unknown } | null)?.edu4selfHeight;
+      const frame = iframeRef.current?.contentWindow;
+      if (event.source !== frame) return;
+      const data = event.data as
+        | { type?: unknown; selection?: unknown; edu4selfHeight?: unknown }
+        | null;
+      const height = data?.edu4selfHeight;
       if (typeof height === "number" && height > 0) setIframeHeight(Math.ceil(height));
+      if (data?.type !== "edu-explain" || typeof data.selection !== "string") return;
+      const selection = data.selection.trim();
+      const reply = (payload: { text: string } | { error: string }) => {
+        frame?.postMessage({ type: "edu-explain-result", ...payload }, "*");
+      };
+      if (selection.length < 2 || selection.length > 1000) {
+        reply({ error: "select between 2 and 1000 characters" });
+        return;
+      }
+      postExplain({ topic: response.topic, task: response.task, selection })
+        .then((result) => reply({ text: result.text }))
+        .catch((err: unknown) => reply({ error: errorText(err) }));
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [response.topic, response.task]);
 
   if (phase === "produce") {
     return (

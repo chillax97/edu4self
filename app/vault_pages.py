@@ -113,14 +113,14 @@ def with_back_bar(page, task):
 
 
 EXPLAIN_TEMPLATE = (
-    '<script data-edu-explain data-task="%s" data-topic="%s" data-token="%s">(function(){'
-    'var s=document.currentScript;'
-    'var task=s.getAttribute("data-task"),topic=s.getAttribute("data-topic"),token=s.getAttribute("data-token");'
-    'var button=null,box=null,request=null,chosen=null;'
+    '<script data-edu-explain data-task="%s" data-topic="%s">(function(){'
+    'if(window.parent===window)return;'
+    'var button=null,box=null,pending=null,chosen=null;'
     'function trimmed(t){return (t||"").replace(/\\s+/g," ").trim()}'
     'function holds(el,node){return !!(el&&node&&el.contains(node))}'
     'function dropButton(){if(button){button.remove();button=null}}'
-    'function dropBox(){if(box){box.remove();box=null}if(request){request.abort();request=null}}'
+    'function dropBox(){if(box){box.remove();box=null}'
+    'if(pending){window.removeEventListener("message",pending);pending=null}}'
     'function blockOf(node){var el=node&&node.nodeType===1?node:(node&&node.parentElement);'
     'while(el&&el!==document.body){if(/^(P|LI|PRE|BLOCKQUOTE|TABLE|H1|H2|H3|H4|H5|H6)$/.test(el.tagName))return el;'
     'el=el.parentElement}return null}'
@@ -158,16 +158,15 @@ EXPLAIN_TEMPLATE = (
     'if(block&&block.parentNode){block.parentNode.insertBefore(wrap,block.nextSibling)}else{document.body.appendChild(wrap)}'
     'box=wrap;close.addEventListener("click",dropBox);return body}'
     'function open(sel){if(!sel||!sel.text)return;dropButton();var out=boxAfter(sel.block,sel.text);'
-    'var ctrl=window.AbortController?new AbortController():null;request=ctrl;'
-    'var options={method:"POST",headers:{"Content-Type":"application/json"},credentials:"omit",'
-    'body:JSON.stringify({topic:topic,task:task,selection:sel.text,token:token})};'
-    'if(ctrl)options.signal=ctrl.signal;'
-    'fetch("/api/explain",options).then(function(r){return r.json().then(function(d){return {ok:r.ok,data:d}})})'
-    '.then(function(res){if(!box)return;var d=res.data||{};'
-    'if(res.ok&&typeof d.text==="string"&&d.text){out.textContent=d.text}'
-    'else{out.textContent=typeof d.error==="string"&&d.error?d.error:"Explain did not work. Try again."}'
-    'request=null})'
-    '.catch(function(){if(!box)return;out.textContent="Explain did not work. Try again.";request=null})}'
+    'function show(d){if(!box)return;'
+    'if(d&&typeof d.text==="string"&&d.text){out.textContent=d.text}'
+    'else{out.textContent=(d&&typeof d.error==="string"&&d.error)?d.error:"Explain did not work. Try again."}}'
+    'function reply(e){if(e.source!==window.parent)return;var d=e.data;'
+    'if(!d||d.type!=="edu-explain-result")return;'
+    'window.removeEventListener("message",reply);pending=null;show(d)}'
+    'window.addEventListener("message",reply);pending=reply;'
+    'try{parent.postMessage({type:"edu-explain",selection:sel.text},"*")}'
+    'catch(err){window.removeEventListener("message",reply);pending=null;show({error:"Explain did not work. Try again."})}}'
     'function fromSelection(){var sel=window.getSelection();'
     'if(!sel||sel.rangeCount===0||sel.isCollapsed)return null;'
     'var range=sel.getRangeAt(0);if(refused(range.startContainer))return null;'
@@ -185,11 +184,11 @@ EXPLAIN_TEMPLATE = (
 )
 
 
-def with_explain(page, task_id, topic, token):
-    if not task_id or not token:
+def with_explain(page, task_id, topic):
+    if not task_id:
         return page
-    script = (EXPLAIN_TEMPLATE % (html.escape(str(task_id), True), html.escape(str(topic or ""), True),
-                                  html.escape(str(token), True))).encode("utf-8")
+    script = (EXPLAIN_TEMPLATE % (html.escape(str(task_id), True),
+                                  html.escape(str(topic or ""), True))).encode("utf-8")
     i = page.lower().rfind(b"</body>")
     return page[:i] + script + page[i:] if i >= 0 else page + script
 

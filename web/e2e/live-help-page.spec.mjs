@@ -5,7 +5,7 @@ import path from 'node:path';
 import { freePort, initVault, launchBrowser, run, startServer, stopServer } from './harness.mjs';
 
 const VIEWPORT = { width: 1440, height: 900 };
-const LESSON_PATH = 'vault/how-learning-works/lessons/0001-retrieval-beats-rereading.html';
+const LESSON_TITLE = 'Retrieval beats rereading';
 const PARAGRAPH = 'Rereading raises retrieval strength.';
 const EXPLANATION =
   'It means the page feels easy and known right now. Example: a page you have just read feels familiar, yet a week later you cannot say what it said.';
@@ -61,31 +61,23 @@ function reasonOf(error) {
   return message.replace(/\s+/g, ' ').slice(0, 2000);
 }
 
-async function withLesson(browser, root, name, fn) {
-  const vault = path.join(root, name);
-  const port = await freePort();
-  const env = buildEnv(root, writeFakeClaude(path.join(root, name + '-bin')));
-  initVault(vault, port, env, { name: 'Kim' });
-  const server = await startServer(vault, port, env);
-  const context = await browser.newContext({ viewport: VIEWPORT });
-  try {
-    const page = await context.newPage();
-    const errors = [];
-    page.on('pageerror', (error) => errors.push(String(error)));
-    await page.goto(server.url + LESSON_PATH, { waitUntil: 'load' });
-    await page.locator('h1').first().waitFor({ state: 'visible', timeout: 20000 });
-    await selectParagraph(page);
-    const button = page.locator('[data-edu-explain-btn]');
-    await button.waitFor({ state: 'visible', timeout: 10000 });
-    return await fn({ page, button, errors });
-  } finally {
-    await context.close().catch(() => {});
-    await stopServer(server);
-  }
+async function lessonFrame(page) {
+  await page.getByTestId('nav-topics').click();
+  await page.getByTestId('topics-view').waitFor({ state: 'visible', timeout: 20000 });
+  const row = page.locator('.queue-item').filter({ hasText: LESSON_TITLE }).first();
+  await row.getByRole('button', { name: /start|open/i }).click();
+  const iframe = page.getByTestId('legacy-iframe');
+  await iframe.waitFor({ state: 'visible', timeout: 20000 });
+  const handle = await iframe.elementHandle();
+  assert.ok(handle !== null, 'the dashboard must render the lesson iframe');
+  const frame = await handle.contentFrame();
+  assert.ok(frame !== null, 'the lesson iframe must load a document');
+  await frame.waitForSelector('h1', { timeout: 20000 });
+  return frame;
 }
 
-async function selectParagraph(page) {
-  const found = await page.evaluate((needle) => {
+async function selectParagraph(frame) {
+  const found = await frame.evaluate((needle) => {
     const paragraph = [...document.querySelectorAll('p')].find((el) => (el.textContent || '').includes(needle));
     if (!paragraph) return false;
     paragraph.setAttribute('data-e2e-selected', '1');
@@ -101,28 +93,69 @@ async function selectParagraph(page) {
   assert.equal(found, true, 'the lesson page must hold the paragraph to select');
 }
 
-async function waitForText(page, nodeSelector, wanted) {
-  await page.waitForFunction(
-    ([selector, needle]) => {
-      const node = document.querySelector(selector);
+async function waitForText(frame, selector, wanted) {
+  await frame.waitForFunction(
+    ([needleSelector, needle]) => {
+      const node = document.querySelector(needleSelector);
       return Boolean(node) && (node.textContent || '').includes(needle);
     },
-    [nodeSelector, wanted],
+    [selector, wanted],
     { timeout: 30000 },
   );
 }
 
-async function openBox(page, button) {
+async function pressExplain(button) {
   assert.equal((await button.innerText()).trim(), 'Explain', 'the selection gets a small Explain button');
-  await button.click();
-  await page.locator('[data-edu-explain-box]').waitFor({ state: 'visible', timeout: 20000 });
-  await waitForText(page, '[data-edu-explain-box]', EXPLANATION.slice(0, 40));
+  await button.evaluate((el) => el.click());
+}
+
+async function openBox(frame) {
+  await selectParagraph(frame);
+  const button = frame.locator('[data-edu-explain-btn]');
+  await button.waitFor({ state: 'visible', timeout: 10000 });
+  await pressExplain(button);
+  await frame.locator('[data-edu-explain-box]').waitFor({ state: 'visible', timeout: 20000 });
+  await waitForText(frame, '[data-edu-explain-box]', EXPLANATION.slice(0, 40));
+}
+
+function dropUnit(vault) {
+  const statePath = path.join(vault, '_system', 'state.json');
+  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+  for (const topic of state.topics || []) {
+    for (const task of topic.queue || []) {
+      if (task.href === '/vault/how-learning-works/lessons/0001-retrieval-beats-rereading.html') {
+        delete task.unit;
+      }
+    }
+  }
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 1));
+}
+
+async function withLesson(browser, root, name, env, fn) {
+  const vault = path.join(root, name);
+  const port = await freePort();
+  initVault(vault, port, env, { name: 'Kim' });
+  dropUnit(vault);
+  const server = await startServer(vault, port, env);
+  const context = await browser.newContext({ viewport: VIEWPORT });
+  try {
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    await page.goto(server.url, { waitUntil: 'load' });
+    const frame = await lessonFrame(page);
+    return await fn({ page, frame, errors });
+  } finally {
+    await context.close().catch(() => {});
+    await stopServer(server);
+  }
 }
 
 async function boxAfterParagraph(browser, root) {
-  await withLesson(browser, root, 'vault-box', async ({ page, button, errors }) => {
-    await openBox(page, button);
-    const state = await page.evaluate(() => {
+  const env = buildEnv(root, writeFakeClaude(path.join(root, 'vault-box-bin')));
+  await withLesson(browser, root, 'vault-box', env, async ({ frame, errors }) => {
+    await openBox(frame);
+    const state = await frame.evaluate(() => {
       const paragraph = document.querySelector('p[data-e2e-selected]');
       const box = document.querySelector('[data-edu-explain-box]');
       if (!box) return { found: false };
@@ -136,52 +169,43 @@ async function boxAfterParagraph(browser, root) {
     assert.equal(state.previousIsParagraph, true, 'the box must sit right after the paragraph that holds the selection');
     assert.equal(state.text.includes(EXPLANATION), true, 'the box must show the explanation; got: ' + state.text);
     assert.equal(state.text.includes(PARAGRAPH), true, 'the box must quote the selection; got: ' + state.text);
-    assert.equal(errors.length, 0, 'the lesson page must not raise a script error: ' + errors.join(' | '));
+    assert.equal(errors.length, 0, 'the dashboard must not raise a script error: ' + errors.join(' | '));
   });
 }
 
 async function escapeCloses(browser, root) {
-  await withLesson(browser, root, 'vault-escape', async ({ page, button }) => {
-    await openBox(page, button);
+  const env = buildEnv(root, writeFakeClaude(path.join(root, 'vault-escape-bin')));
+  await withLesson(browser, root, 'vault-escape', env, async ({ page, frame }) => {
+    await openBox(frame);
+    await frame.locator('[data-edu-explain-box]').click();
     await page.keyboard.press('Escape');
-    await page.waitForFunction(() => document.querySelector('[data-edu-explain-box]') === null, null, {
+    await frame.waitForFunction(() => document.querySelector('[data-edu-explain-box]') === null, null, {
       timeout: 10000,
     });
-    assert.equal(await page.locator('[data-edu-explain-box]').count(), 0, 'Escape must close the box');
+    assert.equal(await frame.locator('[data-edu-explain-box]').count(), 0, 'Escape must close the box');
   });
 }
 
 async function noProviderLine(browser, root) {
-  const vault = path.join(root, 'vault-no-provider');
-  const port = await freePort();
   const env = {
     ...buildEnv(root, path.join(root, 'missing-claude')),
     EDU4SELF_CLAUDE: path.join(root, 'missing-claude'),
   };
-  initVault(vault, port, env, { name: 'Kim' });
-  const server = await startServer(vault, port, env);
-  const context = await browser.newContext({ viewport: VIEWPORT });
-  try {
-    const page = await context.newPage();
-    await page.goto(server.url + LESSON_PATH, { waitUntil: 'load' });
-    await page.locator('h1').first().waitFor({ state: 'visible', timeout: 20000 });
-    await selectParagraph(page);
-    const button = page.locator('[data-edu-explain-btn]');
+  await withLesson(browser, root, 'vault-no-provider', env, async ({ frame }) => {
+    await selectParagraph(frame);
+    const button = frame.locator('[data-edu-explain-btn]');
     await button.waitFor({ state: 'visible', timeout: 10000 });
-    await button.click();
-    await page.locator('[data-edu-explain-box]').waitFor({ state: 'visible', timeout: 10000 });
-    await waitForText(page, '[data-edu-explain-box]', NO_PROVIDER);
-    const text = (await page.locator('[data-edu-explain-box]').innerText()).replace(/\s+/g, ' ');
+    await pressExplain(button);
+    await frame.locator('[data-edu-explain-box]').waitFor({ state: 'visible', timeout: 10000 });
+    await waitForText(frame, '[data-edu-explain-box]', NO_PROVIDER);
+    const text = (await frame.locator('[data-edu-explain-box]').innerText()).replace(/\s+/g, ' ');
     assert.equal(text.includes(NO_PROVIDER), true, 'the box must name the missing provider; got: ' + text);
     assert.equal(text.includes('Settings'), true, 'the box must point at Settings; got: ' + text);
-  } finally {
-    await context.close().catch(() => {});
-    await stopServer(server);
-  }
+  });
 }
 
 const TEST_NAMES = [
-  'L1.1 selecting text and pressing Explain opens the box after that paragraph',
+  'L1.1 selecting text in a lesson inside the dashboard opens the box after that paragraph',
   'L1.2 Escape closes the explanation box',
   'L1.3 without a provider the box says where to set one',
 ];

@@ -137,6 +137,25 @@ def _question_label(vault, task, n):
     return "Question %d" % n
 
 
+def question_numbers(vault, task):
+    if not isinstance(task, dict):
+        return set()
+    if isinstance(task.get("unit"), str):
+        try:
+            unit = content.load_unit(vault, task["unit"])
+        except (content.ContentError, OSError):
+            return set()
+        numbers = set()
+        for step in unit.get("steps") or []:
+            if not isinstance(step, dict) or step.get("kind") != "produce":
+                continue
+            for question in step.get("questions") or []:
+                if isinstance(question, dict) and type(question.get("n")) is int:
+                    numbers.add(question["n"])
+        return numbers
+    return set(range(1, len(_submit_list(task, "fields")) + 1))
+
+
 def _static_hint(vault, task, n):
     question = _unit_question(vault, task, n)
     if question is not None and isinstance(question.get("hint"), str) and question["hint"].strip():

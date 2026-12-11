@@ -21,7 +21,7 @@ edu4self is a local web dashboard around one folder of plain files (the **vault*
 | submissions | `app/submissions.py` | `KIND_HANDLERS` validates each submission kind; appends inbox and block entries under the vault locks |
 | state view | `app/state_view.py` | one `state_envelope`, `api_state`, change and progress stamps, task lookup, graph projection |
 | traces | `app/traces.py` | exercise folders, hints, attempt timelines, stuck detection, work-record deletion |
-| vault pages | `app/vault_pages.py` | markdown → HTML, back bar, height report, quiz shuffle, topic facts from disk |
+| vault pages | `app/vault_pages.py` | markdown → HTML, back bar, height report, quiz shuffle, the Explain relay script for embed-mode lesson pages, topic facts from disk |
 | frontend | `web/` → `app/static/` | React 19 + TypeScript + Vite light-themed Session Runner, Topics (milestones, task queue, and Skill Map DAG), History, Focus Timer, and Settings/Author drawers (compiled to static assets; zero Node at runtime) |
 | LLM runtime | `app/llm.py`, `app/claude_cli.py` | two-speed provider layer (`claude`, `codex`, `gemini`, optional direct HTTP `api`): fast zero-tool JSON (`complete_json`) and deep vault-fenced authoring (`start_author`) |
 | live grader | `app/grader.py` | builds strict per-section JSON schemas from answer keys, runs fast grading (`grade_attempt`) and 1–2 turn ungraded Socratic coaching (`socratic_turn`), writes only via `evidence.record_grade` |
@@ -98,7 +98,7 @@ All routes require `Host: 127.0.0.1:<port>` or `localhost:<port>`. POSTs from an
 | POST | `/api/grade` | `{attempt}` | 200 `{grade, progress}` (fast JSON tier via `app/grader.py` → `evidence.record_grade`); 404/409/422/503 |
 | POST | `/api/socratic` | `{attempt, turn, message, history?}` | 200 `{probe, done}` (1–2 turn ungraded coaching after a miss, writes nothing to disk); 400/404/503 |
 | POST | `/api/question-hint` | `{topic, task, n}` | 200 `{text, source}` (`personal`, `static` or `none`); 400 on an invalid task or number |
-| POST | `/api/explain` | `{topic, task, selection, token?}` | 200 `{text}`; 400 when the selection is outside 2 to 1000 characters; 503 `{error}` when no provider is ready |
+| POST | `/api/explain` | `{topic, task, selection}` | 200 `{text}`; 400 when the selection is outside 2 to 1000 characters; 503 `{error}` when no provider is ready |
 | GET | `/api/author?since=N[&recheck=1]` | | deep authoring run state, events[N:], provider availability |
 | POST | `/api/author` | `{kind: grade\|chat\|topic\|first, text}` | 202 `{ok, kind}`; 409 busy; 503 no ready provider |
 | POST | `/api/author/stop`, `/api/author/reset` | `{}` | stop active run / clear session |
@@ -149,10 +149,10 @@ providers), or can be pinned to any one provider in `_system/config.json`.
   check on POST, JSON body limit (64 KB), strict path containment for `/vault/`, `_system/` never
   served.
 - **Sandboxed vault HTML/SVG:** served with CSP `sandbox` (no `allow-same-origin`), so scripts inside
-  a lesson cannot reach `/api/*`. The one exception is `/api/explain`, which a lesson page's own
-  Explain script calls: the page is served a one-time token and only a request carrying it, from the
-  null origin of a sandboxed page, is answered (`Access-Control-Allow-Origin: null`). No other route
-  or method is opened to that origin.
+  a lesson cannot reach `/api/*`. Explain runs through the dashboard: an embed-mode lesson page
+  posts the selected text to `SessionView`, which calls `/api/explain` itself and posts the answer
+  back to that iframe. The sandboxed page never calls the API, and no route or method is opened to
+  its null origin.
 - **Zero-tool live grading:** `POST /api/grade` and `POST /api/socratic` pass the answer key and
   submission as data with tools disabled; the model cannot touch files, shell, or network, and cannot
   forge `passed`/`outcome`/`skill`/`level` (stripped/rejected by `evidence.judge()`).

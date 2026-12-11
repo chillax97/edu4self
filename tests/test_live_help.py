@@ -1,7 +1,6 @@
 import http.client
 import json
 import os
-import re
 import shutil
 import socket
 import sys
@@ -444,6 +443,8 @@ class ServerTest(VaultCase):
     def test_an_invalid_task_or_number_is_a_400(self):
         code, _, _ = self.request("POST", "/api/question-hint", {"topic": "spanish", "task": "sp-01", "n": 0})
         self.assertEqual(code, 400)
+        code, _, _ = self.request("POST", "/api/question-hint", {"topic": "spanish", "task": "sp-01", "n": 99})
+        self.assertEqual(code, 400)
         code, _, _ = self.request("POST", "/api/question-hint", {"topic": "spanish", "task": "nope", "n": 1})
         self.assertEqual(code, 400)
 
@@ -460,45 +461,40 @@ class ServerTest(VaultCase):
         self.assertEqual(code, 503, data)
         self.assertEqual(data["error"], live_help.NO_PROVIDER)
 
-    def test_the_lesson_page_gets_the_explain_script_and_a_plain_page_does_not(self):
-        code, body, _ = self.request("GET", "/vault/spanish/lessons/one.html")
+    def test_explain_refuses_a_null_origin_like_every_route(self):
+        code, data, response = self.request(
+            "POST", "/api/explain", {"topic": "spanish", "task": "sp-01", "selection": "A selected passage."},
+            origin="null")
+        self.assertEqual(code, 403, data)
+        self.assertIsNone(response.getheader("Access-Control-Allow-Origin"))
+
+    def test_an_embed_lesson_page_gets_the_relay_script_and_plain_pages_do_not(self):
+        code, body, _ = self.request("GET", "/vault/spanish/lessons/one.html?embed=1")
         self.assertEqual(code, 200)
         page = body.decode("utf-8")
         self.assertIn("data-edu-explain", page)
         self.assertIn('data-task="sp-01"', page)
         self.assertIn('data-topic="spanish"', page)
-        self.assertRegex(page, r'data-token="[0-9a-f]{32}"')
-        self.assertIn("data-edu-back", page)
+        self.assertIn("edu-explain", page)
+        self.assertNotIn("/api/explain", page)
 
-        code, body, _ = self.request("GET", "/vault/spanish/Home.md")
+        code, body, _ = self.request("GET", "/vault/spanish/lessons/one.html")
         self.assertEqual(code, 200)
         self.assertNotIn("data-edu-explain", body.decode("utf-8"))
 
-    def test_a_sandboxed_page_needs_the_token_its_lesson_gave_it(self):
-        code, body, _ = self.request("GET", "/vault/spanish/lessons/one.html")
-        token = re.search(r'data-token="([0-9a-f]{32})"', body.decode("utf-8")).group(1)
-        selection = {"topic": "spanish", "task": "sp-01", "selection": "A selected passage."}
-
-        code, data, response = self.request("POST", "/api/explain", selection, origin="null")
-        self.assertEqual(code, 403, data)
-
-        code, data, response = self.request("POST", "/api/explain", dict(selection, token=token), origin="null")
-        self.assertEqual(code, 503, data)
-        self.assertEqual(response.getheader("Access-Control-Allow-Origin"), "null")
-
-    def test_the_explain_preflight_is_answered(self):
-        code, _, response = self.request("OPTIONS", "/api/explain", origin="null")
-        self.assertEqual(code, 204)
-        self.assertEqual(response.getheader("Access-Control-Allow-Origin"), "null")
-        self.assertIn("POST", response.getheader("Access-Control-Allow-Methods"))
+        code, body, _ = self.request("GET", "/vault/spanish/Home.md?embed=1")
+        self.assertEqual(code, 200)
+        self.assertNotIn("data-edu-explain", body.decode("utf-8"))
 
 
 class PageScriptTest(unittest.TestCase):
-    def test_with_explain_needs_a_task_and_a_token(self):
+    def test_with_explain_needs_a_task(self):
         page = b"<html><body><p>x</p></body></html>"
-        self.assertIs(vault_pages.with_explain(page, None, "spanish", "tok"), page)
-        self.assertIs(vault_pages.with_explain(page, "sp-01", "spanish", ""), page)
-        self.assertIn(b"data-edu-explain", vault_pages.with_explain(page, "sp-01", "spanish", "tok"))
+        self.assertIs(vault_pages.with_explain(page, None, "spanish"), page)
+        injected = vault_pages.with_explain(page, "sp-01", "spanish")
+        self.assertIn(b"data-edu-explain", injected)
+        self.assertIn(b'parent.postMessage({type:"edu-explain"', injected)
+        self.assertNotIn(b"/api/explain", injected)
 
 
 if __name__ == "__main__":
