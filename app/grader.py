@@ -382,7 +382,7 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
         for q, point in sorted(missed_before, key=lambda pair: (str(pair[0]), str(pair[1]))):
             _, number = _split_key(q)
             where = "question %d" % number if number is not None else str(q)
-            parts.append("- %s point %s" % (where, point))
+            parts.append("- %s point %s, missed before" % (where, point))
         parts.append('If this attempt misses any of them again, "teach" is required.')
     parts.append("- A missing required point, a skipped part or any error is a plain not-yet: unsure false.")
     parts.append("- A follow-up reply, a recall attempt and a done attempt never ask a follow-up.")
