@@ -170,6 +170,8 @@ def _grade_item(grade, tasks):
             "inbox": grade.get("attempt"), "task": grade.get("task")}
     if "record" in grade:
         item["record"] = grade.get("record")
+    if isinstance(grade.get("teach"), str) and grade["teach"].strip():
+        item["teach"] = grade["teach"]
     follow = grade.get("follow_up")
     if isinstance(follow, dict):
         item["follow_up"] = {"q": follow.get("text"), "point": follow.get("point")}

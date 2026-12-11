@@ -212,6 +212,7 @@ export interface HistoryEntry {
   inbox: string | null;
   task: string | null;
   record?: string;
+  teach?: string | null;
   follow_up?: { q: string; point: string };
   grade: string | null;
   legacy?: boolean;

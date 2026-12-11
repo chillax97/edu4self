@@ -7,6 +7,7 @@ import type {
   StatePayload,
   Topic,
 } from "../types";
+import { TeachBlock } from "../components/TeachBlock";
 
 export interface HistoryViewProps {
   data: StatePayload;
@@ -133,6 +134,7 @@ function AttemptRow({
         {open && (
           <div className="stack">
             {entry.detail !== null && <p className="muted">{entry.detail}</p>}
+            <TeachBlock teach={entry.teach} />
             <ul className="checklist">
               {checklist.map((item, index) => (
                 <li key={`${item.label}-${index}`} className="checklist-item" data-outcome={item.outcome}>

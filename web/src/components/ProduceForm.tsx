@@ -17,6 +17,7 @@ import type {
 } from "../types";
 import { ExerciseTrace } from "./ExerciseTrace";
 import { GradeChecklist } from "./GradeChecklist";
+import { TeachBlock } from "./TeachBlock";
 
 export interface ProduceFormProps {
   topic: string;
@@ -476,17 +477,7 @@ function GradeResult({
       )}
       <GradeChecklist grade={grade} labels={labels} />
       <p className="grade-detail" data-testid="grade-detail">{grade.detail}</p>
-      {typeof grade.teach === "string" && grade.teach.length > 0 && (
-        <div className="stack" data-testid="grade-teach">
-          <h3>Let's go over it</h3>
-          {grade.teach
-            .split(/\r?\n\s*\r?\n/)
-            .filter((paragraph) => paragraph.trim().length > 0)
-            .map((paragraph, index) => (
-              <p key={index}>{paragraph.trim()}</p>
-            ))}
-        </div>
-      )}
+      <TeachBlock teach={grade.teach} />
       {panels[outcome]}
     </div>
   );
@@ -682,7 +673,7 @@ export function ProduceForm({
                     onChange={(event) => setAnswer(index, event.target.value)}
                   />
                 </label>
-                {hint !== null && (
+                {hint !== null && hint.trim().length > 0 && (
                   <>
                     <div className="row">
                       <button

@@ -409,7 +409,8 @@ def _body_reasons(request, reasons):
         reasons.append("title must be a string of 1-200 characters")
     if not isinstance(request.get("detail"), str):
         reasons.append("detail must be a string")
-    if request.get("teach") is not None and not _is_text(request.get("teach"), 1500):
+    teach = request.get("teach")
+    if teach is not None and not (_is_text(teach, 1500) and teach.strip()):
         reasons.append("teach must be a string of 1-1500 characters, or null")
     if "questions" not in request:
         reasons.append("missing required field questions")
@@ -512,12 +513,12 @@ def _met_before(grades, topic, task, basis):
     return met
 
 
-def _missed_before(grades, topic, task, basis):
+def _missed_before(grades, topic, task, basis, attempt):
     missed = set()
-    for grade in grades or []:
-        if not isinstance(grade, dict) or grade.get("type") != "grade":
+    for grade in mastery.kept_grades(grades, topic, task):
+        if grade.get("attempt") == attempt:
             continue
-        if (grade.get("topic"), grade.get("task"), grade.get("basis")) != (topic, task, basis):
+        if grade.get("basis") not in (None, basis):
             continue
         for question in grade.get("questions") or []:
             if not isinstance(question, dict):
@@ -531,9 +532,10 @@ def _missed_before(grades, topic, task, basis):
 
 
 def _teach_reasons(request, kind, topic, task, stored, grades, basis):
-    if request.get("teach") is not None:
+    teach = request.get("teach")
+    if isinstance(teach, str) and teach.strip():
         return []
-    missed = _missed_before(grades, topic, task, basis)
+    missed = _missed_before(grades, topic, task, basis, request.get("attempt"))
     reasons = []
     for question in stored:
         q = question.get("q")
