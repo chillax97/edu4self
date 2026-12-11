@@ -89,8 +89,18 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    instant local feedback), and `produce` with `closed_book: true` and `questions` numbered to match
    the answer key's sections (or an `exercise`). It is `todo` if it's the learner's next
    unit, otherwise `locked` with an `unlock` line. Never `done`: the engine marks it done when a grade
-   passes.
-8. **Plan and check.** Update `PLAN.md` (PROTOCOL.md section 5): the unit in its slot, a recall check a
+   passes. Choose `skills` from what the lesson teaches, before you write the exercises, never from
+   the key: every skill there gets a key section, and every section names one of them or `none`.
+8. **Check that the exam measures the lesson.** Start a separate checker agent. In Claude Code use the
+   Agent tool. Another agent does this check itself in the same session. Give it the lesson page, the
+   unit's `skills`, the exercises and the key, never your reasoning for them. It answers `{approved,
+   coverage per skill, out_of_lesson: [question numbers with the quoted untaught thing], requests}`.
+   Tell the writer and the checker the loop has at most 6 rounds. Revise the questions and the key
+   from its requests each round. If round 6 ends without approval, drop the questions still in
+   dispute. For each skill left without a question, write "not measured yet" for the next unit in
+   `PLAN.md`. If no question is left, write the exam again once from scratch. Then `edu4self check`
+   must pass.
+9. **Plan and check.** Update `PLAN.md` (PROTOCOL.md section 5): the unit in its slot, a recall check a
    few units later, a line under Changes. Recall questions from this lesson, once it passes, each get
    a `key` naming their key section (PROTOCOL.md section 3). Set `updated`, then run the check command
    from the vault's

@@ -452,6 +452,32 @@ def _unit_skill_ids(unit: dict) -> List[str]:
     return ids
 
 
+def exam_problems(unit: dict, key_sections: Optional[List[KeySection]],
+                  graph: Optional[Graph]) -> List[str]:
+    problems = []
+    if graph is None:
+        return problems
+    skills = {s.id: s for s in graph.skills}
+    taught = [s for s in _unit_skill_ids(unit) if s in skills and not skills[s].retired]
+    if not taught:
+        return problems
+    measured = []
+    for section in key_sections or []:
+        if section.skill is None:
+            continue
+        skill = skills.get(section.skill)
+        if skill is None or skill.retired:
+            continue
+        if section.skill not in taught:
+            problems.append("question %d tests %s, which this lesson does not teach"
+                            % (section.n, section.skill))
+        measured.append(section.skill)
+    for skill_id in taught:
+        if skill_id not in measured:
+            problems.append("%s is taught but no question measures it" % skill_id)
+    return problems
+
+
 def unit_problems(unit: dict, topic_id: str, task_id: str, graph: Optional[Graph],
                   key_sections: Optional[List[KeySection]]) -> List[str]:
     problems = []
@@ -685,6 +711,9 @@ def unit_link_problems(root: str, state: dict, loaded: Dict[str, TopicContent]) 
                 continue
             for problem in unit_problems(unit, tid, task_id, graph, keys.get(task_id)):
                 problems.append("%s: %s" % (label, problem))
+            if task.get("kind") == "lesson":
+                for problem in exam_problems(unit, keys.get(task_id), graph):
+                    problems.append("%s: %s" % (label, problem))
             exercise = task.get("exercise")
             if isinstance(exercise, str):
                 for step in unit.get("steps") or []:

@@ -329,7 +329,9 @@ The old grades stay in the history and count for nothing until the skills are ch
   label is that item word for word, and `edu4self check` fails otherwise), `exercise` (optional: the vault folder holding the task's `check.py`, `HINTS.md`
   and `trace/`, e.g. `"python/exercises/p03b"`; see section 6), `calculator` (optional, `true` puts a
   small calculator in the answer form: set it when the rules allow a calculator, never when the question
-  tests mental arithmetic). A `todo` task needs `href` or `submit`. `href` is `/vault/<path>` for vault
+  tests mental arithmetic), `unit` (optional: the typed lesson at `<topic>/units/<task-id>.json`; its
+  `skills`, plus the older single `skill`, are the skills the lesson teaches, and its key covers
+  exactly those, section 7). A `todo` task needs `href` or `submit`. `href` is `/vault/<path>` for vault
   files; question labels are at most 1000 characters. A task with `submit` is `todo` or `locked`; the
   engine shows it done once a grade passes. Only a task without `submit` (a reading) may be `done`. Tasks
   carry no dates: spacing comes from the order in `PLAN.md` (section 5), and a task unlocks when the
@@ -529,6 +531,17 @@ newcomer wouldn't know is explained in one of them, and every required point can
 them. `edu4self gate` checks this for each lesson task with a model and fails the task, naming the
 point or term, when it isn't so. Fix the page or the glossary, or move the point to a later lesson.
 Probes are exempt: they test before teaching on purpose.
+
+**The exam measures the lesson.** A lesson's typed unit lists the skills it teaches in `skills` (plus
+the older single `skill`). Its key covers exactly those. Every section names one of them, or `none` for
+a question that is not skill evidence. Every skill in the unit has a section. `edu4self check` fails
+when a section names a skill the lesson does not teach, when a taught skill has no section, or when a
+unit skill is not in `graph.json` or is retired. Choose the unit's skills from what the lesson teaches,
+before you write its exercises, never from the key.
+
+The exam writer and a separate checker agree in at most 6 rounds (the `write-lesson` skill says how).
+Questions still in dispute after round 6 are dropped. A skill left without a question goes into
+`PLAN.md` as "not measured yet" for the next unit.
 
 **The format.**
 
