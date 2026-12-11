@@ -46,7 +46,7 @@ The dashboard's Author panel needs Claude Code. With Codex CLI or Gemini CLI, ru
 
 ### Obsidian
 
-With `obsidian.enabled` on, `.md` links open in the Obsidian app with the `obsidian://` scheme, in the vault named by `obsidian.vault`, or the vault folder's name by default. Off, they open as plain text in the browser.
+With `obsidian.enabled` on, `.md` links open in the Obsidian app with the `obsidian://` scheme, in the vault named by `obsidian.vault`, or the vault folder's name by default. Off, they open as plain text in the browser. Lesson and probe pages on your plan always open in the browser, where you answer them.
 
 ### Changing the port
 

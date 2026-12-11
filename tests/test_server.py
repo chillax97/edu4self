@@ -122,6 +122,9 @@ class ServerTest(unittest.TestCase):
             code, _, r = self.req("GET", "/vault/how-learning-works/MISSION.md")
             self.assertEqual(code, 302)
             self.assertEqual(r.getheader("Location"), "obsidian://open?vault=My%20Vault&file=how-learning-works%2FMISSION")
+            code, _, r = self.req("GET", "/vault/how-learning-works/probes/0001-how-you-study-now.md")
+            self.assertEqual(code, 200)
+            self.assertTrue(r.getheader("Content-Type").startswith("text/html"))
         finally:
             cfg["obsidian"] = {"enabled": False, "vault": ""}
             config.save_config(self.httpd.vault, cfg)

@@ -223,7 +223,7 @@ class Handler(BaseHTTPRequestHandler):
         embed = urllib.parse.parse_qs(query).get("embed", [""])[0] == "1"
         task, topic = state_view.task_and_topic_for_path(vault, "/vault/" + "/".join(parts))
         if target.endswith(".md") and (embed or "raw=1" not in query):
-            if not embed and obs["enabled"]:
+            if not embed and obs["enabled"] and not task:
                 name = obs["vault"] or os.path.basename(vault.root)
                 file_param = urllib.parse.quote("/".join(parts)[:-3], safe="")
                 self.send_response(302)
