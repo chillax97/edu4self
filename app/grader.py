@@ -17,6 +17,13 @@ SOCRATIC_SCHEMA = {
     "additionalProperties": False,
 }
 
+TEACH_SCHEMA = {
+    "type": "object",
+    "properties": {"teach": {"type": "string"}},
+    "required": ["teach"],
+    "additionalProperties": False,
+}
+
 NO_KEY_MESSAGE = ("This task has no answer key yet, so it can't be graded here. "
                   "Ask your tutor in the terminal to grade it.")
 
@@ -312,7 +319,8 @@ OPEN_RULES = [
 ]
 
 
-def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_reasons=None, recall_map=None):
+def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_reasons=None,
+                        recall_map=None, missed_before=None):
     kind = entry.get("kind")
     fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
     label = "Learner's reply" if kind == "follow-up" else "Learner's answers"
@@ -368,7 +376,14 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     parts.append('- For every point set to false, write "missing": {"<id>": "<one sentence, at most 140 characters, naming what the answer left out or got wrong, phrased so it does not state the answer key\'s content>"}. Example: "You named the two strengths but not which one rereading raises." Never quote the key.')
     parts.append('- Set "unsure": true ONLY when no required point is missing and no error exists, but one required point is bare, sloppy or unclear. Only an answers attempt may do this.')
     parts.append('- When "unsure" is true, add "follow_up": {"n": <section number>, "point": "<point id>", "q": "<one targeted question, at most 200 characters>"}. Otherwise set "follow_up": null.')
-    parts.append('- Write "teach" when the learner says they do not understand the question, leaves it blank, or misses a point they missed before. It holds the idea in plain words, each term defined, and a worked example on a different case than the question, so the next try is still the learner\'s own. Otherwise set "teach": null.')
+    parts.append('- Write "teach" when the learner says they do not understand the question, leaves it blank, or misses a point they missed before. It holds the idea in plain words, each term defined, and a worked example on a different case than the question, so the next try is still the learner\'s own. A follow-up reply that leaves any point false always needs "teach". Otherwise set "teach": null.')
+    if missed_before:
+        parts.append("Points missed in earlier grades of this task:")
+        for q, point in sorted(missed_before, key=lambda pair: (str(pair[0]), str(pair[1]))):
+            _, number = _split_key(q)
+            where = "question %d" % number if number is not None else str(q)
+            parts.append("- %s point %s" % (where, point))
+        parts.append('If this attempt misses any of them again, "teach" is required.')
     parts.append("- A missing required point, a skipped part or any error is a plain not-yet: unsure false.")
     parts.append("- A follow-up reply, a recall attempt and a done attempt never ask a follow-up.")
     parts.append('- Never include "passed", "outcome", "skill" or "level" anywhere.')
@@ -387,6 +402,39 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
         parts.append("Your previous JSON was rejected for these reasons — fix them and return ONLY valid JSON:\n- "
                      + "\n- ".join(str(reason) for reason in retry_reasons))
     return "\n".join(parts)
+
+
+def _build_teach_prompt(entry, key_text, reasons):
+    fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
+    parts = [
+        "You are the edu4self tutor. The learner missed these points before, so teach them before the next try.",
+        "Task: %s (topic %s)" % (entry.get("task"), entry.get("topic")),
+    ]
+    if fields:
+        parts.append("Learner's answers:")
+        parts.extend("- %s: %s" % (key, value) for key, value in fields.items())
+    else:
+        parts.append("Learner's answers: (none)")
+    parts.append("Answer key (private: use it to teach, never quote it):")
+    parts.append(key_text or "(no answer key text available)")
+    parts.append("Missed points:")
+    parts.extend("- %s" % reason.replace("teach is required for ", "") for reason in reasons)
+    parts.append('Write "teach": the idea in plain words, each term defined, and a worked example on a different case than the question, so the next try is still the learner\'s own. Do not give the answer to this question.')
+    parts.append('Return ONLY a JSON object with "teach" (a non-empty string).')
+    return "\n".join(parts)
+
+
+def _teach_only(complete_fn, entry, key_text, reasons, provider, model):
+    prompt = _build_teach_prompt(entry, key_text, reasons)
+    try:
+        result = complete_fn(prompt, TEACH_SCHEMA)
+    except llm.LlmError as exc:
+        raise GraderError(422, "grade rejected", [str(exc)])
+    data, _ = _split_completion(result, provider, model)
+    teach = data.get("teach") if isinstance(data, dict) else None
+    if not isinstance(teach, str) or not teach.strip() or len(teach) > 1500:
+        raise GraderError(422, "grade rejected", ["teach must be a string of 1-1500 characters, or null"])
+    return teach
 
 
 def _build_socratic_prompt(entry, message, history, grade, key_text):
@@ -572,19 +620,29 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
         sections = list(keys.get(task, []))
         key_text = _read_key_text(vault, topic_path, task)
     basis = _basis(key_text, trace_text)
+    complete_fn = complete or (lambda prompt, body: llm.complete_json(provider, prompt, body, model=model, env=env))
     if kind not in ("follow-up", "recall"):
         earlier = _reusable_grade(grades, inbox, entry, basis)
         if earlier is not None:
-            event, reasons = evidence.record_grade(vault, _reuse_request(earlier, attempt_id, basis), now)
+            request = _reuse_request(earlier, attempt_id, basis)
+            event, reasons = evidence.record_grade(vault, request, now)
             if not reasons:
                 updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
                 return {"grade": event, "progress": progress.project(state, content_map, inbox, updated, now)}
+            if all(reason.startswith("teach is required") for reason in reasons):
+                request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model)
+                event, reasons = evidence.record_grade(vault, request, now)
+                if reasons:
+                    raise GraderError(422, "grade rejected", reasons)
+                updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
+                return {"grade": event, "progress": progress.project(state, content_map, inbox, updated, now)}
+    missed_before = evidence._missed_before(grades, topic, task, basis, attempt_id)
     schema = _grade_schema(kind, sections, recall_items if kind == "recall" else None)
-    complete_fn = complete or (lambda prompt, body: llm.complete_json(provider, prompt, body, model=model, env=env))
     last_reasons = []
     for attempt in range(2):
         prompt = _build_grade_prompt(entry, key_text, trace_text, original_ctx=original_ctx,
-                                     retry_reasons=last_reasons if attempt else None, recall_map=recall_map)
+                                     retry_reasons=last_reasons if attempt else None, recall_map=recall_map,
+                                     missed_before=missed_before)
         try:
             result = complete_fn(prompt, schema)
         except llm.LlmError as exc:
