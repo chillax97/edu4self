@@ -753,17 +753,13 @@ def unit_link_problems(root: str, state: dict, loaded: Dict[str, TopicContent]) 
     return problems
 
 
-RESOURCES_URL_END = re.compile(r"https?://\S+[)>.,;]*$")
+RESOURCES_SOURCE = re.compile(r"https?://\S+|\[model knowledge\]|\[gap\]|\[\[[^\]]+\]\]")
 RESOURCES_HEADING = re.compile(r"^#{1,6}\s+(.*)$")
 RESOURCES_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s+(.*)$")
 
 
 def _resource_note_has_source(text: str) -> bool:
-    note = text.strip()
-    core = note.rstrip(".,;:!?")
-    if core.endswith("[model knowledge]") or core.endswith("]]"):
-        return True
-    return RESOURCES_URL_END.search(note) is not None
+    return RESOURCES_SOURCE.search(text) is not None
 
 
 def resources_problems(text: str) -> List[Tuple[int, str]]:
@@ -785,11 +781,9 @@ def resources_problems(text: str) -> List[Tuple[int, str]]:
             notes[-1]["text"] += " " + line
     problems = []
     for note in notes:
-        if note["heading"].lower().startswith("gaps"):
-            continue
         if not _resource_note_has_source(note["text"]):
-            problems.append((note["line"], "a note names no source; end it with a URL, "
-                                           "[model knowledge] or a [[vault link]]"))
+            problems.append((note["line"], "a note names no source; give it a URL, [model knowledge], "
+                                           "a [[vault link]], or [gap] for what no source covers"))
     return problems
 
 

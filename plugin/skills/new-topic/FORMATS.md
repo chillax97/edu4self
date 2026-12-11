@@ -51,15 +51,15 @@ When the goal moves, confirm with them, update the file and write a learning rec
 - Name. One line: what to bring there. url
 
 ## Gaps
-- {what the mission needs that no good source covers yet}
+- {what the mission needs that no good source covers yet} [gap]
 ```
 
 High trust only: primary sources, recognized experts, well-moderated communities. Every entry gets its
 line. Prune what proved wrong or shallow. If the learner doesn't want communities, write that here.
-Lessons take their facts from these sources, not from memory. Every note ends with a source the
+Lessons take their facts from these sources, not from memory. Every note names a source the
 learner can reach: a URL, the tag `[model knowledge]` for a fact you know without one, or a vault
-link `[[...]]`. `edu4self check` names any note that has none, with its line. Notes under **Gaps**
-need none, because a gap is what no source covers yet.
+link `[[...]]`. A gap, what no source covers yet, carries the tag `[gap]` instead. `edu4self check`
+names any note that has none of these, with its line.
 
 ## learning-records/intake.md
 

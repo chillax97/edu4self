@@ -332,8 +332,16 @@ class ResourcesCheckTest(unittest.TestCase):
         self.assertEqual(problems[0][0], len(RESOURCES_OK.splitlines()) + 1)
         self.assertIn("names no source", problems[0][1])
 
-    def test_a_gap_note_needs_no_source(self):
-        text = "# Resources\n\n## Gaps\n- {what no good source covers yet}\n"
+    def test_a_gap_note_carries_the_gap_tag_instead_of_a_source(self):
+        tagged = "# Resources\n\n## Missing\n- No trusted C++ resource yet. [gap]\n"
+        untagged = "# Resources\n\n## Gaps\n- No trusted C++ resource yet.\n"
+
+        self.assertEqual(content.resources_problems(tagged), [])
+        self.assertEqual([line for line, _ in content.resources_problems(untagged)], [4])
+
+    def test_a_link_at_the_start_of_a_note_is_its_source(self):
+        text = ("# Resources\n\n## Docs\n- [vLLM docs](https://docs.vllm.ai/) The engine.\n"
+                "  **Use for:** scheduler and block manager.\n")
 
         self.assertEqual(content.resources_problems(text), [])
 

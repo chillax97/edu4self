@@ -324,9 +324,9 @@ against the intake file, prints a line for every one it rejects, and appends the
 and the reply behind it, and the learner can dispute one like any other line.
 
 **Resources.** `RESOURCES.md` lists the sources the lessons are built from. Every note under a
-heading ends with a URL, the tag `[model knowledge]` for something the tutor knows without a
-source, or a vault link `[[...]]`. Notes under **Gaps** say what no source covers yet and need none.
-`edu4self check` names every note that has none, with its line.
+heading names a source: a URL, the tag `[model knowledge]` for something the tutor knows without a
+source, or a vault link `[[...]]`. A note on what no source covers yet carries `[gap]` instead.
+`edu4self check` names every note that has none of these, with its line.
 
 **Linking a topic.** A topic made before skills existed has no `graph.json`, and `progress.json →
 unlinked` names it. Link it before you grade in it:
