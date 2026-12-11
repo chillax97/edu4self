@@ -26,6 +26,7 @@ TEACH_SCHEMA = {
 
 NO_KEY_MESSAGE = ("This task has no answer key yet, so it can't be graded here. "
                   "Ask your tutor in the terminal to grade it.")
+LESSON_TEXT_CAP = 12000
 
 
 class GraderError(Exception):
@@ -122,6 +123,18 @@ def _read_key_text(vault, topic_path, task_id):
 
 def _has_key_text(vault, topic_path, task_id):
     return bool((_read_key_text(vault, topic_path, task_id) or "").strip())
+
+
+def _lesson_text(vault, task):
+    import gate
+    href = task.get("href") if isinstance(task, dict) else None
+    path = gate._lesson_page_path(vault, href)
+    if path is None:
+        return ""
+    raw = gate._read_text_file(path)
+    if not raw:
+        return ""
+    return gate._source_text(path, raw)[:LESSON_TEXT_CAP]
 
 
 def _no_key(vault, state, entry, topic_path, kind, inbox, grades):
@@ -321,7 +334,7 @@ OPEN_RULES = [
 
 
 def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_reasons=None,
-                        recall_map=None, missed_before=None, numbers=None):
+                        recall_map=None, numbers=None, lesson_text=None):
     kind = entry.get("kind")
     fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
     if numbers is not None:
@@ -349,6 +362,9 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     if trace_text:
         parts.append("Work record:")
         parts.append(trace_text)
+    if lesson_text:
+        parts.append("The lesson the learner studied:")
+        parts.append(lesson_text)
     if isinstance(original_ctx, dict):
         original = original_ctx.get("attempt") if isinstance(original_ctx.get("attempt"), dict) else {}
         grade = original_ctx.get("grade") if isinstance(original_ctx.get("grade"), dict) else {}
@@ -376,6 +392,8 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
         parts.append(open_line)
     parts.append("Rules:")
     parts.append("- Judge every closed section by its Required points and every open section by its Criteria; same meaning in the learner's own words counts.")
+    if lesson_text:
+        parts.append("- A correct idea in the learner's own words passes, even when it is worded differently from the key or the lesson. Decide every point against the answer key.")
     if open_line:
         parts.extend(OPEN_RULES)
     parts.append('- Put every required point id in "points" as true when met and false when not; never add or drop ids.')
@@ -383,14 +401,7 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     parts.append('- For every point set to false, write "missing": {"<id>": "<one sentence, at most 140 characters, naming what the answer left out or got wrong, phrased so it does not state the answer key\'s content>"}. Example: "You named the two strengths but not which one rereading raises." Never quote the key.')
     parts.append('- Set "unsure": true ONLY when no required point is missing and no error exists, but one required point is bare, sloppy or unclear. Only an answers attempt may do this.')
     parts.append('- When "unsure" is true, add "follow_up": {"n": <section number>, "point": "<point id>", "q": "<one targeted question, at most 200 characters>"}. Otherwise set "follow_up": null.')
-    parts.append('- Write "teach" when the learner says they do not understand the question, leaves it blank, or misses a point they missed before. It holds the idea in plain words, each term defined, and a worked example on a different case than the question, so the next try is still the learner\'s own. A follow-up reply that leaves any point false always needs "teach". Otherwise set "teach": null.')
-    if missed_before:
-        parts.append("Points missed in earlier grades of this task:")
-        for q, point in sorted(missed_before, key=lambda pair: (str(pair[0]), str(pair[1]))):
-            _, number = _split_key(q)
-            where = "question %d" % number if number is not None else str(q)
-            parts.append("- %s point %s, missed before" % (where, point))
-        parts.append('If this attempt misses any of them again, "teach" is required.')
+    parts.append('- Write "teach" when the learner says they do not understand the question or leaves it blank. It holds the idea in plain words, each term defined, and a worked example on a different case than the question, so the next try is still the learner\'s own. A follow-up reply that leaves any point false always needs "teach". Otherwise set "teach": null.')
     parts.append("- A missing required point, a skipped part or any error is a plain not-yet: unsure false.")
     parts.append("- A follow-up reply, a recall attempt and a done attempt never ask a follow-up.")
     parts.append('- Never include "passed", "outcome", "skill" or "level" anywhere.')
@@ -719,17 +730,14 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
             reused = {}
     needed = [section for section in sections if section.n not in reused]
     needed_numbers = [section.n for section in needed]
-    missed_before = evidence._missed_before(grades, topic, task, basis, attempt_id)
-    if reused:
-        wanted = set(needed_numbers)
-        missed_before = {pair for pair in missed_before if _split_key(pair[0])[1] in wanted}
+    lesson_text = _lesson_text(vault, task_obj) if kind in ("answers", "done") else ""
     schema = _grade_schema(kind, needed, recall_items if kind == "recall" else None)
     last_reasons = []
     for attempt in range(2):
         prompt = _build_grade_prompt(entry, key_text, trace_text, original_ctx=original_ctx,
                                      retry_reasons=last_reasons if attempt else None, recall_map=recall_map,
-                                     missed_before=missed_before,
-                                     numbers=needed_numbers if reused else None)
+                                     numbers=needed_numbers if reused else None,
+                                     lesson_text=lesson_text)
         try:
             result = complete_fn(prompt, schema)
         except llm.LlmError as exc:
@@ -751,6 +759,14 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None):
             updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
             projection = progress.project(state, content_map, inbox, updated, now)
             return {"grade": event, "progress": projection}
+        if kind in ("answers", "done") and all(
+                reason.startswith("teach is required") for reason in reasons):
+            request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model)
+            event, reasons = evidence.record_grade(vault, request, now)
+            if not reasons:
+                updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
+                projection = progress.project(state, content_map, inbox, updated, now)
+                return {"grade": event, "progress": projection}
         last_reasons = reasons
     raise GraderError(422, "grade rejected", last_reasons)
 

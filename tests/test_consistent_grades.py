@@ -374,18 +374,12 @@ class ReuseTest(VaultCase):
 
 
 class NoReuseTest(VaultCase):
-    def test_the_prompt_names_earlier_missed_points_and_follow_up_teach(self):
+    def test_the_prompt_asks_for_teach_on_a_follow_up_miss(self):
         vault = self.vault()
-        grade(vault, "a1", recorder(untaught_miss_checklist()))
-
-        add_attempt(vault, make_entry("b1", answer="A different answer entirely."))
         complete = recorder(met_checklist())
-        grade(vault, "b1", complete)
+        grade(vault, "a1", complete)
 
         prompt = complete.calls[0]["prompt"]
-        miss_lines = [line for line in prompt.splitlines()
-                      if "1a" in line and "miss" in line.lower()]
-        self.assertTrue(miss_lines, prompt)
         follow_lines = [line for line in prompt.splitlines()
                         if "follow-up" in line.lower() and "teach" in line.lower()]
         self.assertTrue(follow_lines, prompt)
