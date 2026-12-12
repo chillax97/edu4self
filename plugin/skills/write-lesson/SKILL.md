@@ -16,10 +16,11 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    taught), `GLOSSARY.md`, `RESOURCES.md`, `learning-records/` (the intake first), `assets/`, and the
    last lesson. In the vault: `PLAN.md` (which unit this is and what comes after), the topic's
    `graph.json` (its skills and what each requires), `_system/progress.json` (each skill's level) and
-   `_system/profile.json`: its **You said** lines are what the learner told you in the intake, and a
-   line that names a gap or a wish is the one to teach to. When the profile is missing, read the
-   `stated` observations in `_system/observations.jsonl` instead. *Done when you can name the one idea, the skill it
-   teaches, the learner's evidence that they're ready for it, and the source you'll teach it from.* A
+   `_system/profile.json`: its **You said** lines are what the learner told you, in the intake or in
+   a note they added later; a line that names a gap, a goal or a wish is the one to teach to. When
+   the profile is missing, read the `stated` observations in `_system/observations.jsonl` instead.
+   *Done when you can name the one idea, the skill it teaches, the learner's evidence that they're
+   ready for it, and the source you'll teach it from.* A
    skill the lesson requires that is below level 2 in `progress.json` means a probe or a repair unit
    first (`write-probe` skill), not this lesson.
 3. **Size it.** One idea, about 15 minutes, one tangible win tied to the mission. An idea that needs
