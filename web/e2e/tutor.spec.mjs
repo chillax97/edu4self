@@ -281,7 +281,7 @@ async function statusLineSuggestsAndLinks(browser, root, env) {
         const line = page.getByText(/Your tutor suggests a change to how it grades\. Review it/);
         await line.first().waitFor({ state: 'visible', timeout: 20000 });
 
-        const link = page.getByRole('link', { name: /Review it/ });
+        const link = page.getByRole('link', { name: /Review it/ }).or(page.getByRole('button', { name: /Review it/ }));
         assert.equal(await link.count(), 1, 'the status line must carry one link to the Tutor tab');
         await link.click();
 
