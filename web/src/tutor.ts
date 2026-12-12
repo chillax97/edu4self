@@ -49,7 +49,7 @@ export function appliesToLabel(appliesTo: TutorAppliesTo): string {
 
 const SUGGESTED_TITLES: Record<TutorAppliesTo, string> = {
   grading: "Your tutor suggests a change to how it grades",
-  hints: "Your tutor suggests a change to how it helps",
+  hints: "Your tutor suggests a change to how it gives hints",
   lessons: "Your tutor suggests a change to how it writes lessons",
   exams: "Your tutor suggests a change to how it writes exams",
 };
@@ -71,11 +71,23 @@ export function replayLine(replay: TutorReplay | null): string | null {
   return `Tested on your past answers: the ${source}, and ${others}.`;
 }
 
-export function startedLine(value: string | null): string {
-  if (value === null) return "Started recently.";
+function dayLine(value: string | null): string | null {
+  if (value === null) return null;
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  if (match === null) return "Started recently.";
+  if (match === null) return null;
   const month = MONTHS[Number(match[2]) - 1];
-  if (month === undefined) return "Started recently.";
-  return `Started ${Number(match[3])} ${month} ${Number(match[1])}.`;
+  if (month === undefined) return null;
+  return `${Number(match[3])} ${month} ${Number(match[1])}`;
+}
+
+export function startedLine(value: string | null): string {
+  const day = dayLine(value);
+  return day === null ? "Started recently." : `Started ${day}.`;
+}
+
+export function seenLine(count: number, since: string | null): string {
+  const day = dayLine(since);
+  if (count === 0) return day === null ? "Not seen again yet" : `Not seen again since ${day}`;
+  const times = count === 1 ? "1 time" : `${count} times`;
+  return day === null ? `Seen again ${times} since it started` : `Seen again ${times} since ${day}`;
 }

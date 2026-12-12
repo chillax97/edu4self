@@ -5,6 +5,7 @@ import {
   caseLead,
   caseToggleLabel,
   replayLine,
+  seenLine,
   startedLine,
   suggestedTitle,
 } from "../tutor";
@@ -137,6 +138,11 @@ export function TutorRuleRow({
       <div className="row">
         <span className="pill">{appliesToLabel(rule.applies_to)}</span>
         <span className="muted">{startedLine(rule.decided_at ?? rule.proposed_at)}</span>
+        {rule.seen_since !== undefined && (
+          <span className="muted" data-testid="tutor-seen">
+            {seenLine(rule.seen_since, rule.decided_at ?? rule.proposed_at)}
+          </span>
+        )}
         <CasesToggle count={rule.cases.length} open={open} onToggle={() => setOpen((value) => !value)} />
         <button
           className="btn btn-sm"

@@ -4,6 +4,7 @@ import {
   caseLead,
   caseToggleLabel,
   replayLine,
+  seenLine,
   startedLine,
   suggestedTitle,
   timesWord,
@@ -59,8 +60,27 @@ describe("caseToggleLabel", () => {
 });
 
 describe("suggestedTitle", () => {
-  it("uses the spec's words for a grading rule", () => {
+  it("uses the spec's words for every kind of rule", () => {
     expect(suggestedTitle("grading")).toBe("Your tutor suggests a change to how it grades");
+    expect(suggestedTitle("hints")).toBe("Your tutor suggests a change to how it gives hints");
+    expect(suggestedTitle("lessons")).toBe("Your tutor suggests a change to how it writes lessons");
+    expect(suggestedTitle("exams")).toBe("Your tutor suggests a change to how it writes exams");
+  });
+});
+
+describe("seenLine", () => {
+  it("says a rule was not seen again when nothing came up", () => {
+    expect(seenLine(0, "2026-12-12T09:30:00+03:00")).toBe("Not seen again since 12 Dec 2026");
+  });
+
+  it("counts the times the same mistake came up", () => {
+    expect(seenLine(1, "2026-12-12T09:30:00+03:00")).toBe("Seen again 1 time since 12 Dec 2026");
+    expect(seenLine(3, "2026-12-12T09:30:00+03:00")).toBe("Seen again 3 times since 12 Dec 2026");
+  });
+
+  it("falls back when there is no date", () => {
+    expect(seenLine(0, null)).toBe("Not seen again yet");
+    expect(seenLine(2, "not a date")).toBe("Seen again 2 times since it started");
   });
 });
 

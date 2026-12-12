@@ -811,6 +811,7 @@ export interface TutorRule {
   replay: TutorReplay | null;
   proposed_at: string;
   decided_at: string | null;
+  seen_since?: number;
 }
 
 export interface TutorResponse {
