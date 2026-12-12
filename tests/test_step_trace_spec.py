@@ -196,7 +196,7 @@ class FixtureValidationTest(unittest.TestCase):
     def test_the_four_valid_ops_fixtures_validate_clean(self):
         require_step_trace(self)
         present = fixture_names("valid_*.json")
-        self.assertEqual(present, VALID_FIXTURES, "expected exactly the four ops fixtures")
+        self.assertEqual(sorted(present), sorted(VALID_FIXTURES), "expected exactly the four ops fixtures")
         for name in VALID_FIXTURES:
             with self.subTest(fixture=name):
                 problems = step_trace.validate(load_fixture(name))
