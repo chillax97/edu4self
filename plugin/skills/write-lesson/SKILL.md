@@ -120,6 +120,20 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    `OK` for each. (From the dashboard panel there is no shell: the server runs both after you
    reply.)
 
+## Traces
+
+A **trace** is an animated figure of values moving between named structures over steps. Use one
+when the lesson's idea is exactly that: a cache, a queue, a stack, a table, accounts. A trace is
+not decoration: no trace for content with nothing that moves.
+
+- Write the ops shape from `TRACES.md`, beside this skill, inside `<figure class="step-trace">`.
+- Keep it to at most 8 steps, and include exactly one predict step, on the move the learner is
+  most likely to get wrong.
+- Keep each step note plain: it is lesson text, and the exam may draw on it.
+- A lesson's numbered steps use `<ol class="trace">`. A trace figure is `figure.step-trace`. They
+  are different things.
+- `edu4self check` validates every trace, and the gate holds the task back while one is broken.
+
 **Done when** the page opens from its task link, every exercise has a matching `submit` field and a
 section in the answer key, the check exits 0, `edu4self gate --vault <vault> --task <id>` prints `OK`
 for each new task (its taught audit included: fix any point or term it names as untaught), and, for an open topic, `PLAN.md` shows two units fully written: the learner's current one and the next.
