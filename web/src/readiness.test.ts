@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   nextAction,
   openLessonForSkill,
+  pickFromQueue,
   pickNextTask,
+  unlockedLine,
   unprovenPrompt,
   unprovenStatus,
   waitingLine,
@@ -108,6 +110,17 @@ describe("openLessonForSkill", () => {
     const graphs = { alpha: graph({ retrieval: ["locked", "lesson-06"] }) };
     expect(openLessonForSkill(topics, graphs, "retrieval")?.id).toBe("lesson-06");
   });
+
+  it("skips a held lesson that teaches the skill", () => {
+    const topics = [
+      topic("alpha", [
+        { ...task("held"), held: { problems: [] } },
+        task("lesson-06"),
+      ]),
+    ];
+    const graphs = { alpha: graph({ retrieval: ["held", "lesson-06"] }) };
+    expect(openLessonForSkill(topics, graphs, "retrieval")?.id).toBe("lesson-06");
+  });
 });
 
 describe("nextAction", () => {
@@ -151,6 +164,48 @@ describe("nextAction", () => {
     expect(waitingLine(action!.title, action!.waiting!.skillName)).toBe(
       "Next: Lesson 07a waits on Retrieval strength.",
     );
+  });
+});
+
+describe("held back tasks", () => {
+  it("skips a held todo and picks the next one", () => {
+    const held: QueueTask = { ...task("held-1"), held: { problems: ["no key"] } };
+    const topics = [topic("alpha", [held, task("open-1")])];
+    const pick = pickNextTask(topics, {});
+    expect(pick?.task.id).toBe("open-1");
+  });
+
+  it("skips a held task in a queue pick", () => {
+    const held: QueueTask = { ...task("held-1"), held: { problems: [] } };
+    const pick = pickFromQueue("alpha", [held, task("open-1")], {});
+    expect(pick?.task.id).toBe("open-1");
+  });
+
+  it("returns null when every todo is held", () => {
+    const topics = [topic("alpha", [{ ...task("held-1"), held: { problems: [] } }])];
+    expect(pickNextTask(topics, {})).toBeNull();
+  });
+});
+
+describe("unlocked", () => {
+  it("carries the unlocked names into the next action", () => {
+    const unlocked: QueueTask = { ...task("lesson-07"), unlocked: ["Retrieval strength"] };
+    const topics = [topic("alpha", [unlocked])];
+    const action = nextAction(
+      { kind: "ready", topicId: "alpha", task: unlocked },
+      topics,
+      {},
+    );
+    expect(action?.unlocked).toEqual(["Retrieval strength"]);
+    expect(unlockedLine(action!.unlocked!)).toBe(
+      "Unlocked because you proved Retrieval strength.",
+    );
+  });
+
+  it("joins more than three names and counts the rest", () => {
+    expect(
+      unlockedLine(["Retrieval strength", "Spacing", "Interleaving", "Feedback"]),
+    ).toBe("Unlocked because you proved Retrieval strength, Spacing, Interleaving and 1 more.");
   });
 });
 

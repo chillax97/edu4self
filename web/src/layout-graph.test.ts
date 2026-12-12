@@ -423,6 +423,19 @@ describe("resolveSkillAction", () => {
     });
   });
 
+  it("skips a linked held todo task", () => {
+    const queue = [{ ...task("t1", "todo", "Held lesson"), held: { problems: ["no key"] } }];
+    expect(
+      resolveSkillAction({
+        skill: skill("a"),
+        state: "ready",
+        linkedTaskIds: ["t1"],
+        queue,
+        graph: g,
+      }),
+    ).toEqual({ kind: "write-unit", skillId: "a", skillName: "Skill a" });
+  });
+
   it("prefers a linked todo over a linked done task", () => {
     const queue = [task("done-task", "done", "Finished"), task("todo-task", "todo", "Next")];
     expect(
