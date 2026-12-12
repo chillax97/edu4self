@@ -194,7 +194,7 @@ export function resolveSkillAction(params: {
 }): SkillAction {
   const linked = new Set(params.linkedTaskIds);
   const linkedTasks = params.queue.filter((task) => linked.has(task.id));
-  const todo = linkedTasks.find((task) => task.status === "todo");
+  const todo = linkedTasks.find((task) => task.status === "todo" && task.held === undefined);
   const done = linkedTasks.find((task) => task.status === "done");
   if (params.state === "locked" && todo === undefined && done === undefined) {
     const blockers = params.skill.requires.map(

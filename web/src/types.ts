@@ -174,6 +174,8 @@ export interface QueueTask {
   submit?: SubmitSpec;
   exercise?: string;
   calculator?: boolean;
+  held?: { problems: string[] };
+  unlocked?: string[];
 }
 
 export interface TopicStats {

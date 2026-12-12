@@ -111,6 +111,7 @@ export function App() {
     setSubmitTarget(null);
     const owner = data.state.topics.find((topic) => topic.queue.some((task) => task.id === submitTarget));
     if (owner === undefined) return;
+    if (owner.queue.some((task) => task.id === submitTarget && task.held !== undefined)) return;
     setTopicId(owner.id);
     setTaskId(submitTarget);
     setAnswerTaskId(submitTarget);
@@ -173,7 +174,9 @@ export function App() {
       const pick = pickNextTask(topics, data.derived.progress.topics, topicId);
       if (pick !== null) return pick.task.id;
       const preferred = topicId !== null ? topics.find((topic) => topic.id === topicId) : undefined;
-      return preferred?.queue[0]?.id ?? topics[0]?.queue[0]?.id ?? null;
+      const fallback = preferred?.queue.find((task) => task.held === undefined);
+      const first = topics[0]?.queue.find((task) => task.held === undefined);
+      return fallback?.id ?? first?.id ?? null;
     });
   }, [data, topicId]);
 

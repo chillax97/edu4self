@@ -14,6 +14,7 @@ import {
   nextAction,
   notReadyLine,
   pickNextTask,
+  unlockedLine,
   unprovenStatus,
   waitingLine,
 } from "../readiness";
@@ -340,15 +341,20 @@ function WrapupMode({
               </div>
             </div>
           ) : (
-            <div className="row">
-              <button
-                className="btn btn-primary"
-                type="button"
-                data-testid="wrapup-next-task"
-                onClick={() => onStartTask(next.taskId)}
-              >
-                Start next task: {next.title}
-              </button>
+            <div className="stack">
+              {next.unlocked !== undefined && (
+                <p data-testid="wrapup-unlocked-line">{unlockedLine(next.unlocked)}</p>
+              )}
+              <div className="row">
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  data-testid="wrapup-next-task"
+                  onClick={() => onStartTask(next.taskId)}
+                >
+                  Start next task: {next.title}
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -620,6 +626,23 @@ export function SessionView({
         </p>
       )}
 
+      {mode === "unit" && activeUnit?.unlocked !== undefined && (
+        <p className="unlocked-line" data-testid="lesson-unlocked">
+          {unlockedLine(activeUnit.unlocked)}
+        </p>
+      )}
+
+      {mode === "unit" && activeUnit?.held !== undefined && (
+        <div className="card" data-testid="lesson-held">
+          <div className="card-body stack">
+            <p className="pill pill-error">
+              This lesson didn&apos;t pass its checks. Ask your tutor to fix it.
+            </p>
+            <Details lines={activeUnit.held.problems} testId="lesson-held-details" />
+          </div>
+        </div>
+      )}
+
       {mode === "unit" &&
         (activeTaskId === null ? (
           <div className="card">
@@ -633,7 +656,7 @@ export function SessionView({
           <div className="card">
             <div className="card-body muted">Loading your unit…</div>
           </div>
-        ) : unitError !== null ? (
+        ) : activeUnit?.held !== undefined ? null : unitError !== null ? (
           <div className="card">
             <div className="card-body stack">
               <p className="pill pill-error">{unitError}</p>

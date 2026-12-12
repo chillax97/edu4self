@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getAttempts, getHints, postInbox } from "../api";
+import { Details } from "../components/Details";
 import { ExerciseTrace } from "../components/ExerciseTrace";
 import { layoutSkillDag, resolveSkillAction } from "../layoutGraph";
-import { pickFromQueue } from "../readiness";
+import { pickFromQueue, unlockedLine } from "../readiness";
 import { useLevelRises } from "../seenLevels";
 import type { DagNode, SkillVisualState } from "../layoutGraph";
 import type {
@@ -253,12 +254,17 @@ function resolveContinueTask(
   let candidate: QueueTask | null = null;
   const currentTaskId = milestone.steps.find((step) => step.current === true)?.task;
   if (currentTaskId !== undefined) {
-    candidate = queue.find((task) => task.id === currentTaskId && task.status === "todo") ?? null;
+    candidate =
+      queue.find(
+        (task) => task.id === currentTaskId && task.status === "todo" && task.held === undefined,
+      ) ?? null;
   }
   if (candidate === null) {
     for (const step of milestone.steps) {
       if (step.task === undefined) continue;
-      const match = queue.find((task) => task.id === step.task && task.status === "todo");
+      const match = queue.find(
+        (task) => task.id === step.task && task.status === "todo" && task.held === undefined,
+      );
       if (match !== undefined) {
         candidate = match;
         break;
@@ -459,7 +465,12 @@ function TaskQueue({
           <div className="card-body muted">No tasks in this queue yet.</div>
         ) : (
           topic.queue.map((task) => (
-            <div key={task.id} className="queue-item" data-status={task.status}>
+            <div
+              key={task.id}
+              className="queue-item"
+              data-status={task.status}
+              data-held={task.held !== undefined ? "true" : undefined}
+            >
               <span className={`pill ${statusPill(task.status)}`}>{task.status}</span>
               <div className="queue-item-body stack">
                 <div className="queue-item-title">{task.title}</div>
@@ -467,6 +478,19 @@ function TaskQueue({
                   <p className="muted" data-testid="task-locked-reason">
                     {task.unlock}
                   </p>
+                )}
+                {task.unlocked !== undefined && (
+                  <p className="muted" data-testid="task-unlocked-reason">
+                    {unlockedLine(task.unlocked)}
+                  </p>
+                )}
+                {task.held !== undefined && (
+                  <div className="stack" data-testid="task-held-reason">
+                    <p className="muted">
+                      This lesson didn&apos;t pass its checks. Ask your tutor to fix it.
+                    </p>
+                    <Details lines={task.held.problems} testId="task-held-details" />
+                  </div>
                 )}
                 <div className="queue-item-meta">
                   {task.kind}
@@ -477,7 +501,7 @@ function TaskQueue({
               <button
                 className="btn btn-sm"
                 type="button"
-                disabled={task.status === "locked"}
+                disabled={task.status === "locked" || task.held !== undefined}
                 onClick={() => onSelectTask(task.id)}
               >
                 {task.status === "todo" ? "Start" : "Open"}
@@ -999,7 +1023,9 @@ function TopicOverview({
       {topic.gate !== undefined && (
         <GateBanner
           gate={topic.gate}
-          nextTask={topic.queue.find((task) => task.status === "todo") ?? null}
+          nextTask={
+            topic.queue.find((task) => task.status === "todo" && task.held === undefined) ?? null
+          }
         />
       )}
       <MilestonePath

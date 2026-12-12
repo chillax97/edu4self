@@ -6,7 +6,7 @@ import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
 import { gradeFailure, plainFailure } from "../grading";
 import type { Failure } from "../grading";
 import { hintFallbackText, hintMode, hintResponseText } from "../hint";
-import { unprovenPrompt, waitingLine } from "../readiness";
+import { unlockedLine, unprovenPrompt, waitingLine } from "../readiness";
 import type { NextAction } from "../readiness";
 import type {
   AttemptsResponse,
@@ -475,16 +475,21 @@ function PassedActions({
     );
   }
   return (
-    <div className="row">
-      <button
-        className="btn btn-primary"
-        type="button"
-        data-testid="grade-next-task"
-        onClick={() => onStartTask(next.taskId)}
-      >
-        Next task
-      </button>
-      {again}
+    <div className="stack">
+      {next.unlocked !== undefined && (
+        <p data-testid="grade-unlocked-line">{unlockedLine(next.unlocked)}</p>
+      )}
+      <div className="row">
+        <button
+          className="btn btn-primary"
+          type="button"
+          data-testid="grade-next-task"
+          onClick={() => onStartTask(next.taskId)}
+        >
+          Next task
+        </button>
+        {again}
+      </div>
     </div>
   );
 }

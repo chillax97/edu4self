@@ -9,6 +9,7 @@ export interface NextAction {
   title: string;
   waiting: { skill: string; skillName: string; needs: string[] } | null;
   open: { id: string; title: string } | null;
+  unlocked?: string[];
 }
 
 export type ProgressIndex = Record<string, TopicProjection | undefined>;
@@ -53,7 +54,7 @@ export function pickFromQueue(
   excludeTaskId: string | null = null,
 ): NextPick | null {
   const rows = queue
-    .filter((task) => task.status === "todo" && task.id !== excludeTaskId)
+    .filter((task) => task.status === "todo" && task.held === undefined && task.id !== excludeTaskId)
     .map((task) => ({ topicId, task }));
   return pickOrdered(rows, (_topicId, taskId) => readiness?.[taskId]);
 }
@@ -67,7 +68,7 @@ export function pickNextTask(
   const rows: Array<{ topicId: string; task: QueueTask }> = [];
   for (const topic of preferredFirst(topics, preferredTopicId)) {
     for (const task of topic.queue) {
-      if (task.status !== "todo" || task.id === excludeTaskId) continue;
+      if (task.status !== "todo" || task.held !== undefined || task.id === excludeTaskId) continue;
       rows.push({ topicId: topic.id, task });
     }
   }
@@ -84,7 +85,7 @@ export function openLessonForSkill(
     const taskIds = graphs[topic.id]?.skill_tasks?.[skillId] ?? [];
     if (taskIds.length === 0) continue;
     for (const task of topic.queue) {
-      if (task.status !== "locked" && taskIds.includes(task.id)) return task;
+      if (task.status !== "locked" && task.held === undefined && taskIds.includes(task.id)) return task;
     }
   }
   return null;
@@ -97,7 +98,13 @@ export function nextAction(
 ): NextAction | null {
   if (pick === null) return null;
   if (pick.kind === "ready") {
-    return { taskId: pick.task.id, title: pick.task.title, waiting: null, open: null };
+    return {
+      taskId: pick.task.id,
+      title: pick.task.title,
+      waiting: null,
+      open: null,
+      ...(pick.task.unlocked !== undefined ? { unlocked: pick.task.unlocked } : {}),
+    };
   }
   const first = pick.needs[0];
   if (first === undefined) {
@@ -117,6 +124,10 @@ export function nextAction(
 function nameList(names: string[]): string {
   if (names.length <= 3) return names.join(", ");
   return `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`;
+}
+
+export function unlockedLine(names: string[]): string {
+  return names.length === 0 ? "" : `Unlocked because you proved ${nameList(names)}.`;
 }
 
 export function unprovenPrompt(names: string[]): string {
