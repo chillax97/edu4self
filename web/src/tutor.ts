@@ -62,11 +62,14 @@ export function caseToggleLabel(count: number): string {
   return count === 1 ? "See the 1 case" : `See the ${count} cases`;
 }
 
-export function replayLine(replay: TutorReplay | null): string | null {
+export function replayLine(replay: TutorReplay | null, pattern: string): string | null {
   if (replay === null) return null;
   const fixed = replay.fixed;
   const kept = replay.held_kept;
-  const source = `${fixed} disputed ${fixed === 1 ? "answer now passes" : "answers now pass"}`;
+  const source =
+    pattern === "grading:dispute_won"
+      ? `${fixed} disputed ${fixed === 1 ? "answer now passes" : "answers now pass"}`
+      : `${fixed} ${fixed === 1 ? "answer marked wrong now passes" : "answers marked wrong now pass"}`;
   const others = `${kept} other ${kept === 1 ? "answer kept its grade" : "answers kept their grades"}`;
   return `Tested on your past answers: the ${source}, and ${others}.`;
 }
@@ -90,4 +93,12 @@ export function seenLine(count: number, since: string | null): string {
   if (count === 0) return day === null ? "Not seen again yet" : `Not seen again since ${day}`;
   const times = count === 1 ? "1 time" : `${count} times`;
   return day === null ? `Seen again ${times} since it started` : `Seen again ${times} since ${day}`;
+}
+
+export function retireLine(seen: number, since: string | null): string {
+  const day = dayLine(since);
+  const times = seen === 1 ? "1 time" : `${seen} times`;
+  return day === null
+    ? `This rule didn't stop the mistake. It came back ${times}.`
+    : `This rule didn't stop the mistake. It came back ${times} since ${day}.`;
 }

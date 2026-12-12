@@ -488,6 +488,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(exc.code, {"error": str(exc)})
         return self.send_json(200, {"ok": True, "rule": rule})
 
+    def post_tutor_retire(self, parsed, body, state, task):
+        try:
+            rule = overseer.retire(self.server.vault.root, body.get("id"), body.get("decision"),
+                                   now=datetime.now().astimezone())
+        except overseer.OverseerError as exc:
+            return self.send_json(exc.code, {"error": str(exc)})
+        return self.send_json(200, {"ok": True, "rule": rule})
+
     def post_blocks(self, parsed, body, state, task):
         try:
             entry = submissions.clean_block(self.server.vault, body)
@@ -552,6 +560,7 @@ POST_ROUTES = {
     "/api/blocks": (Handler.post_blocks, True, False),
     "/api/tutor/decide": (Handler.post_tutor_decide, False, False),
     "/api/tutor/remove": (Handler.post_tutor_remove, False, False),
+    "/api/tutor/retire": (Handler.post_tutor_retire, False, False),
     "/api/grade": (Handler.post_grade, False, False),
     "/api/socratic": (Handler.post_socratic, False, False),
     "/api/question-hint": (Handler.post_question_hint, True, True),

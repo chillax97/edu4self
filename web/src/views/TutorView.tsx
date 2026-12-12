@@ -1,4 +1,9 @@
-import { TutorRuleRow, TutorSuggestedCard } from "../components/TutorCards";
+import {
+  TutorNotesCard,
+  TutorRetireCard,
+  TutorRuleRow,
+  TutorSuggestedCard,
+} from "../components/TutorCards";
 import type { TutorResponse } from "../types";
 
 export interface TutorViewProps {
@@ -9,7 +14,9 @@ export interface TutorViewProps {
 
 export function TutorView({ tutor, error, onChanged }: TutorViewProps) {
   const suggested = tutor?.suggested ?? null;
+  const retire = tutor?.retire ?? null;
   const active = tutor?.active ?? [];
+  const notes = tutor?.notes ?? [];
   const empty = suggested === null && active.length === 0;
 
   return (
@@ -25,6 +32,8 @@ export function TutorView({ tutor, error, onChanged }: TutorViewProps) {
       ) : (
         <>
           {suggested !== null && <TutorSuggestedCard rule={suggested} onChanged={onChanged} />}
+          {retire !== null && <TutorRetireCard rule={retire} onChanged={onChanged} />}
+          <TutorNotesCard notes={notes} />
           {active.length > 0 && (
             <section className="card" data-testid="tutor-rules">
               <div className="card-header">

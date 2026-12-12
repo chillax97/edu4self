@@ -4,6 +4,7 @@ import {
   caseLead,
   caseToggleLabel,
   replayLine,
+  retireLine,
   seenLine,
   startedLine,
   suggestedTitle,
@@ -12,19 +13,46 @@ import {
 
 describe("replayLine", () => {
   it("copies the tested line from the replay numbers", () => {
-    expect(replayLine({ fixed: 3, of: 3, held_kept: 6, held: 6 })).toBe(
+    expect(replayLine({ fixed: 3, of: 3, held_kept: 6, held: 6 }, "grading:dispute_won")).toBe(
       "Tested on your past answers: the 3 disputed answers now pass, and 6 other answers kept their grades.",
     );
   });
 
   it("says one answer where there is one", () => {
-    expect(replayLine({ fixed: 1, of: 1, held_kept: 1, held: 1 })).toBe(
+    expect(replayLine({ fixed: 1, of: 1, held_kept: 1, held: 1 }, "grading:dispute_won")).toBe(
       "Tested on your past answers: the 1 disputed answer now passes, and 1 other answer kept its grade.",
     );
   });
 
+  it("does not call a right-idea answer disputed", () => {
+    expect(replayLine({ fixed: 3, of: 3, held_kept: 6, held: 6 }, "grading:right_idea_other_words")).toBe(
+      "Tested on your past answers: the 3 answers marked wrong now pass, and 6 other answers kept their grades.",
+    );
+    expect(replayLine({ fixed: 1, of: 1, held_kept: 1, held: 1 }, "grading:right_idea_other_words")).toBe(
+      "Tested on your past answers: the 1 answer marked wrong now passes, and 1 other answer kept its grade.",
+    );
+  });
+
   it("is absent when there was no replay", () => {
-    expect(replayLine(null)).toBeNull();
+    expect(replayLine(null, "grading:dispute_won")).toBeNull();
+  });
+});
+
+describe("retireLine", () => {
+  it("says how often the mistake came back since the rule started", () => {
+    expect(retireLine(3, "2026-12-12T09:30:00+03:00")).toBe(
+      "This rule didn't stop the mistake. It came back 3 times since 12 Dec 2026.",
+    );
+  });
+
+  it("reads one time as a singular", () => {
+    expect(retireLine(1, "2026-12-12T09:30:00+03:00")).toBe(
+      "This rule didn't stop the mistake. It came back 1 time since 12 Dec 2026.",
+    );
+  });
+
+  it("falls back when there is no date", () => {
+    expect(retireLine(3, null)).toBe("This rule didn't stop the mistake. It came back 3 times.");
   });
 });
 

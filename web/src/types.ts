@@ -819,6 +819,11 @@ export interface TutorReplay {
   held: number;
 }
 
+export interface TutorRetire {
+  proposed_at: string;
+  seen: number;
+}
+
 export interface TutorRule {
   id: string;
   pattern: string;
@@ -830,12 +835,15 @@ export interface TutorRule {
   proposed_at: string;
   decided_at: string | null;
   seen_since?: number;
+  retire?: TutorRetire | null;
 }
 
 export interface TutorResponse {
   status_line: string;
   suggested: TutorRule | null;
+  retire: TutorRule | null;
   active: TutorRule[];
+  notes: string[];
 }
 
 export interface TutorDecisionResponse {

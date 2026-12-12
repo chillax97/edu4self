@@ -23,6 +23,13 @@ OVERLAP = 6
 HELD_EACH = 4
 HELD_NEEDED = 2
 RIGHT_IDEA_CAP = 20
+RUNS = 3
+RETIRE_AFTER_SEEN = 3
+RETIRE_LINE = "Your tutor suggests removing a rule that didn't help. Review it"
+NOTE_DIR = "engine-notes"
+NOTE_GAP_DAYS = 30
+NOTE_EXAMPLES = 3
+TRIED_STATUSES = ("active", "dismissed", "removed")
 GRADE_KINDS = ("answers", "done")
 UNREADABLE_RULES = ("Your tutor rules can't be read, so none are in use. "
                     "Remove _system/overseer/rules.json to start over.")
@@ -72,6 +79,16 @@ RULE_SCHEMA = {
     "type": "object",
     "properties": {"text": {"type": "string"}},
     "required": ["text"],
+    "additionalProperties": False,
+}
+
+NOTE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "examples": {"type": "array", "items": {"type": "string"}},
+        "change": {"type": "string"},
+    },
+    "required": ["examples", "change"],
     "additionalProperties": False,
 }
 
@@ -246,6 +263,9 @@ def status_line(vault, rules=None):
     if proposed is not None:
         words = GUIDE_WORDS.get(proposed.get("applies_to"), "how it works")
         return "Your tutor suggests a change to %s. Review it" % words
+    if any(rule.get("status") == "active" and isinstance(rule.get("retire"), dict)
+           for rule in rules):
+        return RETIRE_LINE
     grades, _inbox, _hints, reviews = _read_vault(vault)
     last = _last_review(reviews)
     if last is not None and last.get("status") == "failed":
@@ -269,11 +289,7 @@ def _hint_stamps(hints):
             if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
 
 
-def _seen_since(vault, rule):
-    since = _ts(rule.get("decided_at"))
-    if since is None:
-        return 0
-    pattern = rule.get("pattern")
+def _case_items(vault, pattern):
     grades, _inbox, hints, _reviews = _read_vault(vault)
     if pattern == "grading:dispute_won":
         cases = _dispute_cases(grades)
@@ -282,7 +298,7 @@ def _seen_since(vault, rule):
     elif pattern == "hints:giveaway_caught":
         cases = _hint_cases(hints)
     else:
-        return 0
+        return {}
     grading = pattern.startswith("grading:")
     stamps = _grade_stamps(grades) if grading else _hint_stamps(hints)
     found = {}
@@ -292,9 +308,17 @@ def _seen_since(vault, rule):
         if not isinstance(key, str) or not isinstance(record, str):
             continue
         stamp = stamps.get(record)
-        if stamp is not None and (key not in found or stamp > found[key]):
-            found[key] = stamp
-    return sum(1 for stamp in found.values() if stamp > since)
+        if stamp is not None and (key not in found or stamp > found[key][1]):
+            found[key] = (case, stamp)
+    return found
+
+
+def _seen_since(vault, rule):
+    since = _ts(rule.get("decided_at"))
+    if since is None:
+        return 0
+    return sum(1 for _case, stamp in _case_items(vault, rule.get("pattern")).values()
+               if stamp > since)
 
 
 def tutor_payload(vault):
@@ -302,9 +326,12 @@ def tutor_payload(vault):
     suggested = next((rule for rule in rules if rule.get("status") == "proposed"), None)
     active = [dict(rule, seen_since=_seen_since(vault, rule)) for rule in rules
               if rule.get("status") == "active"]
+    retire = next((rule for rule in active if isinstance(rule.get("retire"), dict)), None)
     return {"status_line": status_line(vault, rules),
             "suggested": suggested,
-            "active": active}
+            "retire": retire,
+            "active": active,
+            "notes": note_files(vault)}
 
 
 def decide(vault, rule_id, decision, now=None):
@@ -339,6 +366,211 @@ def remove(vault, rule_id, now=None):
     except (OSError, TimeoutError) as exc:
         raise OverseerError(500, "could not save the rule: %s" % exc)
     return rule
+
+
+def retire(vault, rule_id, decision, now=None):
+    if decision not in ("remove", "keep"):
+        raise OverseerError(400, 'decision must be "remove" or "keep"')
+    now = now or datetime.now().astimezone()
+    try:
+        with learner.LearnerLock(vault):
+            rules = read_rules(vault)
+            rule = next((item for item in rules if item.get("id") == rule_id), None)
+            if rule is None or rule.get("status") != "active" or not isinstance(rule.get("retire"), dict):
+                raise OverseerError(409, "rule has no retirement proposal")
+            if decision == "remove":
+                rule["status"] = "removed"
+                rule["decided_at"] = now.isoformat(timespec="seconds")
+            else:
+                rule["retire_after_seen"] = _seen_since(vault, rule) + RETIRE_AFTER_SEEN
+            rule.pop("retire", None)
+            _dump_rules(vault, rules)
+    except (OSError, TimeoutError) as exc:
+        raise OverseerError(500, "could not save the rule: %s" % exc)
+    return rule
+
+
+def _propose_retire(vault, now):
+    rules = read_rules(vault)
+    qualified = []
+    for rule in rules:
+        if rule.get("status") != "active":
+            continue
+        limit = rule.get("retire_after_seen")
+        if type(limit) is not int:
+            limit = RETIRE_AFTER_SEEN
+        seen = _seen_since(vault, rule)
+        if seen >= limit:
+            qualified.append((seen, rule))
+    if not qualified:
+        return
+    seen, chosen = max(qualified, key=lambda pair: pair[0])
+    changed = False
+    for rule in rules:
+        if rule is not chosen and "retire" in rule:
+            rule.pop("retire", None)
+            changed = True
+    current = chosen.get("retire")
+    if not isinstance(current, dict) or current.get("seen") != seen:
+        chosen["retire"] = {"proposed_at": now.isoformat(timespec="seconds"), "seen": seen}
+        changed = True
+    if changed:
+        with learner.LearnerLock(vault):
+            _dump_rules(vault, rules)
+
+
+def _note_dir(vault):
+    return os.path.join(vault, "_system", OVERSEER_DIR, NOTE_DIR)
+
+
+def _note_date(name):
+    match = re.search(r"(\d{4}-\d{2}-\d{2})\.md$", name)
+    if match is None:
+        return None
+    try:
+        return datetime.strptime(match.group(1), "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def note_files(vault):
+    try:
+        names = [name for name in os.listdir(_note_dir(vault)) if name.endswith(".md")]
+    except OSError:
+        return []
+    return sorted(names, key=lambda name: (_note_date(name) or datetime.min.date(), name), reverse=True)
+
+
+def _note_recent(vault, pattern, now):
+    prefix = pattern.replace(":", "-") + "-"
+    newest = None
+    for name in note_files(vault):
+        if not name.startswith(prefix):
+            continue
+        day = _note_date(name)
+        if day is not None and (newest is None or day > newest):
+            newest = day
+    return newest is not None and (now.date() - newest).days < NOTE_GAP_DAYS
+
+
+def _record_text(pattern, case, grades, inbox, hints):
+    if pattern == "hints:giveaway_caught":
+        entry = next((item for item in hints if isinstance(item, dict)
+                      and item.get("id") == case.get("hint")), None)
+        text = entry.get("rejected_text") if isinstance(entry, dict) else None
+        return text if isinstance(text, str) else ""
+    by_id = {grade.get("id"): grade for grade in grades if isinstance(grade, dict)}
+    entries = {entry.get("id"): entry for entry in inbox if isinstance(entry, dict)}
+    grade = by_id.get(case.get("grade"))
+    if not isinstance(grade, dict):
+        return ""
+    if pattern == "grading:dispute_won":
+        return _dispute_note(inbox, grade)
+    task, n = grader._split_key(case.get("q"))
+    entry = entries.get(grade.get("attempt"))
+    if task is None or not isinstance(entry, dict):
+        return ""
+    text = grader._answer_text(entry, n)
+    return text if isinstance(text, str) else ""
+
+
+def _note_reasons(data, texts):
+    examples = data.get("examples")
+    change = data.get("change")
+    reasons = []
+    if not isinstance(examples, list) or len(examples) != NOTE_EXAMPLES:
+        reasons.append("examples must list exactly %d quotes" % NOTE_EXAMPLES)
+    else:
+        for example in examples:
+            if not isinstance(example, str) or not example.strip():
+                reasons.append("each example must be a non-empty quote")
+                break
+            if not any(example in text for text in texts):
+                reasons.append("each example must be an exact part of one of the records")
+                break
+    if not isinstance(change, str) or not change.strip():
+        reasons.append("change must be a non-empty sentence")
+    return reasons
+
+
+def _note_prompt(pattern, seen, texts, tried, retry_reasons=None):
+    parts = [
+        "You are the edu4self tutor writing a note to the people who maintain edu4self.",
+        "Pattern: %s" % pattern,
+        "What it means: %s" % DESCRIPTIONS[pattern],
+        "%d cases came back since the rules below were tried." % seen,
+        "Three records:",
+    ]
+    for text in texts:
+        parts.append("- %s" % text)
+    parts.append("Rules tried:")
+    for rule in tried:
+        parts.append("- [%s] %s" % (rule.get("status"), rule.get("text")))
+    parts.append("Write a proposed engine change in plain words, at most 300 characters.")
+    parts.append("examples is exactly three quotes, each copied word for word from one of the records above.")
+    parts.append('Return ONLY a JSON object with "examples" and "change".')
+    if retry_reasons:
+        parts.append("Your previous note was rejected for these reasons. Fix them and return ONLY valid JSON:\n- "
+                     + "\n- ".join(str(reason) for reason in retry_reasons))
+    return "\n".join(parts)
+
+
+def _save_note(vault, pattern, seen, examples, change, tried, now):
+    lines = ["# Engine note: %s" % pattern, "",
+             "Cases since the rules were tried: %d" % seen, "", "## Examples", ""]
+    for index, example in enumerate(examples, start=1):
+        lines.append('%d. "%s"' % (index, example))
+    lines.extend(["", "## Rules tried", ""])
+    for rule in tried:
+        lines.append("- %s: %s" % (rule.get("status"), rule.get("text")))
+    lines.extend(["", "## Proposed engine change", "", change.strip(), ""])
+    os.makedirs(_note_dir(vault), exist_ok=True)
+    path = os.path.join(_note_dir(vault), pattern.replace(":", "-") + "-" + now.date().isoformat() + ".md")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines))
+    os.replace(tmp, path)
+
+
+def _write_note(vault, pattern, seen, tried, complete_fn, now):
+    items = _case_items(vault, pattern)
+    newest = sorted(items.values(), key=lambda pair: pair[1], reverse=True)[:NOTE_EXAMPLES]
+    grades, inbox, hints, _reviews = _read_vault(vault)
+    texts = [_record_text(pattern, case, grades, inbox, hints) for case, _stamp in newest]
+    texts = [text for text in texts if text]
+    if len(texts) < NOTE_EXAMPLES:
+        return
+    reasons = []
+    for attempt in range(2):
+        try:
+            data = _split(complete_fn(_note_prompt(pattern, seen, texts, tried, reasons if attempt else None),
+                                      NOTE_SCHEMA))
+        except Exception as exc:
+            reasons = [str(exc)]
+            continue
+        reasons = _note_reasons(data, texts)
+        if not reasons:
+            _save_note(vault, pattern, seen, data["examples"], data["change"], tried, now)
+            return
+
+
+def _write_notes(vault, complete_fn, now):
+    try:
+        rules = read_rules(vault)
+        for pattern in PATTERN_ORDER:
+            tried = [rule for rule in rules if rule.get("pattern") == pattern
+                     and rule.get("status") in TRIED_STATUSES]
+            stamps = [_ts(rule.get("decided_at")) for rule in tried]
+            stamps = [stamp for stamp in stamps if stamp is not None]
+            if not stamps:
+                continue
+            since = max(stamps)
+            seen = sum(1 for _case, stamp in _case_items(vault, pattern).values() if stamp > since)
+            if seen < TRIGGER or _note_recent(vault, pattern, now):
+                continue
+            _write_note(vault, pattern, seen, tried, complete_fn, now)
+    except Exception:
+        return
 
 
 def _take_lock(vault):
@@ -409,6 +641,13 @@ def _review(vault, cfg, complete=None, env=None, now=None):
 
 
 def _run(vault, grades, lessons, inbox, hints, complete_fn, now):
+    result = _run_once(vault, grades, lessons, inbox, hints, complete_fn, now)
+    _propose_retire(vault, now)
+    _write_notes(vault, complete_fn, now)
+    return result
+
+
+def _run_once(vault, grades, lessons, inbox, hints, complete_fn, now):
     rules = read_rules(vault)
     found = _find_cases(vault, grades, lessons, inbox, hints, complete_fn)
     judged = [dict(_public(case), point=case.get("_point"))
@@ -848,6 +1087,23 @@ def _held_out(vault, state, entries, grades, topics, case_qs):
     return [call for _stamp, call in found["met"]], [call for _stamp, call in found["missed"]]
 
 
+def _result(value):
+    if value is None:
+        return None
+    return json.dumps([sorted(value["points"].items()), value["outcome"]], sort_keys=True)
+
+
+def _majority(values):
+    counts = {}
+    for value in values:
+        if value is not None:
+            counts[value] = counts.get(value, 0) + 1
+    for value, count in counts.items():
+        if count >= 2:
+            return value
+    return None
+
+
 def _replay(vault, cases, grades, inbox, complete_fn, text):
     entries = {entry.get("id"): entry for entry in inbox if isinstance(entry, dict)}
     by_id = {grade.get("id"): grade for grade in grades if isinstance(grade, dict)}
@@ -880,27 +1136,26 @@ def _replay(vault, cases, grades, inbox, complete_fn, text):
     before = active_texts(vault, "grading")
     after = before + [text]
     fixed = 0
-    plain_missed = False
-    passed = True
+    reached = True
     for call, points, outcome, point in sources:
-        plain = _grade_one(call, complete_fn, before)
-        ruled = _grade_one(call, complete_fn, after)
-        plain_ok = _reaches(plain, points, outcome, point)
-        rule_ok = _reaches(ruled, points, outcome, point)
-        if not plain_ok:
-            plain_missed = True
-            if rule_ok:
-                fixed += 1
-        if not rule_ok:
-            passed = False
+        plain_miss = 0
+        rule_reach = 0
+        for _ in range(RUNS):
+            if not _reaches(_grade_one(call, complete_fn, before), points, outcome, point):
+                plain_miss += 1
+        for _ in range(RUNS):
+            if _reaches(_grade_one(call, complete_fn, after), points, outcome, point):
+                rule_reach += 1
+        if plain_miss >= 2 and rule_reach >= 2:
+            fixed += 1
+        if rule_reach < 2:
+            reached = False
     kept = 0
     for call in held:
-        plain = _grade_one(call, complete_fn, before)
-        ruled = _grade_one(call, complete_fn, after)
-        if plain is not None and ruled is not None \
-                and plain["points"] == ruled["points"] and plain["outcome"] == ruled["outcome"]:
+        plain = _majority([_result(_grade_one(call, complete_fn, before)) for _ in range(RUNS)])
+        ruled = _majority([_result(_grade_one(call, complete_fn, after)) for _ in range(RUNS)])
+        if plain is not None and plain == ruled:
             kept += 1
-        else:
-            passed = False
-    replay = {"fixed": fixed, "of": len(sources), "held_kept": kept, "held": len(held)}
-    return replay, bool(plain_missed and passed)
+    replay = {"fixed": fixed, "of": len(sources), "held_kept": kept, "held": len(held),
+              "runs": RUNS}
+    return replay, bool(fixed and reached and kept == len(held))

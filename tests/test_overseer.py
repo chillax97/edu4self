@@ -444,7 +444,7 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(rules[0]["status"], "proposed")
         self.assertEqual(rules[0]["pattern"], "grading:dispute_won")
         self.assertEqual(rules[0]["applies_to"], "grading")
-        self.assertEqual(rules[0]["replay"], {"fixed": 3, "of": 3, "held_kept": 4, "held": 4})
+        self.assertEqual(rules[0]["replay"], {"fixed": 3, "of": 3, "held_kept": 4, "held": 4, "runs": 3})
         self.assertEqual(len(rules[0]["cases"]), 3)
         self.assertEqual(overseer.read_reviews(self.vault)[0]["proposed"], rules[0]["id"])
 
@@ -457,7 +457,7 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(len(rules), 1)
         self.assertEqual(rules[0]["status"], "dismissed")
         self.assertEqual(rules[0]["decided_at"], NOW.isoformat(timespec="seconds"))
-        self.assertEqual(rules[0]["replay"], {"fixed": 0, "of": 3, "held_kept": 4, "held": 4})
+        self.assertEqual(rules[0]["replay"], {"fixed": 0, "of": 3, "held_kept": 4, "held": 4, "runs": 3})
         self.assertIsNone(overseer.read_reviews(self.vault)[0]["proposed"])
 
     def test_a_held_out_question_that_changes_dismisses_the_rule(self):
@@ -468,7 +468,7 @@ class ReplayTest(unittest.TestCase):
         review(self.vault, fake)
         rules = overseer.read_rules(self.vault)
         self.assertEqual(rules[0]["status"], "dismissed")
-        self.assertEqual(rules[0]["replay"], {"fixed": 3, "of": 3, "held_kept": 3, "held": 4})
+        self.assertEqual(rules[0]["replay"], {"fixed": 3, "of": 3, "held_kept": 3, "held": 4, "runs": 3})
 
     def test_too_few_held_out_answers_fail_the_review(self):
         self.grades(dispute_grades(held_ids=("a4", "a6")))

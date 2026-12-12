@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { postTutorDecide, postTutorRemove } from "../api";
+import { postTutorDecide, postTutorRemove, postTutorRetire } from "../api";
+import { Details } from "./Details";
 import {
   appliesToLabel,
   caseLead,
   caseToggleLabel,
   replayLine,
+  retireLine,
   seenLine,
   startedLine,
   suggestedTitle,
@@ -52,7 +54,7 @@ export function TutorSuggestedCard({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const testedOn = replayLine(rule.replay);
+  const testedOn = replayLine(rule.replay, rule.pattern);
 
   async function decide(decision: TutorDecision) {
     setBusy(true);
@@ -103,6 +105,80 @@ export function TutorSuggestedCard({
         </div>
         {open && <TutorCaseList cases={rule.cases} />}
         {error !== null && <p className="pill pill-error">{error}</p>}
+      </div>
+    </section>
+  );
+}
+
+export function TutorRetireCard({
+  rule,
+  onChanged,
+}: {
+  rule: TutorRule;
+  onChanged: () => Promise<void> | void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const retire = rule.retire ?? null;
+
+  async function decide(decision: "remove" | "keep") {
+    setBusy(true);
+    setError(null);
+    try {
+      await postTutorRetire(rule.id, decision);
+      await onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (retire === null) return null;
+
+  return (
+    <section className="card tutor-card" data-testid="tutor-retire">
+      <div className="card-header">
+        <h2 className="card-title">Your tutor suggests removing a rule</h2>
+      </div>
+      <div className="card-body stack">
+        <p className="tutor-claim" data-testid="tutor-retire-line">
+          {retireLine(retire.seen, rule.decided_at ?? rule.proposed_at)}
+        </p>
+        <p className="tutor-new-rule">Rule: “{rule.text}”</p>
+        <div className="row">
+          <button
+            className="btn btn-primary"
+            type="button"
+            data-testid="tutor-retire-remove"
+            disabled={busy}
+            onClick={() => void decide("remove")}
+          >
+            Remove it
+          </button>
+          <button
+            className="btn"
+            type="button"
+            data-testid="tutor-retire-keep"
+            disabled={busy}
+            onClick={() => void decide("keep")}
+          >
+            Keep it
+          </button>
+        </div>
+        {error !== null && <p className="pill pill-error">{error}</p>}
+      </div>
+    </section>
+  );
+}
+
+export function TutorNotesCard({ notes }: { notes: string[] }) {
+  if (notes.length === 0) return null;
+  return (
+    <section className="card" data-testid="tutor-notes">
+      <div className="card-body stack">
+        <p>Your tutor wrote a note for the edu4self maintainers.</p>
+        <Details lines={notes} testId="tutor-notes-details" />
       </div>
     </section>
   );

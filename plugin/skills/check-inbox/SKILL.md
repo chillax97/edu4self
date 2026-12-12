@@ -25,4 +25,6 @@ write the plan in `_system/state.json`, which only you write.
 4. Reply to the learner, written as PROTOCOL.md "Writing for the learner" says, with the grading itself: what was right, what wasn't and why, and what's next,
    with a link to the next task (`http://127.0.0.1:<port>/#submit=<task-id>`).
 
+If `_system/overseer/engine-notes/` has a note, tell the learner it exists and that they can share it if they want; nothing is uploaded.
+
 If the inbox has nothing pending, say so and tell the learner what Up next is.

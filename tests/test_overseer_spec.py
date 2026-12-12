@@ -774,7 +774,7 @@ class DisputeWonTest(SpecCase):
         self.assertRegex(rule.get("id") or "", "^t-[0-9a-f]{12}$")
         self.assertTrue(rule.get("proposed_at"))
         self.assertIsNone(rule.get("decided_at"))
-        self.assertEqual(rule.get("replay"), {"fixed": 3, "of": 3, "held_kept": 4, "held": 4})
+        self.assertEqual(rule.get("replay"), {"fixed": 3, "of": 3, "held_kept": 4, "held": 4, "runs": 3})
         keys = {case.get("key") for case in rule.get("cases") or []}
         self.assertEqual(keys, {"%s|r-%s|%s#1" % (PATTERN_DISPUTE, name, TASK_SRC) for name in ("a1", "a2", "a3")})
         for case in rule.get("cases") or []:
@@ -845,7 +845,7 @@ class RightIdeaTest(SpecCase):
         self.assertEqual(rule.get("pattern"), PATTERN_IDEA)
         self.assertEqual(rule.get("applies_to"), "grading")
         self.assertEqual(rule.get("status"), "proposed")
-        self.assertEqual(rule.get("replay"), {"fixed": 3, "of": 3, "held_kept": 4, "held": 4})
+        self.assertEqual(rule.get("replay"), {"fixed": 3, "of": 3, "held_kept": 4, "held": 4, "runs": 3})
         keys = {case.get("key") for case in rule.get("cases") or []}
         self.assertEqual(keys, {"%s|g-%s|%s#1" % (PATTERN_IDEA, name, TASK_SRC) for name in ("b1", "b2", "b3")})
 
