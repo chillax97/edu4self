@@ -187,7 +187,7 @@ class RegradeWonTest(DisputeCase):
         self.assertIn("Beta answer text.", prompt)
         self.assertIn("never add a follow_up", prompt)
         schema = complete.calls[0]["schema"]
-        self.assertEqual(schema["properties"]["follow_up"], {"type": "null"})
+        self.assertNotIn("follow_up", schema["properties"])
         item = schema["properties"]["questions"]["items"]
         for member in item.get("anyOf") or [item]:
             self.assertNotIn("unsure", member["properties"])
