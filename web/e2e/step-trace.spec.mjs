@@ -127,6 +127,16 @@ function figureAt(page, index) {
   return page.locator('figure.step-trace').nth(index);
 }
 
+async function visibleCells(locator, value) {
+  return locator.evaluate((root, v) => Array.from(root.querySelectorAll('*')).filter((el) => {
+    if (el.children.length !== 0 || (el.textContent || '').trim() !== v) return false;
+    if (el.closest('[aria-hidden="true"]')) return false;
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.opacity !== '0';
+  }).length, value);
+}
+
 async function figureText(locator) {
   return (await locator.textContent()) || '';
 }
@@ -298,7 +308,7 @@ async function chainedStepLandsBothValues(browser, server) {
     await open(page, server);
     const fig = figureAt(page, 0);
     await fig.waitFor({ state: 'visible', timeout: 8000 });
-    const before = countToken(await figureText(fig), 'B');
+    const before = await visibleCells(fig, 'B');
     assert.equal(before, 1, 'before the chained step B appears once, in the queue');
 
     await clickControl(fig, 'Next');
@@ -309,11 +319,11 @@ async function chainedStepLandsBothValues(browser, server) {
     let stable = 0;
     while (Date.now() < end) {
       text = await figureText(fig);
-      stable = countToken(text, 'B') === 2 ? stable + 1 : 0;
+      stable = (await visibleCells(fig, 'B')) === 2 ? stable + 1 : 0;
       if (stable >= 3) break;
       await delay(120);
     }
-    assert.equal(countToken(text, 'B'), 2,
+    assert.equal(await visibleCells(fig, 'B'), 2,
       'the value into cur and the copy out of it both land; got ' + text.slice(0, 400));
     await assertNoPageErrors(errors, 'the chained step');
   } finally {
