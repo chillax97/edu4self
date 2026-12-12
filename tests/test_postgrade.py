@@ -111,6 +111,18 @@ class Case(unittest.TestCase):
 
 
 class OnceTest(Case):
+    def test_the_tutor_review_runs_after_the_learner_lock_is_released(self):
+        vault = self.vault()
+        held = []
+
+        def review(vault_path, cfg, env=None, now=None):
+            held.append(dict(getattr(learner.HELD, "paths", None) or {}))
+
+        with mock.patch("overseer.review_if_due", side_effect=review):
+            grader.grade_attempt(vault, "a1", {}, now=NOW, complete=Fake(observer=answers_observer()))
+
+        self.assertEqual(held, [{}])
+
     def test_a_grade_recorded_by_the_engine_is_processed_once(self):
         vault = self.vault()
         complete = Fake(observer=answers_observer())

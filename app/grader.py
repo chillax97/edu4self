@@ -1,4 +1,5 @@
 import hashlib
+import sys
 import json
 import os
 import uuid
@@ -324,7 +325,7 @@ def _grade_schema(kind, sections, recall_items=None, regrade=False):
         ]}
     else:
         follow_up = {"type": "null"}
-    return {
+    schema = {
         "type": "object",
         "properties": {
             "title": {"type": "string"},
@@ -336,6 +337,10 @@ def _grade_schema(kind, sections, recall_items=None, regrade=False):
         "required": ["title", "detail", "teach", "questions", "follow_up"],
         "additionalProperties": False,
     }
+    if regrade:
+        del schema["properties"]["follow_up"]
+        schema["required"].remove("follow_up")
+    return schema
 
 
 def _open_sections_line(key_text, wanted=None):
@@ -872,7 +877,26 @@ def _dispute_won(before, after):
     return False
 
 
+def _settle_dispute(vault, grade, grade_id, event, cfg, complete, env, now):
+    outcome = "won" if _dispute_won(grade, event) else "stands"
+    disputes.put(vault, grade_id, outcome, event.get("id"), now)
+    import postgrade
+    postgrade.after_grade(vault, event.get("id"), cfg, complete=complete, env=env, now=now)
+    return {"state": outcome, "regrade": event}
+
+
 def regrade_dispute(vault, grade_id, cfg, complete=None, now=None, env=None):
+    now = now or datetime.now().astimezone()
+    try:
+        return _regrade_dispute(vault, grade_id, cfg, complete=complete, now=now, env=env)
+    except Exception as exc:
+        disputes.put(vault, grade_id, "failed", None, now)
+        if sys.stderr is not None:
+            sys.stderr.write("regrade failed: %s\n" % exc)
+        return {"state": "failed", "regrade": None}
+
+
+def _regrade_dispute(vault, grade_id, cfg, complete=None, now=None, env=None):
     if not isinstance(grade_id, str) or not grade_id.strip():
         raise GraderError(400, "missing or invalid grade")
     now = now or datetime.now().astimezone()
@@ -956,10 +980,8 @@ def regrade_dispute(vault, grade_id, cfg, complete=None, now=None, env=None):
         request["regrade_of"] = grade_id
         event, reasons = evidence.record_grade(vault, request, now)
         if not reasons:
-            outcome = "won" if _dispute_won(grade, event) else "stands"
-            disputes.put(vault, grade_id, outcome, event.get("id"), now)
-            return {"state": outcome, "regrade": event}
-        if _dispute_answered(grades, grade_id) or \
+            return _settle_dispute(vault, grade, grade_id, event, cfg, complete, env, now)
+        if _dispute_answered(_read_jsonl(os.path.join(vault, "_system", "grades.jsonl")), grade_id) or \
                 "the dispute for grade %s is already answered" % grade_id in reasons:
             disputes.put(vault, grade_id, "answered", None, now)
             return {"state": "answered", "regrade": None}
@@ -968,9 +990,7 @@ def regrade_dispute(vault, grade_id, cfg, complete=None, now=None, env=None):
             request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model)
             event, reasons = evidence.record_grade(vault, request, now)
             if not reasons:
-                outcome = "won" if _dispute_won(grade, event) else "stands"
-                disputes.put(vault, grade_id, outcome, event.get("id"), now)
-                return {"state": outcome, "regrade": event}
+                return _settle_dispute(vault, grade, grade_id, event, cfg, complete, env, now)
         last_reasons = reasons
     raise GraderError(422, "regrade rejected", last_reasons)
 

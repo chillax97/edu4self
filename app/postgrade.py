@@ -162,13 +162,18 @@ def _run(vault, lines, through, cfg, complete, env, now):
                 errors.append(PROFILE_REJECTED)
     learner.write_status(vault, _status(now, False, not errors, errors[0] if errors else None, kept))
     _write_through(vault, len(lines))
-    if events:
-        try:
-            import overseer
-            overseer.review_if_due(vault, cfg, env=env, now=now)
-        except Exception as exc:
-            learner._log("tutor review failed: %s" % exc)
     return len(events)
+
+
+def _review(vault, cfg, env, now, count):
+    if not count:
+        return count
+    try:
+        import overseer
+        overseer.review_if_due(vault, cfg, env=env, now=now)
+    except Exception as exc:
+        learner._log("tutor review failed: %s" % exc)
+    return count
 
 
 def run_pending(vault, cfg, complete=None, env=None, now=None):
@@ -180,9 +185,10 @@ def run_pending(vault, cfg, complete=None, env=None, now=None):
             if through is None:
                 _write_through(vault, len(lines))
                 return 0
-            return _run(vault, lines, min(through, len(lines)), cfg, complete, env, now)
+            count = _run(vault, lines, min(through, len(lines)), cfg, complete, env, now)
     except TimeoutError:
         return 0
+    return _review(vault, cfg, env, now, count)
 
 
 def after_grade(vault, grade_id, cfg, complete=None, env=None, now=None):
@@ -195,9 +201,10 @@ def after_grade(vault, grade_id, cfg, complete=None, env=None, now=None):
                 through = next((index for index, line in enumerate(lines) if line.get("id") == grade_id),
                                max(0, len(lines) - 1))
                 _write_through(vault, through)
-            return _run(vault, lines, min(through, len(lines)), cfg, complete, env, now)
+            count = _run(vault, lines, min(through, len(lines)), cfg, complete, env, now)
     except TimeoutError:
         return 0
+    return _review(vault, cfg, env, now, count)
 
 
 def start(vault):
