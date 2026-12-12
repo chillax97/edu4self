@@ -9,7 +9,9 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
 
 1. **Follow the learner's tutor rules.** Run `./edu4self rules --vault <vault>`. It prints the rules
    the learner accepted from the tutor review, grouped by what they apply to. Follow every `lessons`
-   rule in this page, and every `exams` rule in its exercises and answer key.
+   rule in this page, and every `exams` rule in its exercises and answer key. When the shell is not
+   available, read `_system/overseer/rules.json` and follow the active rules whose `applies_to` is
+   `lessons` or `exams`.
 2. **Read before writing.** In the topic folder: `MISSION.md`, `NOTES.md` (how they like to be
    taught), `GLOSSARY.md`, `RESOURCES.md`, `learning-records/` (the intake first), `assets/`, and the
    last lesson. In the vault: `PLAN.md` (which unit this is and what comes after), the topic's

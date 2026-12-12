@@ -10,7 +10,9 @@ checkpoint on one passed lesson, a few units after it. Write it for: $ARGUMENTS
 
 1. **Follow the learner's tutor rules.** Run `./edu4self rules --vault <vault>`. It prints the rules
    the learner accepted from the tutor review, grouped by what they apply to. Follow every `exams`
-   rule in the probe and its answer key.
+   rule in the probe and its answer key. When the shell is not available, read
+   `_system/overseer/rules.json` and follow the active rules whose `applies_to` is `exams` or
+   `lessons`.
 2. **Pick the atoms.** List the separate things to measure: for a calibration probe, the
    prerequisites the mission needs; for a checkpoint, the milestone's skills; for a recall check, the
    lesson's core idea. Read `MISSION.md`, the learning records, `PLAN.md`, the topic's `graph.json`
