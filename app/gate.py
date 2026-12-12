@@ -91,6 +91,11 @@ def _tail(value):
     return "\n".join(lines[-3:])
 
 
+def _copy_exercise(folder, dest):
+    shutil.copytree(os.path.dirname(folder), dest, ignore=_ignore_trace)
+    return os.path.join(dest, os.path.basename(folder))
+
+
 def _run_check(folder):
     try:
         run = subprocess.run(
@@ -125,8 +130,7 @@ def exercise_check(vault, task):
             if started:
                 starter = "skipped"
             else:
-                starter_copy = os.path.join(tmp, "starter")
-                shutil.copytree(folder, starter_copy, ignore=_ignore_trace)
+                starter_copy = _copy_exercise(folder, os.path.join(tmp, "starter"))
                 outcome, output = _run_check(starter_copy)
                 if outcome == "pass":
                     starter = "passes"
@@ -147,8 +151,7 @@ def exercise_check(vault, task):
                 reference = "missing"
                 problems.append("no reference solution at %s" % solutions)
             else:
-                reference_copy = os.path.join(tmp, "reference")
-                shutil.copytree(folder, reference_copy, ignore=_ignore_trace)
+                reference_copy = _copy_exercise(folder, os.path.join(tmp, "reference"))
                 shutil.copytree(solutions, reference_copy, dirs_exist_ok=True)
                 outcome, output = _run_check(reference_copy)
                 if outcome == "pass":
