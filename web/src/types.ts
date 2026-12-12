@@ -1,6 +1,6 @@
 import type { SettingsConfig } from "./settings.generated";
 
-export type NavTab = "session" | "topics" | "history" | "you";
+export type NavTab = "session" | "topics" | "history" | "you" | "tutor";
 
 export type Confidence = "guessed" | "shaky" | "solid";
 
@@ -780,6 +780,47 @@ export interface StatePayload {
   grading: GradingState;
   server: ServerInfo;
   error?: string;
+}
+
+export type TutorAppliesTo = "grading" | "hints" | "lessons" | "exams";
+
+export type TutorDecision = "use" | "dismiss";
+
+export interface TutorCase {
+  key: string;
+  grade: string | null;
+  hint: string | null;
+  q: string;
+  quote: string | null;
+}
+
+export interface TutorReplay {
+  fixed: number;
+  of: number;
+  held_kept: number;
+  held: number;
+}
+
+export interface TutorRule {
+  id: string;
+  pattern: string;
+  applies_to: TutorAppliesTo;
+  text: string;
+  status: "proposed" | "active" | "dismissed" | "removed";
+  cases: TutorCase[];
+  replay: TutorReplay | null;
+  proposed_at: string;
+  decided_at: string | null;
+}
+
+export interface TutorResponse {
+  status_line: string;
+  suggested: TutorRule | null;
+  active: TutorRule[];
+}
+
+export interface TutorDecisionResponse {
+  ok: true;
 }
 
 export interface StampResponse {

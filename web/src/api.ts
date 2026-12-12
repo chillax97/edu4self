@@ -25,6 +25,9 @@ import type {
   SocraticResponse,
   StampResponse,
   StatePayload,
+  TutorDecision,
+  TutorDecisionResponse,
+  TutorResponse,
   UnitResponse,
 } from "./types";
 
@@ -131,6 +134,18 @@ export function postInbox(submission: InboxSubmission): Promise<InboxReceipt> {
 
 export function getProfile(): Promise<ProfileResponse> {
   return getJson<ProfileResponse>("/api/profile");
+}
+
+export function getTutor(): Promise<TutorResponse> {
+  return getJson<TutorResponse>("/api/tutor");
+}
+
+export function postTutorDecide(id: string, decision: TutorDecision): Promise<TutorDecisionResponse> {
+  return writeJson<TutorDecisionResponse>("/api/tutor/decide", { id, decision });
+}
+
+export function postTutorRemove(id: string): Promise<TutorDecisionResponse> {
+  return writeJson<TutorDecisionResponse>("/api/tutor/remove", { id });
 }
 
 export function postProfileDispute(ref: string, note: string): Promise<InboxReceipt> {
