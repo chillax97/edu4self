@@ -663,3 +663,55 @@ class RulesCommandTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CarryOverTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="edu4self-overseer-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.vault = make_vault(tempfile.mkdtemp(dir=self.tmp))
+
+    def test_judged_cases_from_earlier_reviews_count_again(self):
+        earlier = [{"key": "grading:right_idea_other_words|g%d|sp-01#1" % n, "grade": "g%d" % n, "hint": None,
+                    "q": "sp-01#1", "quote": "q", "point": "1a"} for n in (7, 8)]
+        write_jsonl(os.path.join(self.vault, "_system", "overseer", "reviews.jsonl"),
+                    [{"id": "r-000000000001", "ts": stamp(0), "status": "done", "error": None,
+                      "proposed": None, "judged": earlier}])
+        text = ANSWERS["a1"][0]
+        grade = lesson("g1", "a1", stamp(0))
+        fake = Fake([[{"grade": "g1", "q": "sp-01#1", "point": "1a", "quote": text}]])
+        found = overseer._find_cases(self.vault, [grade], [grade], [entry("a1")], [], fake)
+        cases = found["grading:right_idea_other_words"]
+        self.assertEqual({case["key"] for case in cases},
+                         {"grading:right_idea_other_words|g%s|sp-01#1" % n for n in ("7", "8", "1")})
+        self.assertEqual({case["_point"] for case in cases}, {"1a"})
+
+    def test_a_review_records_what_it_judged(self):
+        text = ANSWERS["a1"][0]
+        grades = [lesson("g1", "a1", stamp(0)), lesson("g2", "a2", stamp(1)), lesson("g3", "a3", stamp(2))]
+        write_jsonl(os.path.join(self.vault, "_system", "grades.jsonl"), grades)
+        fake = Fake([[{"grade": "g1", "q": "sp-01#1", "point": "1a", "quote": text}]])
+        review(self.vault, fake)
+        judged = overseer.read_reviews(self.vault)[-1].get("judged")
+        self.assertEqual(judged, [{"key": "grading:right_idea_other_words|g1|sp-01#1", "grade": "g1",
+                                   "hint": None, "q": "sp-01#1", "quote": text, "point": "1a"}])
+
+    def test_replay_keeps_accepted_rules_in_both_runs(self):
+        write_rules(self.vault, [{"id": "t-aaaaaaaaaaaa", "pattern": "grading:right_idea_other_words",
+                                  "applies_to": "grading", "text": "KEEP-THIS-ACCEPTED-RULE", "status": "active",
+                                  "cases": [], "replay": None, "proposed_at": stamp(0), "decided_at": stamp(0)}])
+        write_jsonl(os.path.join(self.vault, "_system", "grades.jsonl"), dispute_grades())
+        plain, ruled = {"1a": False, "1b": True}, {"1a": True, "1b": True}
+
+        def grade(prompt):
+            fixed = GOOD_TEXT in prompt
+            return replay_grade(plain, ruled)(prompt if fixed else prompt.replace(grader.RULES_LINE, ""))
+
+        fake = Fake(texts=[GOOD_TEXT], grade=grade)
+        review(self.vault, fake)
+        grade_prompts = [p for p in fake.prompts if "in this order:" in p]
+        self.assertTrue(grade_prompts)
+        for prompt in grade_prompts:
+            self.assertIn("KEEP-THIS-ACCEPTED-RULE", prompt)
+        self.assertEqual([r["status"] for r in overseer.read_rules(self.vault) if r["id"] != "t-aaaaaaaaaaaa"],
+                         ["proposed"])

@@ -146,9 +146,11 @@ def _append_review(vault, entry):
         os.close(fd)
 
 
-def _record(vault, now, status, error, proposed):
+def _record(vault, now, status, error, proposed, judged=None):
     entry = {"id": "r-" + uuid.uuid4().hex[:12], "ts": now.isoformat(timespec="seconds"),
              "status": status, "error": error, "proposed": proposed}
+    if judged:
+        entry["judged"] = judged
     with learner.LearnerLock(vault):
         _append_review(vault, entry)
     return entry
@@ -318,6 +320,8 @@ def _review(vault, cfg, complete=None, env=None, now=None):
 def _run(vault, grades, lessons, inbox, hints, complete_fn, now):
     rules = read_rules(vault)
     found = _find_cases(vault, grades, lessons, inbox, hints, complete_fn)
+    judged = [dict(_public(case), point=case.get("_point"))
+              for case in found.get("grading:right_idea_other_words") or []]
     handled = {case.get("key") for rule in rules for case in rule.get("cases") or []
                if isinstance(case, dict)}
     candidate = None
@@ -331,28 +335,28 @@ def _run(vault, grades, lessons, inbox, hints, complete_fn, now):
         if candidate is None or len(cases) > len(candidate[1]):
             candidate = (name, cases)
     if candidate is None:
-        _record(vault, now, "done", None, None)
+        _record(vault, now, "done", None, None, judged)
         return None
     name, cases = candidate
     text, error = _write_rule_text(vault, name, cases, grades, inbox, complete_fn)
     if text is None:
-        _record(vault, now, "failed", error, None)
+        _record(vault, now, "failed", error, None, judged)
         return None
     replay = None
     if APPLIES[name] == "grading":
         outcome = _replay(vault, cases, grades, inbox, complete_fn, text)
         if isinstance(outcome, str):
-            _record(vault, now, "failed", outcome, None)
+            _record(vault, now, "failed", outcome, None, judged)
             return None
         replay, passed = outcome
         if not passed:
             rule = _rule(name, text, "dismissed", cases, replay, now, now)
             _save_rule(vault, rule)
-            _record(vault, now, "done", None, None)
+            _record(vault, now, "done", None, None, judged)
             return rule
     rule = _rule(name, text, "proposed", cases, replay, now, None)
     _save_rule(vault, rule)
-    _record(vault, now, "done", None, rule["id"])
+    _record(vault, now, "done", None, rule["id"], judged)
     return rule
 
 
@@ -401,9 +405,20 @@ def _questions_by_q(grade):
 def _find_cases(vault, grades, lessons, inbox, hints, complete_fn):
     return {
         "grading:dispute_won": _dispute_cases(grades),
-        "grading:right_idea_other_words": _right_idea_cases(vault, lessons, inbox, complete_fn),
+        "grading:right_idea_other_words": _judged_before(vault) + _right_idea_cases(vault, lessons, inbox, complete_fn),
         "hints:giveaway_caught": _hint_cases(hints),
     }
+
+
+def _judged_before(vault):
+    cases = []
+    for review in read_reviews(vault):
+        judged = review.get("judged") if isinstance(review, dict) else None
+        for item in judged if isinstance(judged, list) else []:
+            if isinstance(item, dict) and isinstance(item.get("key"), str):
+                cases.append(_case("grading:right_idea_other_words", item.get("grade"), None, item.get("q"),
+                                   item.get("quote"), point=item.get("point")))
+    return cases
 
 
 def _improved(before, after):
@@ -669,16 +684,17 @@ def _call(vault, state, entry, topic, task, n):
     found = grader._find_task(state, task)
     kind = entry.get("kind") if entry.get("kind") in GRADE_KINDS else "answers"
     return {"entry": entry, "section": section, "key_text": key_text or "",
+            "trace_text": grader._read_trace_summary(vault, found) if found is not None else "",
             "lesson_text": grader._lesson_text(vault, found) if found is not None else "",
             "kind": kind}
 
 
-def _grade_one(call, complete_fn, rule=None):
+def _grade_one(call, complete_fn, rules):
     schema = grader._grade_schema(call["kind"], [call["section"]])
-    prompt = grader._build_grade_prompt(call["entry"], call["key_text"], "",
+    prompt = grader._build_grade_prompt(call["entry"], call["key_text"], call["trace_text"],
                                         numbers=[call["section"].n],
                                         lesson_text=call["lesson_text"],
-                                        rules=[rule] if rule else None)
+                                        rules=rules or None)
     try:
         data = grader._split_completion(complete_fn(prompt, schema), None, "")[0]
     except Exception:
@@ -760,12 +776,14 @@ def _replay(vault, cases, grades, inbox, complete_fn, text):
     if len(met) < HELD_NEEDED or len(missed) < HELD_NEEDED:
         return "not enough past answers to test on"
     held = met[:HELD_EACH] + missed[:HELD_EACH]
+    before = active_texts(vault, "grading")
+    after = before + [text]
     fixed = 0
     plain_missed = False
     passed = True
     for call, points, outcome in sources:
-        plain = _grade_one(call, complete_fn)
-        ruled = _grade_one(call, complete_fn, text)
+        plain = _grade_one(call, complete_fn, before)
+        ruled = _grade_one(call, complete_fn, after)
         plain_ok = _matches(plain, points, outcome)
         rule_ok = _matches(ruled, points, outcome)
         if not plain_ok:
@@ -776,8 +794,8 @@ def _replay(vault, cases, grades, inbox, complete_fn, text):
             passed = False
     kept = 0
     for call in held:
-        plain = _grade_one(call, complete_fn)
-        ruled = _grade_one(call, complete_fn, text)
+        plain = _grade_one(call, complete_fn, before)
+        ruled = _grade_one(call, complete_fn, after)
         if plain is not None and ruled is not None \
                 and plain["points"] == ruled["points"] and plain["outcome"] == ruled["outcome"]:
             kept += 1
