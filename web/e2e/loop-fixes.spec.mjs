@@ -265,8 +265,10 @@ async function seenSinceWording(browser, root, env) {
     decided_at: '2026-12-01T10:00:00+03:00',
   });
   const grades = [
-    grade({ id: 'g-seen-1', attempt: 'a-seen-1', ts: '2026-12-02T12:30:00+03:00', answered: '2026-12-02' }),
-    grade({ id: 'g-seen-2', attempt: 'a-seen-2', ts: '2026-12-03T12:30:00+03:00', answered: '2026-12-03' }),
+    grade({ id: 'g-orig-1', attempt: 'a-seen-1', ts: '2026-12-02T12:00:00+03:00', answered: '2026-12-02', passed: false }),
+    grade({ id: 'g-seen-1', attempt: 'a-seen-1', ts: '2026-12-02T12:30:00+03:00', answered: '2026-12-02', regrade_of: 'g-orig-1' }),
+    grade({ id: 'g-orig-2', attempt: 'a-seen-2', ts: '2026-12-03T12:00:00+03:00', answered: '2026-12-03', passed: false }),
+    grade({ id: 'g-seen-2', attempt: 'a-seen-2', ts: '2026-12-03T12:30:00+03:00', answered: '2026-12-03', regrade_of: 'g-orig-2' }),
   ];
   await withServer(
     root,
@@ -337,7 +339,7 @@ async function profileUpdateFailed(browser, root, env) {
         running: false,
         ok: false,
         error: 'the model didn\'t answer',
-        retry: [{ attempt: 'a-loop-retry', tries: 1 }],
+        retry: [],
       });
     },
     async (server) => {
