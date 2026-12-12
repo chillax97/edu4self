@@ -12,7 +12,8 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    last lesson. In the vault: `PLAN.md` (which unit this is and what comes after), the topic's
    `graph.json` (its skills and what each requires), `_system/progress.json` (each skill's level) and
    `_system/profile.json`: its **You said** lines are what the learner told you in the intake, and a
-   line that names a gap or a wish is the one to teach to. *Done when you can name the one idea, the skill it
+   line that names a gap or a wish is the one to teach to. When the profile is missing, read the
+   `stated` observations in `_system/observations.jsonl` instead. *Done when you can name the one idea, the skill it
    teaches, the learner's evidence that they're ready for it, and the source you'll teach it from.* A
    skill the lesson requires that is below level 2 in `progress.json` means a probe or a repair unit
    first (`write-probe` skill), not this lesson.
@@ -82,7 +83,8 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    answers, so the form is the only place they can read the question. `hints` has one "What this asks"
    hint per field, at most 600 characters: it defines the terms the question uses, says in plain words
    what is being asked, and names the lesson section it builds on. It never states a required point or
-   the answer. Give each produce question in the unit the same text as `hint`. Add `exercise` for a checker
+   the answer, and never lists the kinds of answer the key lists. Give each produce question in the
+   unit the same text as `hint`. Add `exercise` for a checker
    folder, `calculator: true` only when the rules allow one.
    Also write the typed unit at `<topic>/units/<task-id>.json` and point the task at it with `unit`.
    It has `schema: 1`, `id` (the task id), `topic`, `title`, `skills`, optional `minutes`/`sources`,
@@ -94,9 +96,10 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    unit, otherwise `locked` with an `unlock` line. Never `done`: the engine marks it done when a grade
    passes. Choose `skills` from what the lesson teaches, before you write the exercises, never from
    the key: every skill there gets a key section, and every section names one of them or `none`.
-8. **Check that the exam measures the lesson.** Start a separate checker agent. In Claude Code use the
-   Agent tool. Another agent does this check itself in the same session. Give it the lesson page, the
-   unit's `skills`, the exercises and the key, never your reasoning for them. It answers `{approved,
+8. **Check that the exam measures the lesson.** Start a separate checker agent: in Claude Code use the
+   Agent tool. When no separate agent tool exists, play the checker from the lesson and key only, in a
+   fresh pass. Give it the lesson page, the unit's `skills`, the exercises and the key, never your
+   reasoning for them. It answers `{approved,
    coverage per skill, out_of_lesson: [question numbers with the quoted untaught thing], requests}`.
    Tell the writer and the checker the loop has at most 6 rounds. Revise the questions and the key
    from its requests each round. If round 6 ends without approval, drop the questions still in
@@ -113,6 +116,6 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
 
 **Done when** the page opens from its task link, every exercise has a matching `submit` field and a
 section in the answer key, the check exits 0, `edu4self gate --vault <vault> --task <id>` prints `OK`
-for each new task (its taught audit included: fix any point or term it names as untaught), and `PLAN.md` shows two units fully written: the learner's current one and the next.
+for each new task (its taught audit included: fix any point or term it names as untaught), and, for an open topic, `PLAN.md` shows two units fully written: the learner's current one and the next.
 Tell the learner what the lesson is for in one line and give its link,
 `http://127.0.0.1:<port>/#submit=<task-id>`.

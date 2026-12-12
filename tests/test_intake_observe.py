@@ -89,7 +89,7 @@ class IntakeCase(unittest.TestCase):
 
 class StatedCheckTest(IntakeCase):
     def test_a_valid_intake_observation_is_appended_with_its_evidence(self):
-        written, rejected = self.observe([stated()])
+        written, rejected, skipped = self.observe([stated()])
 
         self.assertEqual(rejected, [])
         self.assertEqual(len(written), 1)
@@ -107,7 +107,7 @@ class StatedCheckTest(IntakeCase):
         self.assertNotIn("passed", stored[0])
 
     def test_a_quote_outside_the_reply_is_rejected_and_written_nowhere(self):
-        written, rejected = self.observe([stated(quote="words the learner never wrote")])
+        written, rejected, skipped = self.observe([stated(quote="words the learner never wrote")])
 
         self.assertEqual(written, [])
         self.assertEqual(len(rejected), 1)
@@ -116,25 +116,25 @@ class StatedCheckTest(IntakeCase):
         self.assertEqual(self.observations(), [])
 
     def test_an_unknown_skill_id_is_rejected(self):
-        written, rejected = self.observe([stated(skill_id="skill-nope")])
+        written, rejected, skipped = self.observe([stated(skill_id="skill-nope")])
 
         self.assertEqual(written, [])
         self.assertIn("not a skill in the topic's graph.json", rejected[0][1][0])
 
     def test_a_known_skill_id_is_kept(self):
-        written, rejected = self.observe([stated(skill_id="skill-alpha")])
+        written, rejected, skipped = self.observe([stated(skill_id="skill-alpha")])
 
         self.assertEqual(rejected, [])
         self.assertEqual(self.observations()[0]["skill_id"], "skill-alpha")
 
     def test_a_missing_question_is_rejected(self):
-        written, rejected = self.observe([stated(question="What is your favourite colour?")])
+        written, rejected, skipped = self.observe([stated(question="What is your favourite colour?")])
 
         self.assertEqual(written, [])
         self.assertIn("must be a heading in intake.md", rejected[0][1][0])
 
     def test_question_and_quote_may_sit_at_the_top_level(self):
-        written, rejected = self.observe([{"kind": "stated", "skill_id": None,
+        written, rejected, skipped = self.observe([{"kind": "stated", "skill_id": None,
                                            "statement": "You want to order dinner in Madrid.",
                                            "question": QUESTION_ONE,
                                            "quote": "order dinner in Madrid"}])
@@ -144,7 +144,7 @@ class StatedCheckTest(IntakeCase):
         self.assertEqual(self.observations()[0]["evidence"]["quote"], "order dinner in Madrid")
 
     def test_a_kind_other_than_stated_is_rejected(self):
-        written, rejected = self.observe([stated(kind="strength")])
+        written, rejected, skipped = self.observe([stated(kind="strength")])
 
         self.assertEqual(written, [])
         self.assertEqual(rejected[0][1][0], "kind must be stated")
@@ -152,7 +152,7 @@ class StatedCheckTest(IntakeCase):
     def test_a_multi_line_reply_still_quotes_across_its_lines(self):
         write_text(os.path.join(self.vault, TOPIC, "learning-records", "intake.md"),
                    "## %s\nFirst line.\nSecond line.\n" % QUESTION_ONE)
-        written, rejected = self.observe([stated(quote="First line.\nSecond line.")])
+        written, rejected, skipped = self.observe([stated(quote="First line.\nSecond line.")])
 
         self.assertEqual(rejected, [])
         self.assertEqual(len(written), 1)

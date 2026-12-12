@@ -342,9 +342,9 @@ class E3ScenarioTest(LearnerCase):
         def first_profile():
             found = {item["statement"]: item["id"] for item in learner.read_observations(vault)}
             return profile(misconceptions=[
-                line("p-m1", "You think rereading is enough to remember.",
+                line(None, "You think rereading is enough to remember.",
                      [found["You think rereading is enough to remember."]], skill_id="skill-alpha"),
-                line("p-m2", "You think a test only measures what you know.",
+                line(None, "You think a test only measures what you know.",
                      [found["You think a test only measures what you know."]]),
             ])
 
@@ -352,7 +352,12 @@ class E3ScenarioTest(LearnerCase):
                            observations=[a1_observations], profiles=[first_profile])
         self.grade(vault, "a1", first_run, now=NOW)
         stored = read_json(self.profile_file(vault))
-        self.assertEqual({item["id"] for item in stored["misconceptions"]}, {"p-m1", "p-m2"})
+        first_ids = {item["text"]: item["id"] for item in stored["misconceptions"]}
+        self.assertEqual(len(first_ids), 2)
+        for line_id in first_ids.values():
+            self.assertRegex(line_id, r"^p-[0-9a-f]{12}$")
+        rereading_id = first_ids["You think rereading is enough to remember."]
+        test_id = first_ids["You think a test only measures what you know."]
 
         second = make_entry("a2", first="Testing yourself builds memory better.",
                             second="A test only measures what you know.")
@@ -370,11 +375,11 @@ class E3ScenarioTest(LearnerCase):
             planted = found["You think a test only measures what you know."]
             still = found["You still think a test only measures what you know."]
             return profile(
-                knows=[line("p-k1", "You can explain that testing yourself builds memory.",
+                knows=[line(None, "You can explain that testing yourself builds memory.",
                             [fixed["id"]], skill_id="skill-alpha")],
-                misconceptions=[line("p-m2", "You think a test only measures what you know.",
+                misconceptions=[line(test_id, "You think a test only measures what you know.",
                                      [planted["id"], still["id"]])],
-                resolved=[{"misconception_id": "p-m1", "reason": "passed",
+                resolved=[{"misconception_id": rereading_id, "reason": "passed",
                            "evidence_id": fixed["id"]}],
             )
 
@@ -383,10 +388,10 @@ class E3ScenarioTest(LearnerCase):
         self.grade(vault, "a2", second_run, now=LATER)
 
         final = read_json(self.profile_file(vault))
-        self.assertEqual([item["id"] for item in final["misconceptions"]], ["p-m2"])
-        self.assertEqual(final["resolved"][0]["misconception_id"], "p-m1")
+        self.assertEqual([item["id"] for item in final["misconceptions"]], [test_id])
+        self.assertEqual(final["resolved"][0]["misconception_id"], rereading_id)
         self.assertEqual(final["resolved"][0]["reason"], "passed")
-        self.assertEqual(final["knows"][0]["id"], "p-k1")
+        self.assertRegex(final["knows"][0]["id"], r"^p-[0-9a-f]{12}$")
         self.assertEqual(final["knows"][0]["evidence_ids"][0],
                          final["resolved"][0]["evidence_id"])
         self.assertEqual(len(final["misconceptions"][0]["evidence_ids"]), 2)
@@ -394,8 +399,8 @@ class E3ScenarioTest(LearnerCase):
         observer_prompts = [item["prompt"] for item in second_run.prompts if item["properties"] == ["observations"]]
         self.assertTrue(observer_prompts)
         for prompt in observer_prompts:
-            self.assertNotIn("p-m1", prompt)
-            self.assertNotIn("p-m2", prompt)
+            self.assertNotIn(rereading_id, prompt)
+            self.assertNotIn(test_id, prompt)
             self.assertNotIn("resolved", prompt)
         profiler_prompts = [item["prompt"] for item in second_run.prompts if "knows" in item["properties"]]
         self.assertIn("The current profile:", profiler_prompts[0])

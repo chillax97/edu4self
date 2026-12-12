@@ -14,14 +14,15 @@ Everything the learner reads follows "Writing for the learner" in
    feel weak; how much time they have. Say that what they say is kept as "You said" lines on the You
    page, where they can dispute it. Write each question and reply, word for word, into
    `learning-records/intake.md` (format in [FORMATS.md](./FORMATS.md)), then write the observations
-   JSON and run `edu4self observe` with this vault, the topic and the file (the exact engine path is
-   in the vault's `CLAUDE.md`, in its check command). It exits 1 when it rejects an observation and
+   JSON and run `edu4self observe` with this vault, the topic and the file. For `observe`, and for
+   `edu4self check` in step 6, use the engine path the vault's `CLAUDE.md` gives; when it gives
+   none, run the `edu4self` script in the engine repo. It exits 1 when it rejects an observation and
    says why: fix that one, write a file with only the fixed observations, and run it again. *Done
    when it exits 0, and you can write the mission's Why and Success lines without guessing.*
 2. Pick a short folder name (kebab-case) and create it in the vault with the topic files in
    [FORMATS.md](./FORMATS.md): `MISSION.md`, `RESOURCES.md` (look sources up, and give every note
    its source, because lessons are built from them), `NOTES.md`, `GLOSSARY.md`, `Dashboard.md`, and
-   the folders `lessons/`, `probes/`, `reference/`, `learning-records/`, `assets/`. Copy `lesson.css` and `quiz.js` into `assets/` from
+   the folders `lessons/`, `probes/`, `reference/`, `learning-records/`, `units/`, `assets/`. Copy `lesson.css` and `quiz.js` into `assets/` from
    the vault's `how-learning-works/assets/` if it exists, otherwise from
    `template/how-learning-works/assets/` in the engine (its folder is named in the vault's `CLAUDE.md`).
 3. **Map the skills** in `<topic>/graph.json` (PROTOCOL.md section 3): the skills the mission needs,

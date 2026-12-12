@@ -309,8 +309,10 @@ skills from this file. Then register the topic in `state.json → topics` so it 
 }
 ```
 
-Topics are shown in order; the first one drives the finish line. The first `todo` task without a
-pending submission, across all topics, becomes **Up next**.
+A topic that was closed and left the dashboard is registered again the same way, rebuilt from its
+files, with its milestones and queue as they stood. Topics are shown in order; the first one drives
+the finish line. The first `todo` task without a pending submission, across all topics, becomes
+**Up next**.
 
 **Intake.** Before the first unit, the `new-topic` skill asks five things, one at a time: what the
 learner wants and by when, what they already know, what they think they know but aren't sure of,
@@ -447,13 +449,16 @@ The old grades stay in the history and count for nothing until the skills are ch
   `./edu4self observe --vault <vault> --topic <topic> --file <file>` checks each one against
   `learning-records/intake.md` and appends the valid ones. A quote that isn't in the reply, a skill
   id that isn't in the topic's `graph.json`, or a question that isn't in the file is rejected, with a
-  line saying why; the command exits 1 when anything was rejected. It then rebuilds the profile when
+  line saying why; the command exits 1 when anything was rejected. An observation already in
+  `observations.jsonl` with the same kind, skill, statement, question and quote is skipped and
+  reported as already recorded, not added again. It then rebuilds the profile when
   a provider is ready, and otherwise says the You page updates after the next grade.
 - `profile.json` is rebuilt from the observations after each graded lesson, after a profile dispute,
   and after `observe`:
   `{"updated": "<iso>", "knows": [...], "misconceptions": [...], "habits": [...], "said": [...], "resolved": [...]}`.
   `said` holds what the learner told you about themselves in the intake, close to their words.
-  Each line is `{"id": "p-<hex>", "skill_id": "...|null", "text": "<one sentence>", "evidence_ids": ["obs-..."]}`.
+  Each line is `{"id": "p-<12 hex>", "skill_id": "...|null", "text": "<one sentence>", "evidence_ids": ["obs-..."]}`.
+  The engine writes the id; the tutor only keeps the id a line already has.
   A misconception or a `said` line that leaves the profile is recorded in `resolved` as
   `{"misconception_id": "p-...", "reason": "passed", "evidence_id": "obs-..."}` with a later passing
   observation on the same skill, or `{"reason": "disputed", "evidence_id": "<profile-dispute inbox id>"}`.

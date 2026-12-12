@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -12,6 +13,7 @@ GRADE_KINDS = ("misconception", "strength", "habit")
 SECTIONS = ("knows", "misconceptions", "habits", "said")
 DISPUTE_KIND = "profile-dispute"
 INTAKE_SOURCE = "intake"
+LINE_ID = re.compile(r"^p-[0-9a-f]{12}$")
 
 OBSERVER_SCHEMA = {
     "type": "object",
@@ -482,9 +484,20 @@ def _stated_observation(item, intake_rel, now):
     }
 
 
+def _observation_key(item):
+    evidence = item.get("evidence") if isinstance(item.get("evidence"), dict) else {}
+    statement = item.get("statement")
+    question = evidence.get("question")
+    return (item.get("kind"), item.get("skill_id"),
+            statement.strip() if isinstance(statement, str) else statement,
+            question.strip() if isinstance(question, str) else question,
+            evidence.get("quote"))
+
+
 def observe_intake(vault, topic, items, skill_ids, now=None):
     """Check the tutor's intake observations against intake.md and append the valid ones.
-    Returns (the observations written, [(number, reasons)] for the rejected ones)."""
+    Returns (the observations written, [(number, reasons)] for the rejected ones, the numbers
+    skipped because the same observation is already recorded)."""
     now = now or datetime.now().astimezone()
     intake_rel = "%s/learning-records/intake.md" % topic
     try:
@@ -492,16 +505,23 @@ def observe_intake(vault, topic, items, skill_ids, now=None):
             replies = intake_replies(fh.read())
     except OSError:
         replies = {}
-    filled, rejected = [], []
+    recorded = {_observation_key(item) for item in read_observations(vault)}
+    filled, rejected, skipped = [], [], []
     for number, item in enumerate(items, start=1):
         reasons = _stated_reasons(item, replies, skill_ids)
         if reasons:
             rejected.append((number, reasons))
-        else:
-            filled.append(_stated_observation(item, intake_rel, now))
+            continue
+        observation = _stated_observation(item, intake_rel, now)
+        key = _observation_key(observation)
+        if key in recorded:
+            skipped.append(number)
+            continue
+        recorded.add(key)
+        filled.append(observation)
     if filled and not _append_observations(vault, filled):
-        return [], rejected
-    return filled, rejected
+        return [], rejected, []
+    return filled, rejected, skipped
 
 
 def _ts(value):
@@ -516,17 +536,32 @@ def _observation_index(observations):
             if isinstance(item, dict) and isinstance(item.get("id"), str)}
 
 
-def _normalize_line(line):
+def _line_id(value, old_ids):
+    if isinstance(value, str) and (LINE_ID.match(value) or value in old_ids):
+        return value
+    return "p-" + uuid.uuid4().hex[:12]
+
+
+def _normalize_line(line, old_ids=()):
     evidence = line.get("evidence_ids")
     return {
-        "id": line.get("id") if isinstance(line.get("id"), str) and line.get("id") else "p-" + uuid.uuid4().hex[:12],
+        "id": _line_id(line.get("id"), old_ids),
         "skill_id": line.get("skill_id") if isinstance(line.get("skill_id"), str) else None,
         "text": line.get("text").strip() if isinstance(line.get("text"), str) else "",
         "evidence_ids": [item for item in evidence if isinstance(item, str)] if isinstance(evidence, list) else [],
     }
 
 
-def _normalize_profile(data):
+def _profile_line_ids(profile):
+    ids = set()
+    for section in SECTIONS:
+        for line in (profile or {}).get(section) or []:
+            if isinstance(line, dict) and isinstance(line.get("id"), str):
+                ids.add(line["id"])
+    return ids
+
+
+def _normalize_profile(data, old_ids=()):
     profile = {"updated": None, "knows": [], "misconceptions": [], "habits": [], "said": [], "resolved": []}
     for section in SECTIONS:
         lines = data.get(section)
@@ -534,7 +569,7 @@ def _normalize_profile(data):
             continue
         for line in lines:
             if isinstance(line, dict):
-                profile[section].append(_normalize_line(line))
+                profile[section].append(_normalize_line(line, old_ids))
     resolved = data.get("resolved")
     if isinstance(resolved, list):
         for item in resolved:
@@ -562,6 +597,7 @@ def _profile_reasons(profile, observations, disputes, old):
     reasons = []
     obs_by_id = _observation_index(observations)
     disputes_by_id = {entry.get("id"): entry for entry in disputes if isinstance(entry.get("id"), str)}
+    old_ids = _profile_line_ids(old)
     seen_ids = set()
     for section in SECTIONS:
         lines = profile.get(section)
@@ -570,6 +606,8 @@ def _profile_reasons(profile, observations, disputes, old):
             continue
         for line in lines:
             line_id = line.get("id")
+            if not isinstance(line_id, str) or not (LINE_ID.match(line_id) or line_id in old_ids):
+                reasons.append("%s is not a p- id: p- and 12 hex characters" % (line_id,))
             if line_id in seen_ids:
                 reasons.append("profile line id %s appears more than once" % line_id)
             seen_ids.add(line_id)
@@ -680,7 +718,7 @@ def rebuild_profile(vault, complete=None, provider=None, model="", env=None, now
         except Exception as exc:
             reasons = [str(exc)]
             continue
-        profile = _normalize_profile(data)
+        profile = _normalize_profile(data, _profile_line_ids(old))
         reasons = _profile_reasons(profile, observations, disputes, old)
         if not reasons:
             profile["updated"] = now.isoformat(timespec="seconds")

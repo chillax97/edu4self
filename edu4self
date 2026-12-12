@@ -464,10 +464,12 @@ def cmd_observe(args):
         print('%s: expected a list of observations, or an object with "observations"' % args.file,
               file=sys.stderr)
         return 1
-    filled, rejected = learner.observe_intake(vault, args.topic, items,
-                                              {skill.id for skill in graph.skills})
+    filled, rejected, skipped = learner.observe_intake(vault, args.topic, items,
+                                                       {skill.id for skill in graph.skills})
     for number, reasons in rejected:
         print("observation %d: %s" % (number, "; ".join(reasons)))
+    for number in skipped:
+        print("observation %d: already recorded." % number)
     print("%d observation%s added." % (len(filled), "" if len(filled) == 1 else "s"))
     if filled:
         import llm

@@ -15,6 +15,7 @@ skill by Matt Pocock (MIT, notice at the end).
 | `NOTES.md` | how the learner likes to be taught, working notes | they say so, or you notice |
 | `Dashboard.md` | one line per event, newest last | every grading |
 | `reference/NNNN-<slug>.html` | cheat sheets: the compressed lesson | with each lesson that has something to keep |
+| `units/<task-id>.json` | the typed lesson for one task: its steps and skills (format in the `write-lesson` skill) | with each task that has a typed unit |
 | `assets/` | `lesson.css`, `quiz.js` and other shared parts | the first lesson; anything a second lesson would reuse |
 
 ## MISSION.md
