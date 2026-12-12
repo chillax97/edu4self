@@ -1,7 +1,6 @@
 import hashlib
 import json
 import os
-import sys
 import uuid
 from datetime import datetime
 
@@ -11,6 +10,7 @@ import evidence
 import learner
 import llm
 import mastery
+import postgrade
 import progress
 
 SOCRATIC_SCHEMA = {
@@ -466,7 +466,15 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     return "\n".join(parts)
 
 
-def _build_teach_prompt(entry, key_text, reasons):
+def _profile_text(vault):
+    try:
+        import live_help
+        return live_help._profile_text(vault)
+    except Exception:
+        return ""
+
+
+def _build_teach_prompt(entry, key_text, reasons, profile_text=None):
     fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
     parts = [
         "You are the edu4self tutor. The learner missed these points before, so teach them before the next try.",
@@ -477,6 +485,9 @@ def _build_teach_prompt(entry, key_text, reasons):
         parts.extend("- %s: %s" % (key, value) for key, value in fields.items())
     else:
         parts.append("Learner's answers: (none)")
+    if profile_text:
+        parts.append("The learner's profile:")
+        parts.append(profile_text)
     parts.append("Answer key (private: use it to teach, never quote it):")
     parts.append(key_text or "(no answer key text available)")
     parts.append("Missed points:")
@@ -486,8 +497,8 @@ def _build_teach_prompt(entry, key_text, reasons):
     return "\n".join(parts)
 
 
-def _teach_only(complete_fn, entry, key_text, reasons, provider, model):
-    prompt = _build_teach_prompt(entry, key_text, reasons)
+def _teach_only(complete_fn, entry, key_text, reasons, provider, model, profile_text=None):
+    prompt = _build_teach_prompt(entry, key_text, reasons, profile_text=profile_text)
     try:
         result = complete_fn(prompt, TEACH_SCHEMA)
     except llm.LlmError as exc:
@@ -499,7 +510,7 @@ def _teach_only(complete_fn, entry, key_text, reasons, provider, model):
     return teach
 
 
-def _build_socratic_prompt(entry, message, history, grade, key_text):
+def _build_socratic_prompt(entry, message, history, grade, key_text, profile_text=None):
     parts = [
         "You are the edu4self Socratic tutor, talking with the learner after a grade that was not a pass.",
         "Respond to the learner's message first.",
@@ -512,6 +523,9 @@ def _build_socratic_prompt(entry, message, history, grade, key_text):
     if fields:
         parts.append("Learner's answer:")
         parts.extend("- %s: %s" % (key, value) for key, value in fields.items())
+    if profile_text:
+        parts.append("The learner's profile:")
+        parts.append(profile_text)
     missed = []
     if isinstance(grade, dict):
         for item in grade.get("questions") or []:
@@ -691,20 +705,8 @@ def _active_rules(vault):
         return []
 
 
-def _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now, cfg):
-    if isinstance(entry, dict) and entry.get("kind") in ("answers", "done"):
-        try:
-            learner.after_grade(vault, entry, event, lesson_text, complete=complete_fn,
-                                provider=provider, model=model, env=env, now=now)
-        except Exception as exc:
-            if sys.stderr is not None:
-                sys.stderr.write("learner update failed: %s\n" % exc)
-    try:
-        import overseer
-        overseer.review_if_due(vault, cfg, env=env, now=now)
-    except Exception as exc:
-        if sys.stderr is not None:
-            sys.stderr.write("tutor review failed: %s\n" % exc)
+def _learn(vault, event, cfg, complete_fn, env, now):
+    postgrade.after_grade(vault, event.get("id"), cfg, complete=complete_fn, env=env, now=now)
 
 
 def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, later=None):
@@ -787,13 +789,16 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
             request = _reuse_request(lead, reused, task, attempt_id, basis, hashes)
             event, reasons = evidence.record_grade(vault, request, now)
             if not reasons:
+                (later or _now)(lambda: _learn(vault, event, cfg, complete_fn, env, now))
                 updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
                 return {"grade": event, "progress": progress.project(state, content_map, inbox, updated, now)}
             if all(reason.startswith("teach is required") for reason in reasons):
-                request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model)
+                request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model,
+                                           _profile_text(vault))
                 event, reasons = evidence.record_grade(vault, request, now)
                 if reasons:
                     raise GraderError(422, "grade rejected", reasons)
+                (later or _now)(lambda: _learn(vault, event, cfg, complete_fn, env, now))
                 updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
                 return {"grade": event, "progress": progress.project(state, content_map, inbox, updated, now)}
             reused = {}
@@ -826,16 +831,17 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
             request.pop("follow_up", None)
         event, reasons = evidence.record_grade(vault, request, now)
         if not reasons:
-            (later or _now)(lambda: _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now, cfg))
+            (later or _now)(lambda: _learn(vault, event, cfg, complete_fn, env, now))
             updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
             projection = progress.project(state, content_map, inbox, updated, now)
             return {"grade": event, "progress": projection}
         if kind in ("answers", "done") and all(
                 reason.startswith("teach is required") for reason in reasons):
-            request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model)
+            request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model,
+                                           _profile_text(vault))
             event, reasons = evidence.record_grade(vault, request, now)
             if not reasons:
-                (later or _now)(lambda: _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now, cfg))
+                (later or _now)(lambda: _learn(vault, event, cfg, complete_fn, env, now))
                 updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
                 projection = progress.project(state, content_map, inbox, updated, now)
                 return {"grade": event, "progress": projection}
@@ -998,7 +1004,7 @@ def socratic_turn(vault, attempt_id, message, history, cfg, complete=None, env=N
     topic_path = _topic_path(state, topic)
     task = entry.get("task") if isinstance(entry.get("task"), str) else ""
     key_text = _read_key_text(vault, topic_path, task) or ""
-    prompt = _build_socratic_prompt(entry, message, history, grade, key_text)
+    prompt = _build_socratic_prompt(entry, message, history, grade, key_text, _profile_text(vault))
     complete_fn = complete or (lambda body, schema: llm.complete_json(provider, body, schema, model=model, env=env))
     data = None
     last_reasons = []

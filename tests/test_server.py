@@ -570,6 +570,12 @@ class ClaudeTest(unittest.TestCase):
         with open(self.log, encoding="utf-8") as fh:
             return [json.loads(l) for l in fh if l.strip()]
 
+    def call_with(self, marker):
+        found = [call for call in self.calls()
+                 if marker in call["args"][call["args"].index("-p") + 1]]
+        self.assertTrue(found, "no claude call carrying %r" % marker)
+        return found[-1]
+
     def test_grade_runs_claude_in_the_vault_and_checks_after(self):
         sub = {"topic": "how-learning-works", "task": "hlw-lesson-01", "kind": "answers", "fields": {"1": "x"}, "confidence": "solid"}
         self.assertEqual(self.req("POST", "/api/inbox", sub)[0], 201)
@@ -587,9 +593,8 @@ class ClaudeTest(unittest.TestCase):
         # what Claude wrote is what the dashboard shows
         code, st, _ = self.req("GET", "/api/state")
         self.assertEqual(st["inbox"]["pending"], [])
-        call = self.calls()[-1]
+        call = self.call_with("check my inbox")
         self.assertEqual(os.path.realpath(call["cwd"]), os.path.realpath(self.vault))
-        self.assertIn("check my inbox", call["args"][call["args"].index("-p") + 1])
         # locked down, because a lesson Claude grades may come from a stranger (see claude_args)
         args = call["args"]
         flag = lambda f: args[args.index(f) + 1].split(",")
@@ -642,7 +647,7 @@ class ClaudeTest(unittest.TestCase):
         d = self.wait_idle()
         self.assertEqual(d["events"][-1]["kind"], "check")
         self.assertIn("OK", d["events"][-1]["text"])
-        args = self.calls()[-1]["args"]
+        args = self.call_with("first-try")["args"]
         prompt = args[args.index("-p") + 1]
         self.assertIn("first-try", prompt)
         self.assertIn("don't change PLAN.md", prompt)

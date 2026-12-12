@@ -10,10 +10,21 @@ import llm
 
 LOCK_WAIT = 5.0
 GRADE_KINDS = ("misconception", "strength", "habit")
+OBSERVED_KINDS = ("answers", "done", "recall", "follow-up")
 SECTIONS = ("knows", "misconceptions", "habits", "said")
 DISPUTE_KIND = "profile-dispute"
 INTAKE_SOURCE = "intake"
+STATUS_FILE = "learner-status.json"
+OBSERVER_FAILED = "the model didn't answer"
+OBSERVER_REJECTED = "the answer quotes didn't check out"
+OBSERVER_UNSAVED = "the profile couldn't be saved"
 LINE_ID = re.compile(r"^p-[0-9a-f]{12}$")
+
+HELD = threading.local()
+
+
+class ObserverError(Exception):
+    pass
 
 OBSERVER_SCHEMA = {
     "type": "object",
@@ -89,6 +100,7 @@ class LearnerLock:
         self.path = os.path.join(vault, "_system", ".learner.lock")
         self.wait = wait
         self.fd = None
+        self.outer = True
 
     def _lock(self):
         if os.name == "nt":
@@ -108,11 +120,22 @@ class LearnerLock:
             fcntl.flock(self.fd, fcntl.LOCK_UN)
 
     def __enter__(self):
+        held = getattr(HELD, "paths", None)
+        if held is None:
+            held = {}
+            HELD.paths = held
+        mine = held.get(self.path)
+        if mine is not None:
+            mine[0] += 1
+            self.fd = mine[1]
+            self.outer = False
+            return self
         self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
         deadline = time.monotonic() + self.wait
         while True:
             try:
                 self._lock()
+                held[self.path] = [1, self.fd]
                 return self
             except OSError:
                 if time.monotonic() >= deadline:
@@ -122,12 +145,21 @@ class LearnerLock:
                 time.sleep(0.05)
 
     def __exit__(self, *exc):
-        if self.fd is not None:
-            try:
-                self._unlock()
-            finally:
-                os.close(self.fd)
-                self.fd = None
+        if self.fd is None:
+            return False
+        held = getattr(HELD, "paths", None) or {}
+        if not self.outer:
+            mine = held.get(self.path)
+            if mine is not None:
+                mine[0] -= 1
+            self.fd = None
+            return False
+        held.pop(self.path, None)
+        try:
+            self._unlock()
+        finally:
+            os.close(self.fd)
+            self.fd = None
         return False
 
 
@@ -179,6 +211,41 @@ def read_profile(vault):
 def _disputes(vault):
     return [entry for entry in _read_jsonl(_system_path(vault, "inbox.jsonl"))
             if entry.get("kind") == DISPUTE_KIND]
+
+
+def _status_path(vault):
+    return _system_path(vault, STATUS_FILE)
+
+
+def _status_file(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            status = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return status if isinstance(status, dict) else None
+
+
+def read_status(vault):
+    try:
+        with LearnerLock(vault, wait=0.05):
+            return _status_file(_status_path(vault))
+    except (TimeoutError, OSError):
+        return _status_file(_status_path(vault))
+
+
+def write_status(vault, status):
+    path = _status_path(vault)
+    tmp = path + ".tmp"
+    try:
+        with LearnerLock(vault):
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(status, fh, ensure_ascii=False, indent=1)
+            os.replace(tmp, path)
+    except (OSError, TimeoutError) as exc:
+        _log("could not write the learner status: %s" % exc)
+        return False
+    return True
 
 
 def _append_observations(vault, observations):
@@ -242,25 +309,32 @@ def _split_key(key):
         return None, None
 
 
-def _question_numbers(grade):
-    numbers = []
-    for item in grade.get("questions") if isinstance(grade, dict) else []:
-        if isinstance(item, dict):
-            _, number = _split_key(item.get("q"))
-            if number is not None and number not in numbers:
-                numbers.append(number)
-    return numbers
-
-
-def _grade_outcomes(grade):
-    outcomes = {}
+def _question_rows(entry, grade):
+    kind = entry.get("kind")
+    ids = entry.get("recall") if isinstance(entry.get("recall"), list) else []
+    rows = []
+    numbers = set()
     for item in grade.get("questions") if isinstance(grade, dict) else []:
         if not isinstance(item, dict):
             continue
-        _, number = _split_key(item.get("q"))
-        if number is not None:
-            outcomes[number] = item
-    return outcomes
+        if kind == "recall":
+            if item.get("recall") not in ids:
+                continue
+            number = ids.index(item["recall"]) + 1
+        elif kind == "follow-up":
+            number = 1
+        else:
+            _, number = _split_key(item.get("q"))
+            if number is None:
+                continue
+        if number in numbers:
+            continue
+        text = _answer_text(entry, number)
+        if not text.strip():
+            continue
+        numbers.add(number)
+        rows.append({"number": number, "label": _answer_label(entry, number), "text": text, "item": item})
+    return rows
 
 
 def _split_result(result):
@@ -287,9 +361,7 @@ def _writing_rules():
     return list(grader.WRITING_RULES)
 
 
-def _observer_prompt(entry, grade, lesson_text, retry_reasons=None):
-    outcomes = _grade_outcomes(grade)
-    numbers = _question_numbers(grade)
+def _observer_prompt(entry, rows, lesson_text, retry_reasons=None):
     parts = [
         "You are the edu4self observer. Read one graded lesson attempt and record what it shows about the learner.",
         "Attempt: %s (topic %s, task %s)" % (entry.get("id"), entry.get("topic"), entry.get("task")),
@@ -298,15 +370,12 @@ def _observer_prompt(entry, grade, lesson_text, retry_reasons=None):
         parts.append("The lesson the learner studied:")
         parts.append(lesson_text)
     parts.append("Questions and the learner's answers:")
-    for number in numbers:
-        item = outcomes.get(number) or {}
-        label = _answer_label(entry, number)
-        outcome = item.get("outcome") or "not graded"
-        skill = item.get("skill") or "none"
-        parts.append("- Question %d: %s" % (number, label))
-        parts.append("  Answer: %s" % (_answer_text(entry, number) or "(blank)"))
-        parts.append("  Result: %s" % outcome)
-        parts.append("  Skill: %s" % skill)
+    for row in rows:
+        item = row["item"]
+        parts.append("- Question %d: %s" % (row["number"], row["label"]))
+        parts.append("  Answer: %s" % row["text"])
+        parts.append("  Result: %s" % (item.get("outcome") or "not graded"))
+        parts.append("  Skill: %s" % (item.get("skill") or "none"))
         errors = item.get("errors") or []
         if errors:
             parts.append("  Errors: %s" % "; ".join(str(error) for error in errors))
@@ -325,11 +394,11 @@ def _observer_prompt(entry, grade, lesson_text, retry_reasons=None):
     return "\n".join(parts)
 
 
-def _observation_reasons(observations, entry, grade):
+def _observation_reasons(observations, entry, rows):
     reasons = []
     if not isinstance(observations, list) or not observations:
         return ["observations must be a non-empty list"]
-    numbers = _question_numbers(grade)
+    texts = {row["number"]: row["text"] for row in rows}
     covered = set()
     for index, item in enumerate(observations, start=1):
         label = "observation %d" % index
@@ -350,28 +419,27 @@ def _observation_reasons(observations, entry, grade):
         if evidence.get("attempt") != entry.get("id"):
             reasons.append("%s: evidence.attempt must be %s" % (label, entry.get("id")))
         number = evidence.get("question")
-        if type(number) is not int or number not in numbers:
+        if type(number) is not int or number not in texts:
             reasons.append("%s: evidence.question must be a graded question number" % label)
             continue
         quote = evidence.get("quote")
         if not isinstance(quote, str) or not quote:
             reasons.append("%s: evidence.quote must be a non-empty string" % label)
-        elif quote not in _answer_text(entry, number):
+        elif quote not in texts[number]:
             reasons.append("%s: the quote is not part of the answer to question %d" % (label, number))
         else:
             covered.add(number)
-    missing = [number for number in numbers if number not in covered]
+    missing = [row["number"] for row in rows if row["number"] not in covered]
     if missing:
         reasons.append("no observation covers question %s" % ", ".join(str(number) for number in missing))
     return reasons
 
 
-def _fill_observations(observations, entry, grade, now):
-    outcomes = _grade_outcomes(grade)
+def _fill_observations(observations, entry, rows, now):
+    outcomes = {row["number"]: row["item"].get("outcome") for row in rows}
     filled = []
     for item in observations:
         number = item["evidence"]["question"]
-        item_outcome = (outcomes.get(number) or {}).get("outcome")
         filled.append({
             "id": "obs-" + uuid.uuid4().hex[:12],
             "ts": now.isoformat(timespec="seconds"),
@@ -383,7 +451,7 @@ def _fill_observations(observations, entry, grade, now):
                 "question": number,
                 "quote": item["evidence"]["quote"],
             },
-            "passed": item_outcome == "met",
+            "passed": outcomes.get(number) == "met",
         })
     return filled
 
@@ -391,30 +459,34 @@ def _fill_observations(observations, entry, grade, now):
 def observe_attempt(vault, entry, grade, lesson_text="", complete=None, provider=None, model="",
                     env=None, now=None):
     if not isinstance(entry, dict) or not isinstance(grade, dict):
-        return None
-    if entry.get("kind") not in ("answers", "done"):
-        return None
-    if not _question_numbers(grade):
-        return None
+        return []
+    if entry.get("kind") not in OBSERVED_KINDS:
+        return []
+    rows = _question_rows(entry, grade)
+    if not rows:
+        return []
     now = now or datetime.now().astimezone()
     complete_fn = _complete_fn(complete, provider, model, env)
     reasons = []
+    rejected = False
     for attempt in range(2):
-        prompt = _observer_prompt(entry, grade, lesson_text, reasons if attempt else None)
+        prompt = _observer_prompt(entry, rows, lesson_text, reasons if attempt else None)
         try:
             data = _split_result(complete_fn(prompt, OBSERVER_SCHEMA))
         except Exception as exc:
+            rejected = False
             reasons = [str(exc)]
             continue
         observations = data.get("observations")
-        reasons = _observation_reasons(observations, entry, grade)
+        reasons = _observation_reasons(observations, entry, rows)
         if not reasons:
-            filled = _fill_observations(observations, entry, grade, now)
+            filled = _fill_observations(observations, entry, rows, now)
             if not _append_observations(vault, filled):
-                return None
+                raise ObserverError(OBSERVER_UNSAVED)
             return filled
+        rejected = True
     _log("observer gave up on %s: %s" % (entry.get("id"), "; ".join(reasons)))
-    return None
+    raise ObserverError(OBSERVER_REJECTED if rejected else OBSERVER_FAILED)
 
 
 def intake_replies(text):
@@ -704,11 +776,12 @@ def _profiler_prompt(observations, disputes, profile, retry_reasons=None):
     return "\n".join(parts)
 
 
-def rebuild_profile(vault, complete=None, provider=None, model="", env=None, now=None):
+def rebuild_profile(vault, complete=None, provider=None, model="", env=None, now=None, on_reject=None):
     now = now or datetime.now().astimezone()
     observations = read_observations(vault)
-    disputes = _disputes(vault)
     old = read_profile(vault)
+    known = _profile_line_ids(old)
+    disputes = [entry for entry in _disputes(vault) if entry.get("ref") in known]
     complete_fn = _complete_fn(complete, provider, model, env)
     reasons = []
     for attempt in range(2):
@@ -726,22 +799,9 @@ def rebuild_profile(vault, complete=None, provider=None, model="", env=None, now
                 return profile
             return None
     _log("profiler kept the old profile: %s" % "; ".join(reasons))
+    if on_reject is not None:
+        on_reject()
     return old
-
-
-def after_grade(vault, entry, grade, lesson_text="", complete=None, provider=None, model="",
-                env=None, now=None):
-    if not isinstance(entry, dict) or entry.get("kind") not in ("answers", "done"):
-        return
-    try:
-        observe_attempt(vault, entry, grade, lesson_text, complete=complete, provider=provider,
-                        model=model, env=env, now=now)
-    except Exception as exc:
-        _log("observer failed: %s" % exc)
-    try:
-        rebuild_profile(vault, complete=complete, provider=provider, model=model, env=env, now=now)
-    except Exception as exc:
-        _log("profiler failed: %s" % exc)
 
 
 def refresh_profile(vault, cfg, complete=None, env=None, now=None, label="profile"):
@@ -755,9 +815,30 @@ def refresh_profile(vault, cfg, complete=None, env=None, now=None, label="profil
     return rebuild_profile(vault, complete=complete, provider=provider, model=model, env=env, now=now)
 
 
+def _stamp(now):
+    return now.isoformat(timespec="seconds")
+
+
+def _previous_retry(vault):
+    retry = (read_status(vault) or {}).get("retry")
+    return retry if isinstance(retry, list) else []
+
+
 def profile_after_dispute(vault, cfg, complete=None, env=None, now=None):
-    return refresh_profile(vault, cfg, complete=complete, env=env, now=now,
-                           label="profile dispute") or read_profile(vault)
+    now = now or datetime.now().astimezone()
+    retry = _previous_retry(vault)
+    write_status(vault, {"ts": _stamp(now), "running": True, "ok": None, "error": None, "retry": retry})
+    error = None
+    try:
+        written = refresh_profile(vault, cfg, complete=complete, env=env, now=now, label="profile dispute")
+    except Exception as exc:
+        _log("profile dispute failed: %s" % exc)
+        written = None
+    if written is None:
+        error = error or OBSERVER_FAILED
+    write_status(vault, {"ts": _stamp(now), "running": False, "ok": error is None,
+                         "error": error, "retry": retry})
+    return written or read_profile(vault)
 
 
 def profile_payload(vault):
@@ -778,4 +859,4 @@ def profile_payload(vault):
             number = value.get("question")
             question = _answer_label(entry, number) if entry is not None else "Question %s" % number
         evidence[obs_id] = {"question": question, "quote": quote}
-    return {"profile": profile, "evidence": evidence}
+    return {"profile": profile, "evidence": evidence, "status": read_status(vault)}

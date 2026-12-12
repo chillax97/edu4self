@@ -40,6 +40,7 @@ import live_help
 import llm
 import migrate
 import overseer
+import postgrade
 import progress
 import state_view
 import submissions
@@ -376,10 +377,10 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(200, llm.author_reset())
 
     def post_grade(self, parsed, body, state, task):
+        cfg = config.load_config(self.server.vault)[0]
         try:
-            res = grader.grade_attempt(self.server.vault.root, body.get("attempt"),
-                                       config.load_config(self.server.vault)[0], datetime.now().astimezone(),
-                                       later=_in_background)
+            res = grader.grade_attempt(self.server.vault.root, body.get("attempt"), cfg,
+                                       datetime.now().astimezone(), later=_in_background)
         except grader.GraderError as exc:
             payload = {"error": str(exc)}
             if exc.reasons:
@@ -389,6 +390,7 @@ class Handler(BaseHTTPRequestHandler):
             submissions.append_inbox(self.server.vault, {"id": uuid.uuid4().hex[:10], "ts": now_iso(),
                                                          "kind": "withdraw", "ref": body.get("attempt")})
             return self.send_json(200, res)
+        postgrade.kick(self.server.vault.root, cfg)
         try:
             state_view.refresh_progress(self.server.vault)
         except (OSError, ValueError):
@@ -597,6 +599,8 @@ def make_server(vault, port):
     httpd = Server((HOST, vault.port), Handler)
     httpd.vault = vault
     httpd.daemon_threads = True
+    postgrade.start(vault.root)
+    postgrade.kick(vault.root, config.load_config(vault)[0])
     return httpd
 
 

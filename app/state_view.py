@@ -9,6 +9,7 @@ import content
 import disputes
 import evidence
 import keepsakes
+import postgrade
 import progress
 import traces
 import vault_pages
@@ -127,6 +128,7 @@ def unit_paths(vault):
 def change_stamp_paths(vault):
     paths = [vault.state, vault.inbox, vault.blocks, vault.config, vault.grades, vault.grading,
              os.path.join(vault.system, "disputes.json"),
+             os.path.join(vault.system, "learner-status.json"),
              os.path.join(vault.system, "overseer", "rules.json"),
              os.path.join(vault.system, "overseer", "reviews.jsonl")]
     try:
@@ -196,6 +198,8 @@ def write_progress(vault, projection, report, entries, grades, now):
 def refresh_progress(vault):
     """Rewrite progress.json from disk. Used after a grade changes what is pending."""
     report = evidence.ingest(vault.root, datetime.now().astimezone())
+    if report["accepted"]:
+        postgrade.kick(vault.root, config.load_config(vault)[0])
     try:
         state = json.loads(read_text(vault.state) or "{}")
     except ValueError:
@@ -283,6 +287,8 @@ def state_envelope(vault, version, cfg, grading, **extra):
 
 def api_state(vault, version):
     report = evidence.ingest(vault.root, datetime.now().astimezone())
+    if report["accepted"]:
+        postgrade.kick(vault.root, config.load_config(vault)[0])
     grading = {"rejected": report["rejected"], "waiting": report["waiting"]}
     raw = read_text(vault.state)
     try:

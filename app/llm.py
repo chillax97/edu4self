@@ -579,7 +579,10 @@ def author_watch(proc, kind, allow_repair=True, since=None, before_ids=None, ext
             LOGIN["at"] = 0.0
             why = (result or {}).get("result") or err.strip().splitlines()[-1:] or ["exited with %d" % code]
             claude_event("error", "Claude stopped with a problem: %s" % (why if isinstance(why, str) else why[0]))
-    evidence.ingest(ROOT, datetime.now().astimezone())
+    report = evidence.ingest(ROOT, datetime.now().astimezone())
+    if report.get("accepted"):
+        import postgrade
+        postgrade.kick(ROOT, _read_cfg(ROOT))
     check_cmd = [sys.executable, os.path.join(ENGINE, "edu4self"), "check", "--vault", ROOT]
     check = subprocess.run(check_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     with RUN_LOCK:
