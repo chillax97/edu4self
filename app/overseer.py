@@ -712,6 +712,12 @@ def _matches(got, points, outcome):
     return got is not None and got["points"] == points and got["outcome"] == outcome
 
 
+def _reaches(got, points, outcome, point):
+    if point is None:
+        return _matches(got, points, outcome)
+    return got is not None and got["points"].get(point) is True
+
+
 def _held_out(vault, state, entries, grades, topics, case_qs):
     latest = {}
     for grade in grades:
@@ -764,14 +770,11 @@ def _replay(vault, cases, grades, inbox, complete_fn, text):
             continue
         points = dict(item.get("points") or {})
         point = case.get("_point")
-        if isinstance(point, str) and point in points:
-            points[point] = True
-            outcome = _outcome(points, item.get("errors") or [])
-        else:
-            outcome = item.get("outcome")
+        if not (isinstance(point, str) and point in points):
+            point = None
         call = _call(vault, state, entries.get(grade.get("attempt")), grade.get("topic"), task, n)
         if call is not None:
-            sources.append((call, points, outcome))
+            sources.append((call, points, item.get("outcome"), point))
     met, missed = _held_out(vault, state, entries, grades, topics, case_qs)
     if len(met) < HELD_NEEDED or len(missed) < HELD_NEEDED:
         return "not enough past answers to test on"
@@ -781,11 +784,11 @@ def _replay(vault, cases, grades, inbox, complete_fn, text):
     fixed = 0
     plain_missed = False
     passed = True
-    for call, points, outcome in sources:
+    for call, points, outcome, point in sources:
         plain = _grade_one(call, complete_fn, before)
         ruled = _grade_one(call, complete_fn, after)
-        plain_ok = _matches(plain, points, outcome)
-        rule_ok = _matches(ruled, points, outcome)
+        plain_ok = _reaches(plain, points, outcome, point)
+        rule_ok = _reaches(ruled, points, outcome, point)
         if not plain_ok:
             plain_missed = True
             if rule_ok:

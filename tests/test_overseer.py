@@ -715,3 +715,11 @@ class CarryOverTest(unittest.TestCase):
             self.assertIn("KEEP-THIS-ACCEPTED-RULE", prompt)
         self.assertEqual([r["status"] for r in overseer.read_rules(self.vault) if r["id"] != "t-aaaaaaaaaaaa"],
                          ["proposed"])
+
+    def test_a_right_idea_source_is_fixed_by_its_judged_point_alone(self):
+        grades = [lesson("g1", "a1", stamp(0))] + [g for g in dispute_grades() if g["id"].startswith("h")]
+        case = overseer._case("grading:right_idea_other_words", "g1", None, "sp-01#1", "q", point="1a")
+        fake = Fake(grade=replay_grade({"1a": False, "1b": True}, {"1a": True, "1b": False}))
+        replay, passed = overseer._replay(self.vault, [case], grades, [entry(n) for n in ANSWERS], fake, GOOD_TEXT)
+        self.assertTrue(passed)
+        self.assertEqual(replay["fixed"], 1)
