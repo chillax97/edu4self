@@ -481,13 +481,12 @@ def _note_reasons(data, texts):
     if not isinstance(examples, list) or len(examples) != NOTE_EXAMPLES:
         reasons.append("examples must list exactly %d quotes" % NOTE_EXAMPLES)
     else:
-        for example in examples:
-            if not isinstance(example, str) or not example.strip():
-                reasons.append("each example must be a non-empty quote")
-                break
-            if not any(example in text for text in texts):
-                reasons.append("each example must be an exact part of one of the records")
-                break
+        if not all(isinstance(example, str) and example.strip() for example in examples):
+            reasons.append("each example must be a non-empty quote")
+        elif not all(any(example in text for text in texts) for example in examples):
+            reasons.append("each example must be an exact part of one of the records")
+        elif len({next(i for i, text in enumerate(texts) if example in text) for example in examples}) < NOTE_EXAMPLES:
+            reasons.append("the examples must quote three different records")
     if not isinstance(change, str) or not change.strip():
         reasons.append("change must be a non-empty sentence")
     return reasons

@@ -179,10 +179,22 @@ def question_spec(schema):
     return number, point_ids
 
 
-def note_reply(schema, text):
+def note_reply(schema, text, prompt=""):
     properties = (schema or {}).get("properties") or {}
-    out = {name: text for name, value in properties.items()
-           if isinstance(value, dict) and value.get("type") == "string"}
+    records = [line[2:] for line in prompt.splitlines() if line.startswith("- ")]
+    quotes = []
+    for line in text.splitlines():
+        line = line.strip().lstrip("-#* ").strip()
+        if line and line not in quotes and any(line in record for record in records):
+            quotes.append(line)
+    out = {}
+    for name, value in properties.items():
+        if not isinstance(value, dict):
+            continue
+        if value.get("type") == "string":
+            out[name] = text
+        elif value.get("type") == "array" and (value.get("items") or {}).get("type") == "string":
+            out[name] = quotes
     return out or {"text": text}
 
 
@@ -243,7 +255,7 @@ class Model:
         if self.notes:
             text = self.notes[min(self.note_index, len(self.notes) - 1)]
         self.note_index += 1
-        return note_reply(schema, text)
+        return note_reply(schema, text, prompt)
 
 
 def make_graph():
