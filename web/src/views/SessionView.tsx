@@ -1,8 +1,10 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { getUnit } from "../api";
+import { Details } from "../components/Details";
 import { LessonFrame } from "../components/LessonFrame";
 import { TutorSuggestedCard } from "../components/TutorCards";
 import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
+import { gradingNotices } from "../grading";
 import { layoutSkillDag } from "../layoutGraph";
 import { minutesOn, openingTab, todayLine } from "../today";
 import { ProduceForm, hintsFor, labelsFor } from "../components/ProduceForm";
@@ -511,6 +513,13 @@ export function SessionView({
           )}
         </p>
       )}
+
+      {gradingNotices(data.grading).map((notice) => (
+        <div className="stack" key={notice.key} data-testid={`grading-notice-${notice.key}`}>
+          <p className="unproven-status">{notice.text}</p>
+          <Details lines={notice.lines} testId={`grading-${notice.key}-details`} />
+        </div>
+      ))}
 
       {coachShown && coach !== undefined && (
         <section className="coach-note" data-testid="coach-note">
