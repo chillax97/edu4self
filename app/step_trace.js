@@ -648,6 +648,11 @@
         var text = toValues[0] === null || toValues[0] === undefined ? '' : String(toValues[0]);
         flights.push(self.flyToken(text, rectUnion(fromCells), rectUnion(toCells), 400, gen, 0));
       }
+      if (move.kind === 'move') {
+        fromCells.forEach(function (cell) {
+          self.setCellValue(cell, null);
+        });
+      }
       return Promise.all(flights).then(function (results) {
         if (gen !== self.gen) return;
         for (var r = 0; r < results.length; r++) {
