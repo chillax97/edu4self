@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { postGrade, postInbox } from "../api";
 import { clearDraft, readDraft, writeDraft } from "../drafts";
+import { gradeFailure, plainFailure } from "../grading";
+import type { Failure } from "../grading";
 import type { GradeRecord, RecallMissing, RecallQuestion, StatePayload, Topic } from "../types";
+import { FailureNotice } from "./Details";
 import { GradeChecklist, VerdictBanner } from "./GradeChecklist";
 import { TeachBlock } from "./TeachBlock";
 
@@ -37,7 +40,7 @@ export function RecallMode({
   });
   const [grading, setGrading] = useState(false);
   const [grades, setGrades] = useState<GradeRecord[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const [requested, setRequested] = useState<Set<string>>(new Set());
 
   function questionTopic(question: RecallQuestion): string {
@@ -81,7 +84,7 @@ export function RecallMode({
       }
     }
     if (submitted.length === 0) {
-      setError("Answer at least one question.");
+      setError(plainFailure("Answer at least one question."));
       return;
     }
     setGrading(true);
@@ -100,7 +103,7 @@ export function RecallMode({
         });
         const response = await postGrade(receipt.id);
         if (response.ok === false) {
-          setError(response.message);
+          setError(plainFailure(response.message));
           onRefresh();
           return;
         }
@@ -114,7 +117,7 @@ export function RecallMode({
       }
       onRefresh();
     } catch (err) {
-      setError(errorText(err));
+      setError(gradeFailure(err));
     } finally {
       setGrading(false);
     }
@@ -132,7 +135,7 @@ export function RecallMode({
       setRequested((current) => new Set(current).add(`${item.topic}\u0000${item.skill}`));
       onRefresh();
     } catch (err) {
-      setError(errorText(err));
+      setError(plainFailure(errorText(err)));
     }
   }
 
@@ -179,7 +182,7 @@ export function RecallMode({
             </button>
           </div>
         )}
-        {error !== null && <p className="pill pill-error">{error}</p>}
+        {error !== null && <FailureNotice failure={error} testId="recall-failure" />}
         {grades.map((grade) => (
           <div className="stack" data-testid="grade-result" key={grade.id}>
             <VerdictBanner grade={grade} />

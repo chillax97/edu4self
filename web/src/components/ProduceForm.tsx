@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { getAttempts, getHints, postGrade, postHint, postInbox, postQuestionHint, postSocratic } from "../api";
 import { evalCalcExpr } from "../checks";
 import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
+import { gradeFailure, plainFailure } from "../grading";
+import type { Failure } from "../grading";
 import { hintFallbackText, hintMode, hintResponseText } from "../hint";
 import { unprovenPrompt, waitingLine } from "../readiness";
 import type { NextAction } from "../readiness";
@@ -18,6 +20,7 @@ import type {
   SubmitSpec,
   TaskKind,
 } from "../types";
+import { FailureNotice } from "./Details";
 import { ExerciseTrace } from "./ExerciseTrace";
 import { GradeChecklist } from "./GradeChecklist";
 import { TeachBlock } from "./TeachBlock";
@@ -232,7 +235,7 @@ export function FollowUpCard({
 }) {
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
 
   async function submit() {
     if (attemptId === null || reply.trim().length === 0) return;
@@ -249,7 +252,7 @@ export function FollowUpCard({
       onAttempt(receipt.id);
       const response = await postGrade(receipt.id);
       if (response.ok === false) {
-        setError(response.message);
+        setError(plainFailure(response.message));
         onRefresh();
         return;
       }
@@ -259,7 +262,7 @@ export function FollowUpCard({
       setReply("");
       onRefresh();
     } catch (err) {
-      setError(errorText(err));
+      setError(gradeFailure(err));
     } finally {
       setBusy(false);
     }
@@ -290,7 +293,7 @@ export function FollowUpCard({
             {busy ? "Sending…" : "Submit follow-up"}
           </button>
         </div>
-        {error !== null && <p className="pill pill-error">{error}</p>}
+        {error !== null && <FailureNotice failure={error} testId="followup-failure" />}
       </div>
     </div>
   );
@@ -601,7 +604,7 @@ export function ProduceForm({
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [grade, setGrade] = useState<GradeRecord | null>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
 
   const showHonor = HONOR_KINDS.has(kind);
 
@@ -654,7 +657,7 @@ export function ProduceForm({
     if (calcExpr.trim().length === 0) return;
     const result = evalCalcExpr(calcExpr);
     if (result === null) {
-      setError("That expression could not be evaluated.");
+      setError(plainFailure("That expression could not be evaluated."));
       return;
     }
     setCalc((current) => [...current, { expr: calcExpr, result }]);
@@ -665,7 +668,7 @@ export function ProduceForm({
   async function gradeAttempt(id: string) {
     const response = await postGrade(id);
     if (response.ok === false) {
-      setError(response.message);
+      setError(plainFailure(response.message));
       setPending(false);
       onRefresh();
       return;
@@ -686,7 +689,7 @@ export function ProduceForm({
     const fields = buildAnswerFields(labels, answers);
     const hasAnswer = Object.values(fields).some((value) => value.trim().length > 0);
     if (!hasAnswer) {
-      setError("Write an answer before checking.");
+      setError(plainFailure("Write an answer before checking."));
       return;
     }
     setGrading(true);
@@ -708,7 +711,7 @@ export function ProduceForm({
       setAttemptId(receipt.id);
       await gradeAttempt(receipt.id);
     } catch (err) {
-      setError(errorText(err));
+      setError(gradeFailure(err));
     } finally {
       setGrading(false);
     }
@@ -866,7 +869,7 @@ export function ProduceForm({
             </div>
           )}
           {exercise !== null && <ExercisePanel task={task} />}
-          {error !== null && <p className="pill pill-error">{error}</p>}
+          {error !== null && <FailureNotice failure={error} testId="grade-failure" />}
           <div className="row">
             <button
               className="btn btn-primary"
