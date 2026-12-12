@@ -124,7 +124,9 @@ def unit_paths(vault):
 
 
 def change_stamp_paths(vault):
-    paths = [vault.state, vault.inbox, vault.blocks, vault.config, vault.grades, vault.grading]
+    paths = [vault.state, vault.inbox, vault.blocks, vault.config, vault.grades, vault.grading,
+             os.path.join(vault.system, "overseer", "rules.json"),
+             os.path.join(vault.system, "overseer", "reviews.jsonl")]
     try:
         paths += [os.path.join(vault.grading, name) for name in sorted(os.listdir(vault.grading))]
     except OSError:

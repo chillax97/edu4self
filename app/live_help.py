@@ -204,7 +204,15 @@ def _cached_hint(vault, topic, task_id, n, key_hash):
     return None
 
 
-def _hint_prompt(topic, task_id, n, label, lesson_text, profile_text):
+def _rule_texts(vault):
+    try:
+        import overseer
+        return overseer.active_texts(vault, "hints")
+    except Exception:
+        return []
+
+
+def _hint_prompt(topic, task_id, n, label, lesson_text, profile_text, rules=None):
     parts = [
         "You are the edu4self tutor. The learner is answering a question and asked for a hint.",
         "Task: %s (topic %s)" % (task_id, topic),
@@ -218,6 +226,9 @@ def _hint_prompt(topic, task_id, n, label, lesson_text, profile_text):
     parts.append("Write one or two sentences, at most 280 characters, that help this learner make a start.")
     parts.append("Point at what to look for, or which part of the lesson to bring to mind. Never state or paraphrase the answer, and never copy the lesson's sentences. The learner still does the thinking.")
     parts.extend(grader.WRITING_RULES)
+    if rules:
+        parts.append(grader.RULES_LINE)
+        parts.extend("- " + str(rule) for rule in rules)
     parts.append('Return ONLY a JSON object with "hint".')
     return "\n".join(parts)
 
@@ -259,6 +270,7 @@ def hint(vault, topic, task_id, n, cfg, complete=None, now=None):
         "source": fallback,
         "check": None,
         "rejected": None,
+        "rejected_text": None,
     }
     if not ready or section is None:
         _append(vault, HINT_LOG, record)
@@ -273,7 +285,8 @@ def hint(vault, topic, task_id, n, cfg, complete=None, now=None):
     complete_fn = complete or (lambda prompt, schema: llm.complete_json(provider, prompt, schema, model=model))
     label = _question_label(vault, task, n)
     lesson_text = grader._lesson_text(vault, task) if task is not None else ""
-    prompt = _hint_prompt(topic, task_id, n, label, lesson_text, _profile_text(vault))
+    prompt = _hint_prompt(topic, task_id, n, label, lesson_text, _profile_text(vault),
+                          rules=_rule_texts(vault))
     text = ""
     rejected = None
     try:
@@ -307,7 +320,7 @@ def hint(vault, topic, task_id, n, cfg, complete=None, now=None):
         record.update(text=text, source="personal", check=check)
         _append(vault, HINT_LOG, record)
         return {"text": text, "source": "personal"}
-    record.update(check=check, rejected=rejected)
+    record.update(check=check, rejected=rejected, rejected_text=text or None)
     _append(vault, HINT_LOG, record)
     return {"text": static or "", "source": fallback}
 

@@ -352,6 +352,8 @@ WRITING_RULES = [
     "- Never show point ids such as 4a or 2c, and never say \"section\". Say \"question 4\" and name the point in words.",
 ]
 
+RULES_LINE = "Rules the learner accepted for their tutor:"
+
 OPEN_RULES = [
     "- An open section has no single right answer. Its Criteria are qualities a good answer has, and its Reference lists facts the answer may draw on; the learner may know more than the Reference.",
     "- In an open section, judge each criterion with judgment: any sound route, reason or example meets it, including ones the Reference does not mention. Never set a criterion false because the answer took a different route than the Reference.",
@@ -361,7 +363,7 @@ OPEN_RULES = [
 
 
 def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_reasons=None,
-                        recall_map=None, numbers=None, lesson_text=None):
+                        recall_map=None, numbers=None, lesson_text=None, rules=None):
     kind = entry.get("kind")
     fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
     if numbers is not None:
@@ -449,6 +451,9 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     if retry_reasons:
         parts.append("Your previous JSON was rejected for these reasons — fix them and return ONLY valid JSON:\n- "
                      + "\n- ".join(str(reason) for reason in retry_reasons))
+    if rules:
+        parts.append(RULES_LINE)
+        parts.extend("- " + str(rule) for rule in rules)
     return "\n".join(parts)
 
 
@@ -669,15 +674,28 @@ def _now(task):
     task()
 
 
-def _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now):
-    if not isinstance(entry, dict) or entry.get("kind") not in ("answers", "done"):
-        return
+def _active_rules(vault):
     try:
-        learner.after_grade(vault, entry, event, lesson_text, complete=complete_fn,
-                            provider=provider, model=model, env=env, now=now)
+        import overseer
+        return overseer.active_texts(vault, "grading")
+    except Exception:
+        return []
+
+
+def _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now, cfg):
+    if isinstance(entry, dict) and entry.get("kind") in ("answers", "done"):
+        try:
+            learner.after_grade(vault, entry, event, lesson_text, complete=complete_fn,
+                                provider=provider, model=model, env=env, now=now)
+        except Exception as exc:
+            if sys.stderr is not None:
+                sys.stderr.write("learner update failed: %s\n" % exc)
+    try:
+        import overseer
+        overseer.review_if_due(vault, cfg, env=env, now=now)
     except Exception as exc:
         if sys.stderr is not None:
-            sys.stderr.write("learner update failed: %s\n" % exc)
+            sys.stderr.write("tutor review failed: %s\n" % exc)
 
 
 def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, later=None):
@@ -775,11 +793,12 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
     lesson_text = _lesson_text(vault, task_obj) if kind in ("answers", "done") else ""
     schema = _grade_schema(kind, needed, recall_items if kind == "recall" else None)
     last_reasons = []
+    rule_texts = _active_rules(vault)
     for attempt in range(2):
         prompt = _build_grade_prompt(entry, key_text, trace_text, original_ctx=original_ctx,
                                      retry_reasons=last_reasons if attempt else None, recall_map=recall_map,
                                      numbers=needed_numbers if reused else None,
-                                     lesson_text=lesson_text)
+                                     lesson_text=lesson_text, rules=rule_texts)
         try:
             result = complete_fn(prompt, schema)
         except llm.LlmError as exc:
@@ -798,7 +817,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
             request.pop("follow_up", None)
         event, reasons = evidence.record_grade(vault, request, now)
         if not reasons:
-            (later or _now)(lambda: _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now))
+            (later or _now)(lambda: _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now, cfg))
             updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
             projection = progress.project(state, content_map, inbox, updated, now)
             return {"grade": event, "progress": projection}
@@ -807,7 +826,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
             request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model)
             event, reasons = evidence.record_grade(vault, request, now)
             if not reasons:
-                (later or _now)(lambda: _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now))
+                (later or _now)(lambda: _learn(vault, entry, event, lesson_text, complete_fn, provider, model, env, now, cfg))
                 updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
                 projection = progress.project(state, content_map, inbox, updated, now)
                 return {"grade": event, "progress": projection}

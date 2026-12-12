@@ -38,6 +38,7 @@ import learner
 import live_help
 import llm
 import migrate
+import overseer
 import progress
 import state_view
 import submissions
@@ -347,6 +348,9 @@ class Handler(BaseHTTPRequestHandler):
     def get_profile(self, parsed, body, state, task):
         return self.send_json(200, learner.profile_payload(self.server.vault.root))
 
+    def get_tutor(self, parsed, body, state, task):
+        return self.send_json(200, overseer.tutor_payload(self.server.vault.root))
+
     # POST handlers
     def post_config(self, parsed, body, state, task):
         """Save settings. {"reset": true} goes back to the defaults."""
@@ -461,6 +465,22 @@ class Handler(BaseHTTPRequestHandler):
                                                      "kind": "withdraw", "ref": ref})
         return self.send_json(200, {"ok": True})
 
+    def post_tutor_decide(self, parsed, body, state, task):
+        try:
+            rule = overseer.decide(self.server.vault.root, body.get("id"), body.get("decision"),
+                                   now=datetime.now().astimezone())
+        except overseer.OverseerError as exc:
+            return self.send_json(exc.code, {"error": str(exc)})
+        return self.send_json(200, {"ok": True, "rule": rule})
+
+    def post_tutor_remove(self, parsed, body, state, task):
+        try:
+            rule = overseer.remove(self.server.vault.root, body.get("id"),
+                                   now=datetime.now().astimezone())
+        except overseer.OverseerError as exc:
+            return self.send_json(exc.code, {"error": str(exc)})
+        return self.send_json(200, {"ok": True, "rule": rule})
+
     def post_blocks(self, parsed, body, state, task):
         try:
             entry = submissions.clean_block(self.server.vault, body)
@@ -500,6 +520,7 @@ GET_ROUTES = {
     "/api/health": (Handler.get_health, False, False),
     "/api/config": (Handler.get_config, False, False),
     "/api/profile": (Handler.get_profile, False, False),
+    "/api/tutor": (Handler.get_tutor, False, False),
 }
 
 POST_ROUTES = {
@@ -512,6 +533,8 @@ POST_ROUTES = {
     "/api/inbox": (Handler.post_inbox, True, False),
     "/api/withdraw": (Handler.post_withdraw, True, False),
     "/api/blocks": (Handler.post_blocks, True, False),
+    "/api/tutor/decide": (Handler.post_tutor_decide, False, False),
+    "/api/tutor/remove": (Handler.post_tutor_remove, False, False),
     "/api/grade": (Handler.post_grade, False, False),
     "/api/socratic": (Handler.post_socratic, False, False),
     "/api/question-hint": (Handler.post_question_hint, True, True),
