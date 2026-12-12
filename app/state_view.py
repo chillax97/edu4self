@@ -34,6 +34,10 @@ def unit_payload(vault, state, task_id):
     topic, task = find_task_topic(state, task_id)
     if task is None:
         return 404, {"error": "task not found"}
+    held = progress.gate_holds(vault.root)
+    if task_id in held:
+        return 409, {"error": "This lesson didn't pass its checks. Ask your tutor to fix it.",
+                     "problems": held[task_id]}
     rel = task.get("unit")
     if "unit" in task and rel is not None:
         try:
@@ -73,8 +77,12 @@ def project_state(vault, state, now):
     except content.ContentError:
         loaded = {}
     grades = read_jsonl(vault.grades)
-    projection = progress.envelope(state, loaded, vault.inbox_entries(), grades, now)
-    return progress.view(state, grades, projection, disputes.read(vault.root)), projection
+    entries = vault.inbox_entries()
+    held = progress.gate_holds(vault.root)
+    projection = progress.envelope(state, loaded, entries, grades, now, held=held)
+    view = progress.view(state, grades, projection, disputes.read(vault.root),
+                         content_map=loaded, vault_root=vault.root, held=held, inbox=entries)
+    return view, projection
 
 
 def load_view(vault):
@@ -133,6 +141,11 @@ def change_stamp_paths(vault):
              os.path.join(vault.system, "overseer", "reviews.jsonl")]
     try:
         paths += [os.path.join(vault.grading, name) for name in sorted(os.listdir(vault.grading))]
+    except OSError:
+        pass
+    try:
+        gate = os.path.join(vault.system, "gate")
+        paths += [os.path.join(gate, name) for name in sorted(os.listdir(gate))]
     except OSError:
         pass
     return paths + keys_and_graphs(vault) + unit_paths(vault)

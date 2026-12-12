@@ -1,3 +1,5 @@
+import json
+import os
 import re
 from collections import namedtuple
 from datetime import datetime, timedelta
@@ -62,7 +64,33 @@ def _counted_missed_skills(grades, tid, queue):
     return missed
 
 
-def _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz):
+def gate_holds(root):
+    folder = os.path.join(root, "_system", "gate")
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return {}
+    holds = {}
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                record = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict) or record.get("status") != "fail":
+            continue
+        task_id = record.get("task")
+        if not isinstance(task_id, str) or not task_id:
+            task_id = name[:-5]
+        problems = record.get("problems")
+        holds[task_id] = [p for p in problems if isinstance(p, str)] \
+            if isinstance(problems, list) else []
+    return holds
+
+
+def _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz, held=None):
     skills = [s for s in graph.skills if not s.retired]
     by_id = {s.id: s for s in skills}
     queue = {}
@@ -143,7 +171,9 @@ def _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz):
                 if skill.id in missed and entries[skill.id]["level"] < 2
                 and not entries[skill.id]["skipped"]]
     projection = {"skills": entries, "regions": regions, "tasks": tasks, "unproven": unproven}
-    unpassed = [task_id for task_id, task in tasks.items() if not task["passed"]]
+    held = held or {}
+    unpassed = [task_id for task_id, task in tasks.items()
+                if not task["passed"] and task_id not in held]
     if unpassed and not any(tasks[task_id]["ready"] for task_id in unpassed):
         blocked = set()
         for task_id in unpassed:
@@ -152,7 +182,7 @@ def _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz):
     return projection
 
 
-def project(state, content, inbox, grades, now, topic: Optional[str] = None) -> dict:
+def project(state, content, inbox, grades, now, topic: Optional[str] = None, held=None) -> dict:
     now_day = now.timestamp() / mastery.DAY_SECONDS
     tz = now.tzinfo
     skips = {(entry.get("topic"), entry.get("skill")) for entry in inbox or []
@@ -174,7 +204,8 @@ def project(state, content, inbox, grades, now, topic: Optional[str] = None) -> 
         if graph is None:
             unlinked.append("topic %s has no graph.json" % tid)
             continue
-        topics_out[tid] = _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz)
+        topics_out[tid] = _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz,
+                                            held)
 
     today = _date(now_day, tz)
     recall_due = []
@@ -186,10 +217,11 @@ def project(state, content, inbox, grades, now, topic: Optional[str] = None) -> 
     return {"topics": topics_out, "recall_due": recall_due, "unlinked": unlinked}
 
 
-def envelope(state, content_map, inbox, grades, now, topic: Optional[str] = None) -> dict:
+def envelope(state, content_map, inbox, grades, now, topic: Optional[str] = None,
+             held=None) -> dict:
     out = {"schema": 1, "computed": now.isoformat(),
            "model": {"name": "memory-v1", "bar": mastery.BAR, "learned_bar": mastery.LEARNED_BAR}}
-    out.update(project(state, content_map, inbox, grades, now, topic))
+    out.update(project(state, content_map, inbox, grades, now, topic, held))
     return out
 
 
@@ -225,8 +257,79 @@ def _grade_item(grade, tasks, disputes=None):
     return item
 
 
-def view(state, grades, projection, disputes=None) -> dict:
+def _vault_file(root, rel):
+    if not isinstance(rel, str) or not rel:
+        return False
+    clean = rel.split("#")[0].split("?")[0]
+    parts = [part for part in clean.split("/") if part]
+    if parts and parts[0] == "vault":
+        parts = parts[1:]
+    if not parts or any(part.startswith(".") for part in parts):
+        return False
+    target = os.path.realpath(os.path.join(root, *parts))
+    if not target.startswith(os.path.realpath(root) + os.sep):
+        return False
+    return os.path.isfile(target)
+
+
+def _task_skill_ids(tc, task, root):
+    skills = list(content.task_skills(tc, task["id"])) if tc is not None else []
+    rel = task.get("unit")
+    if isinstance(rel, str) and rel:
+        try:
+            unit = content.load_unit(root, rel)
+        except (content.ContentError, OSError):
+            unit = {}
+        values = unit.get("skills")
+        if isinstance(values, list):
+            skills.extend(skill for skill in values if isinstance(skill, str))
+        single = unit.get("skill")
+        if isinstance(single, str):
+            skills.append(single)
+    return skills
+
+
+def _unlock_names(task, tc, root, topic_path, active, levels):
+    if task.get("kind") != "lesson" or not isinstance(task.get("id"), str) \
+            or not isinstance(topic_path, str):
+        return None
+    own = []
+    for skill_id in _task_skill_ids(tc, task, root):
+        if skill_id in active and skill_id not in own:
+            own.append(skill_id)
+    requires = []
+    for skill_id in own:
+        for required in active[skill_id].requires:
+            if required not in requires:
+                requires.append(required)
+    if not requires:
+        return None
+    for required in requires:
+        entry = levels.get(required)
+        if entry is not None and not (entry.get("level", 0) >= 2 or entry.get("skipped")):
+            return None
+    parts = [part for part in topic_path.split("/") if part]
+    if not os.path.isfile(os.path.join(root, "_system", "keys", *parts, task["id"] + ".md")):
+        return None
+    href = task.get("href")
+    unit = task.get("unit")
+    if not ((isinstance(href, str) and _vault_file(root, href))
+            or (isinstance(unit, str) and _vault_file(root, unit))):
+        return None
+    names = []
+    for required in requires:
+        name = active[required].name if required in active else required
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def view(state, grades, projection, disputes=None, content_map=None, vault_root=None,
+         held=None, inbox=None) -> dict:
     grades = grades or []
+    held = held or {}
+    submitted = {(entry.get("topic"), entry.get("task")) for entry in inbox or []
+                 if isinstance(entry, dict) and entry.get("kind") != "withdraw"}
     legacy_topic = {}
     legacy_by_topic = {}
     grade_tasks = set()
@@ -254,6 +357,13 @@ def view(state, grades, projection, disputes=None) -> dict:
         projection_topic = (projection.get("topics") or {}).get(tid) or {}
         passed = {task_id for task_id, task in (projection_topic.get("tasks") or {}).items()
                   if task.get("passed")}
+        tc = content_map.get(tid) if isinstance(content_map, dict) else None
+        if tc is None and isinstance(content_map, dict) and isinstance(item.get("path"), str):
+            tc = content_map.get(item["path"])
+        active = {s.id: s for s in tc.graph.skills if not s.retired} \
+            if tc is not None and tc.graph is not None else {}
+        levels = projection_topic.get("skills") or {}
+        topic_path = item.get("path")
         old = legacy_topic.get(tid)
         old_done = set(old.get("done") or []) if isinstance(old, dict) else set()
         old_regions = old.get("regions") if isinstance(old, dict) else None
@@ -274,6 +384,15 @@ def view(state, grades, projection, disputes=None) -> dict:
             task_id = task.get("id")
             if task_id in passed or (task_id in old_done and (tid, task_id) not in grade_tasks):
                 out_task["status"] = "done"
+            if out_task.get("status") != "done" and task.get("status") in ("locked", "todo") \
+                    and task_id not in held and vault_root is not None and tc is not None:
+                unlocked = _unlock_names(task, tc, vault_root, topic_path, active, levels)
+                if unlocked is not None:
+                    out_task["status"] = "todo"
+                    if (tid, task_id) not in submitted:
+                        out_task["unlocked"] = unlocked
+            if task_id in held:
+                out_task["held"] = {"problems": held[task_id]}
             queue.append(out_task)
 
         if projection_topic:
