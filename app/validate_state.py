@@ -7,6 +7,7 @@ import html, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import content
+import step_trace
 
 if os.name == "nt":
     for _s in (sys.stdout, sys.stderr):
@@ -37,6 +38,37 @@ def _plain(text):
 
 EXERCISES = re.compile(r"<ol\b[^>]*\bclass=[\"'][^\"']*\bexercises\b[^\"']*[\"'][^>]*>(.*?)</ol>", re.S | re.I)
 ITEM = re.compile(r"<li\b[^>]*>(.*?)</li>", re.S | re.I)
+
+
+def _page_path(href):
+    if not isinstance(href, str) or not href:
+        return None
+    clean = href.split("#")[0].split("?")[0]
+    parts = [p for p in clean.split("/") if p]
+    if parts and parts[0] == "vault":
+        parts = parts[1:]
+    if not parts or any(p.startswith(".") for p in parts):
+        return None
+    target = os.path.realpath(os.path.join(ROOT, *parts))
+    if not target.startswith(os.path.realpath(ROOT) + os.sep) or not os.path.isfile(target):
+        return None
+    return target
+
+
+def _trace_errors(task_id, href):
+    if not isinstance(href, str) or not href.lower().split("?")[0].split("#")[0].endswith((".html", ".htm")):
+        return
+    path = _page_path(href)
+    if path is None:
+        return
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except (OSError, UnicodeDecodeError):
+        return
+    for index, _start, _end, _trace, problems in step_trace.page_traces(text):
+        for problem in problems:
+            err("task %s page %s trace %d: %s" % (task_id, href, index + 1, problem))
 
 
 def _page_exercises(href):
@@ -122,6 +154,7 @@ for t in s.get("topics", []):
             err("task %s is actionable but has neither href nor submit nor unit" % k)
         if href and href.startswith("/vault/") and not os.path.isfile(os.path.join(ROOT, href[len("/vault/"):])):
             err("task %s href points at a missing file: %s" % (k, href))
+        _trace_errors(k, href)
         unit = task.get("unit")
         if unit is not None:
             parts = unit.split("/") if isinstance(unit, str) else []

@@ -307,3 +307,45 @@ QUIZ_SHUFFLE = (b'<script data-edu-shuffle>document.addEventListener("DOMContent
 def with_quiz_shuffle(page):
     i = page.lower().find(b"</head>")
     return page[:i] + QUIZ_SHUFFLE + page[i:] if i >= 0 else QUIZ_SHUFFLE + page
+
+
+_STEP_TRACE_ASSETS = None
+
+
+def _step_trace_assets():
+    global _STEP_TRACE_ASSETS
+    if _STEP_TRACE_ASSETS is None:
+        base = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(base, "step_trace.css"), encoding="utf-8") as fh:
+            css = fh.read()
+        with open(os.path.join(base, "step_trace.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        _STEP_TRACE_ASSETS = ('<style data-edu-step-trace>' + css + "</style>",
+                              '<script data-edu-step-trace>' + js + "</script>")
+    return _STEP_TRACE_ASSETS
+
+
+def with_traces(page):
+    import step_trace as step_trace_module
+    text = page.decode("utf-8", "surrogateescape")
+    items = step_trace_module.page_traces(text)
+    if not items:
+        return page
+    for _index, start, end, trace, problems in reversed(items):
+        if start is None or end is None:
+            continue
+        value = {"error": problems}
+        if trace is not None:
+            try:
+                value = step_trace_module.compile_ops(trace)
+            except ValueError:
+                value = {"error": problems or ["Trace: it could not be compiled"]}
+        text = text[:start] + step_trace_module.dumps(value) + text[end:]
+    style, script = _step_trace_assets()
+    injection = (style + script).encode("utf-8")
+    i = text.lower().find("</head>")
+    if i >= 0:
+        text = text[:i] + injection.decode("utf-8") + text[i:]
+    else:
+        text = injection.decode("utf-8") + text
+    return text.encode("utf-8", "surrogateescape")

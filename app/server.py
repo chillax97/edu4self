@@ -248,6 +248,7 @@ class Handler(BaseHTTPRequestHandler):
         if target.endswith((".html", ".htm")):
             with open(target, "rb") as fh:
                 page = vault_pages.with_quiz_shuffle(fh.read())
+            page = vault_pages.with_traces(page)
             if embed:
                 page = vault_pages.with_height_report(page)
                 if task:
