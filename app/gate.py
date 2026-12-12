@@ -11,6 +11,7 @@ from datetime import datetime
 import content
 import grader
 import llm
+import step_trace
 
 TIMEOUT = 30
 AUDIT_RUNS = 3
@@ -469,6 +470,21 @@ def _lesson_page_path(vault, href):
     return target
 
 
+def step_trace_check(vault, task):
+    task = task if isinstance(task, dict) else {}
+    path = _lesson_page_path(vault, task.get("href"))
+    if path is None or not path.lower().endswith((".html", ".htm")):
+        return {"problems": []}
+    raw = _read_text_file(path)
+    if not raw:
+        return {"problems": []}
+    problems = []
+    for index, _start, _end, _trace, found in step_trace.page_traces(raw):
+        for problem in found:
+            problems.append("trace %d: %s" % (index + 1, problem))
+    return {"problems": problems}
+
+
 def _strip_exercises(text):
     out = []
     pos = 0
@@ -493,6 +509,8 @@ def _strip_exercises(text):
 
 
 def _html_text(text):
+    for start, end, figure in reversed(step_trace.figure_texts(text)):
+        text = text[:start] + html.escape(figure) + text[end:]
     text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text)
     text = _strip_exercises(text)
     text = re.sub(r"(?s)<[^>]+>", " ", text)
@@ -822,9 +840,11 @@ def gate_task(vault, task_id, cfg, complete=None):
     if task_id and os.path.isfile(_key_path(vault, task_id)):
         key_audit_result = key_audit(vault, task, cfg, complete=complete)
     taught_audit_result = taught_audit(vault, task, cfg, complete=complete)
+    step_trace_result = step_trace_check(vault, task)
     problems = list((exercise or {}).get("problems") or [])
     problems += list((key_audit_result or {}).get("problems") or [])
     problems += list((taught_audit_result or {}).get("problems") or [])
+    problems += list(step_trace_result["problems"])
     notes = list((key_audit_result or {}).get("notes") or [])
     notes += list((taught_audit_result or {}).get("notes") or [])
     if problems:
@@ -841,6 +861,7 @@ def gate_task(vault, task_id, cfg, complete=None):
         "exercise": exercise,
         "key_audit": key_audit_result,
         "taught_audit": taught_audit_result,
+        "step_trace": step_trace_result,
         "problems": problems,
         "notes": notes,
     }
@@ -872,6 +893,9 @@ def touched_tasks(vault, since, before_ids):
                 rel = task.get("unit")
                 if isinstance(rel, str) and rel:
                     candidates.append(os.path.join(vault, *[p for p in rel.split("/") if p]))
+                page = _lesson_page_path(vault, task.get("href"))
+                if page:
+                    candidates.append(page)
                 exercise = _exercise_folder(vault, task.get("exercise"))
                 if exercise:
                     for root, dirs, files in os.walk(exercise):

@@ -13,6 +13,7 @@ import llm
 import mastery
 import postgrade
 import progress
+import step_trace
 
 SOCRATIC_SCHEMA = {
     "type": "object",
@@ -152,10 +153,26 @@ def _unit_lesson_text(vault, rel):
     return "\n\n".join(parts)[:LESSON_TEXT_CAP]
 
 
+def _trace_text(vault, task):
+    import gate
+    href = task.get("href") if isinstance(task, dict) else None
+    path = gate._lesson_page_path(vault, href)
+    if path is None or not path.lower().endswith((".html", ".htm")):
+        return ""
+    raw = gate._read_text_file(path)
+    if not raw:
+        return ""
+    return " ".join(text for _start, _end, text in step_trace.figure_texts(raw)).strip()
+
+
 def _lesson_text(vault, task):
     import gate
     if isinstance(task, dict) and isinstance(task.get("unit"), str):
-        return _unit_lesson_text(vault, task["unit"])
+        text = _unit_lesson_text(vault, task["unit"])
+        extra = _trace_text(vault, task)
+        if extra:
+            text = text + "\n\n" + extra if text else extra
+        return text[:LESSON_TEXT_CAP]
     href = task.get("href") if isinstance(task, dict) else None
     path = gate._lesson_page_path(vault, href)
     if path is None:
