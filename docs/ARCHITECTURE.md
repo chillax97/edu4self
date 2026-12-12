@@ -52,6 +52,7 @@ _system/hints.jsonl    each hint the learner asked for: personal, static, or non
 _system/explains.jsonl each passage a learner asked to have explained, with the explanation (append-only; engine only)
 _system/profile.json   the learner's known skills, misconceptions, habits and what they said in the intake, each backed by observations (engine only)
 _system/progress.json  the engine's computed levels, due dates, needs and pending attempts (server writes)
+_system/disputes.json  how each disputed grade's regrade went (engine only)
 _system/keepsakes.json trophies won from focus blocks (server only)
 _system/dashboard.json the dashboard's address, for a stuck checker's link (server only)
 _system/keys/          answer keys, <topic>/<task-id>.md (tutor only, never served over HTTP)
@@ -68,7 +69,8 @@ Direct HTTP API keys (optional fallback when no CLI subscription is used) live o
 
 **Single writer per file.** `state.json` (the plan) and `_system/grading/` are written only by the
 tutor. `_system/grades.jsonl`, `_system/observations.jsonl`, `_system/hints.jsonl`,
-`_system/explains.jsonl`, `_system/profile.json` and `_system/progress.json` belong to the engine: the
+`_system/explains.jsonl`, `_system/profile.json`, `_system/progress.json` and `_system/disputes.json`
+belong to the engine: the
 tutor reads them and never writes them.
 `inbox.jsonl` and `blocks.jsonl` are appended only by the server. `config.json` is written by the
 server (from Settings) or by hand. Nothing writes the topic folders except the tutor.

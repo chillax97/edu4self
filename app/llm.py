@@ -317,6 +317,8 @@ def complete_json(provider, prompt, schema, model="", timeout=60, env=None):
                           "session": "api-" + uuid.uuid4().hex[:8]}
 
         raise LlmError("unknown provider: %s" % provider)
+    except subprocess.TimeoutExpired:
+        raise LlmError("the model took too long to answer")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

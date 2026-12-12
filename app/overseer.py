@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 
 import content
+import evidence
 import grader
 import learner
 import live_help
@@ -516,15 +517,7 @@ def _judged_before(vault):
 
 
 def _improved(before, after):
-    old_points = before.get("points") if isinstance(before.get("points"), dict) else {}
-    new_points = after.get("points") if isinstance(after.get("points"), dict) else {}
-    met_before = sum(1 for value in old_points.values() if value is True)
-    met_after = sum(1 for value in new_points.values() if value is True)
-    old_errors = before.get("errors") if isinstance(before.get("errors"), list) else []
-    new_errors = after.get("errors") if isinstance(after.get("errors"), list) else []
-    return (met_after > met_before
-            or (before.get("outcome") == "missed" and after.get("outcome") == "met")
-            or len(new_errors) < len(old_errors))
+    return evidence.improved(before, after)
 
 
 def _dispute_cases(grades):

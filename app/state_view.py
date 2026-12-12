@@ -6,6 +6,7 @@ from datetime import datetime
 
 import config
 import content
+import disputes
 import evidence
 import keepsakes
 import progress
@@ -72,7 +73,7 @@ def project_state(vault, state, now):
         loaded = {}
     grades = read_jsonl(vault.grades)
     projection = progress.envelope(state, loaded, vault.inbox_entries(), grades, now)
-    return progress.view(state, grades, projection), projection
+    return progress.view(state, grades, projection, disputes.read(vault.root)), projection
 
 
 def load_view(vault):
@@ -125,6 +126,7 @@ def unit_paths(vault):
 
 def change_stamp_paths(vault):
     paths = [vault.state, vault.inbox, vault.blocks, vault.config, vault.grades, vault.grading,
+             os.path.join(vault.system, "disputes.json"),
              os.path.join(vault.system, "overseer", "rules.json"),
              os.path.join(vault.system, "overseer", "reviews.jsonl")]
     try:

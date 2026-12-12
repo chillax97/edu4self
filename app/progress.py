@@ -193,7 +193,18 @@ def envelope(state, content_map, inbox, grades, now, topic: Optional[str] = None
     return out
 
 
-def _grade_item(grade, tasks):
+def _dispute_state(item, grade, disputes):
+    regrade_of = grade.get("regrade_of")
+    if isinstance(regrade_of, str):
+        item["regrade_of"] = regrade_of
+        disputed = disputes.get(regrade_of)
+    else:
+        disputed = disputes.get(item.get("grade"))
+    if isinstance(disputed, dict) and isinstance(disputed.get("state"), str):
+        item["dispute"] = disputed.get("state")
+
+
+def _grade_item(grade, tasks, disputes=None):
     task = tasks.get(grade.get("task"))
     kind = task.get("kind") if task is not None else "probe"
     if grade.get("kind") == "recall":
@@ -210,10 +221,11 @@ def _grade_item(grade, tasks):
     if isinstance(follow, dict):
         item["follow_up"] = {"q": follow.get("text"), "point": follow.get("point")}
     item["grade"] = grade.get("id")
+    _dispute_state(item, grade, disputes or {})
     return item
 
 
-def view(state, grades, projection) -> dict:
+def view(state, grades, projection, disputes=None) -> dict:
     grades = grades or []
     legacy_topic = {}
     legacy_by_topic = {}
@@ -246,7 +258,7 @@ def view(state, grades, projection) -> dict:
         old_done = set(old.get("done") or []) if isinstance(old, dict) else set()
         old_regions = old.get("regions") if isinstance(old, dict) else None
 
-        entries = [_grade_item(grade, tasks) for grade in mastery.kept_grades(grades, tid)]
+        entries = [_grade_item(grade, tasks, disputes) for grade in mastery.kept_grades(grades, tid)]
         for grade in reversed(legacy_by_topic.get(tid, [])):
             entry = grade.get("entry")
             if isinstance(entry, dict):

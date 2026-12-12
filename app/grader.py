@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 
 import content
+import disputes
 import evidence
 import learner
 import llm
@@ -265,55 +266,55 @@ def _split_completion(result, provider, model):
     return data, {"agent": agent, "model": used, "session": session}
 
 
-def _question_item_schema(qid_key, qid_value, point_ids):
+def _question_item_schema(qid_key, qid_value, point_ids, unsure=True):
     qid_type = "string" if qid_key == "recall" else "integer"
     qid_schema = {"type": qid_type}
     if qid_value is not None:
         qid_schema["enum"] = [qid_value]
-    return {
-        "type": "object",
-        "properties": {
-            qid_key: qid_schema,
-            "points": {
-                "type": "object",
-                "properties": {pid: {"type": "boolean"} for pid in point_ids},
-                "required": list(point_ids),
-                "additionalProperties": False,
-            },
-            "errors": {"type": "array", "items": {"type": "string"}},
-            "unsure": {"type": "boolean"},
-            "missing": {
-                "type": "object",
-                "properties": {pid: {"type": "string"} for pid in point_ids},
-                "additionalProperties": False,
-            },
+    properties = {
+        qid_key: qid_schema,
+        "points": {
+            "type": "object",
+            "properties": {pid: {"type": "boolean"} for pid in point_ids},
+            "required": list(point_ids),
+            "additionalProperties": False,
         },
-        "required": [qid_key, "points", "errors", "unsure"],
-        "additionalProperties": False,
+        "errors": {"type": "array", "items": {"type": "string"}},
+        "missing": {
+            "type": "object",
+            "properties": {pid: {"type": "string"} for pid in point_ids},
+            "additionalProperties": False,
+        },
     }
+    required = [qid_key, "points", "errors"]
+    if unsure:
+        properties["unsure"] = {"type": "boolean"}
+        required.append("unsure")
+    return {"type": "object", "properties": properties, "required": required,
+            "additionalProperties": False}
 
 
-def _grade_schema(kind, sections, recall_items=None):
+def _grade_schema(kind, sections, recall_items=None, regrade=False):
     if kind == "recall":
         items_list = [
-            _question_item_schema("recall", item.get("recall"), item.get("points") or [])
+            _question_item_schema("recall", item.get("recall"), item.get("points") or [], not regrade)
             for item in (recall_items or [])
             if isinstance(item, dict) and isinstance(item.get("recall"), str)
         ]
-        fallback = _question_item_schema("recall", None, [])
+        fallback = _question_item_schema("recall", None, [], not regrade)
     else:
         items_list = [
-            _question_item_schema("n", section.n, getattr(section, "points", ()) or ())
+            _question_item_schema("n", section.n, getattr(section, "points", ()) or (), not regrade)
             for section in (sections or [])
         ]
-        fallback = _question_item_schema("n", None, [])
+        fallback = _question_item_schema("n", None, [], not regrade)
     if not items_list:
         item_schema = fallback
     elif len(items_list) == 1:
         item_schema = items_list[0]
     else:
         item_schema = {"anyOf": items_list}
-    if kind == "answers":
+    if kind == "answers" and not regrade:
         follow_up = {"anyOf": [
             {"type": "null"},
             {"type": "object",
@@ -363,7 +364,7 @@ OPEN_RULES = [
 
 
 def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_reasons=None,
-                        recall_map=None, numbers=None, lesson_text=None, rules=None):
+                        recall_map=None, numbers=None, lesson_text=None, rules=None, regrade=None):
     kind = entry.get("kind")
     fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
     if numbers is not None:
@@ -388,6 +389,8 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
         if shown:
             parts.append("Hints opened: questions %s." % ", ".join(str(n) for n in shown))
             parts.append("A hint explains its question, so opening one never lowers a grade.")
+    if isinstance(regrade, str) and regrade.strip():
+        parts.append("The learner disputes this grade: %s" % regrade.strip())
     if trace_text:
         parts.append("Work record:")
         parts.append(trace_text)
@@ -428,8 +431,11 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     parts.append('- Put every required point id in "points" as true when met and false when not; never add or drop ids.')
     parts.append('- Put every factual error, wrong claim or missing correction in "errors" as a short string; use [] when none.')
     parts.append('- For every point set to false, write "missing": {"<id>": "<one sentence, at most 140 characters, naming what the answer left out or got wrong, phrased so it does not state the answer key\'s content>"}. Example: "You named the two strengths but not which one rereading raises." Never quote the key.')
-    parts.append('- Set "unsure": true ONLY when no required point is missing and no error exists, but one required point is bare, sloppy or unclear. Only an answers attempt may do this.')
-    parts.append('- When "unsure" is true, add "follow_up": {"n": <section number>, "point": "<point id>", "q": "<one targeted question, at most 200 characters>"}. Otherwise set "follow_up": null.')
+    if regrade is None:
+        parts.append('- Set "unsure": true ONLY when no required point is missing and no error exists, but one required point is bare, sloppy or unclear. Only an answers attempt may do this.')
+        parts.append('- When "unsure" is true, add "follow_up": {"n": <section number>, "point": "<point id>", "q": "<one targeted question, at most 200 characters>"}. Otherwise set "follow_up": null.')
+    else:
+        parts.append('- Never set "unsure" and never add a follow_up. Judge every point on the answer as it is.')
     parts.append('- Write "teach" when the learner says they do not understand the question or leaves it blank. It holds the idea in plain words, each term defined, and a worked example on a different case than the question, so the next try is still the learner\'s own. A follow-up reply that leaves any point false always needs "teach". Otherwise set "teach": null.')
     parts.append("- A missing required point, a skipped part or any error is a plain not-yet: unsure false.")
     parts.append("- A follow-up reply, a recall attempt and a done attempt never ask a follow-up.")
@@ -447,7 +453,10 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     else:
         parts.append("Return one question item per section of the answer key, in section order.")
     parts.extend(WRITING_RULES)
-    parts.append('Return ONLY a JSON object with "title" (short), "detail" (short feedback), "teach" (string or null), "questions" and "follow_up".')
+    if regrade is None:
+        parts.append('Return ONLY a JSON object with "title" (short), "detail" (short feedback), "teach" (string or null), "questions" and "follow_up".')
+    else:
+        parts.append('Return ONLY a JSON object with "title" (short), "detail" (short feedback), "teach" (string or null) and "questions".')
     if retry_reasons:
         parts.append("Your previous JSON was rejected for these reasons — fix them and return ONLY valid JSON:\n- "
                      + "\n- ".join(str(reason) for reason in retry_reasons))
@@ -832,6 +841,132 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
                 return {"grade": event, "progress": projection}
         last_reasons = reasons
     raise GraderError(422, "grade rejected", last_reasons)
+
+
+def _dispute_note(inbox, grade_id):
+    for entry in inbox:
+        if isinstance(entry, dict) and entry.get("kind") == "dispute" and entry.get("ref") == grade_id:
+            note = entry.get("note")
+            return note if isinstance(note, str) else ""
+    return ""
+
+
+def _dispute_answered(grades, grade_id):
+    return any(isinstance(line, dict) and line.get("regrade_of") == grade_id for line in grades)
+
+
+def _dispute_won(before, after):
+    old = {item.get("q"): item for item in before.get("questions") or [] if isinstance(item, dict)}
+    for item in after.get("questions") or []:
+        if not isinstance(item, dict):
+            continue
+        previous = old.get(item.get("q"))
+        if previous is not None and evidence.improved(previous, item):
+            return True
+    return False
+
+
+def regrade_dispute(vault, grade_id, cfg, complete=None, now=None, env=None):
+    if not isinstance(grade_id, str) or not grade_id.strip():
+        raise GraderError(400, "missing or invalid grade")
+    now = now or datetime.now().astimezone()
+    cfg = cfg if isinstance(cfg, dict) else {}
+    state = _read_state(vault)
+    inbox = _read_jsonl(os.path.join(vault, "_system", "inbox.jsonl"))
+    grades = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
+    grade = next((line for line in grades if isinstance(line, dict)
+                  and line.get("type") == "grade" and line.get("id") == grade_id), None)
+    if grade is None:
+        raise GraderError(404, "grade not found")
+    entry = _find_entry(inbox, grade.get("attempt"))
+    if entry is None:
+        raise GraderError(404, "attempt not found")
+    kind = entry.get("kind")
+    if kind not in evidence.GRADABLE:
+        raise GraderError(409, "entry is not gradable")
+    provider = llm.resolve_provider(cfg, env=env)
+    if complete is None and provider is None:
+        raise GraderError(503, "no LLM provider is ready")
+    model = _fast_model(cfg, provider)
+    disputes.put(vault, grade_id, "running", None, now)
+    try:
+        content_map = content.load_content(vault, state)
+    except content.ContentError:
+        content_map = {}
+    topic = entry.get("topic")
+    topic_path = _topic_path(state, topic)
+    tc = content_map.get(topic)
+    if tc is None:
+        tc = content_map.get(topic_path)
+    task = entry.get("task") if isinstance(entry.get("task"), str) else ""
+    task_obj = _find_task(state, task)
+    trace_text = _read_trace_summary(vault, task_obj)
+    original_ctx = None
+    recall_map = None
+    recall_items = None
+    if kind == "follow-up":
+        original = _find_entry(inbox, entry.get("ref"))
+        original_grade = _latest_attempt_grade(grades, entry.get("ref"))
+        question = original_grade.get("follow_up") if isinstance(original_grade, dict) else None
+        if not isinstance(original, dict) or not isinstance(question, dict):
+            raise GraderError(409, "entry is not gradable")
+        key_task, number = _split_key(question.get("q"))
+        keys = tc.keys if tc is not None else {}
+        section = _section(keys.get(key_task), number)
+        original_ctx = {"attempt": original, "grade": original_grade, "question": question, "section": section}
+        sections = [section] if section is not None else []
+        key_text = _read_key_text(vault, topic_path, key_task) if key_task else None
+    elif kind == "recall":
+        recall_items, key_text, recall_map = _recall_context(vault, state, tc, entry, topic_path)
+        sections = []
+    else:
+        keys = tc.keys if tc is not None else {}
+        sections = list(keys.get(task, []))
+        key_text = _read_key_text(vault, topic_path, task)
+    basis = _basis(key_text, trace_text)
+    complete_fn = complete or (lambda prompt, body: llm.complete_json(provider, prompt, body, model=model, env=env))
+    lesson_text = _lesson_text(vault, task_obj) if kind in ("answers", "done") else ""
+    schema = _grade_schema(kind, sections, recall_items, regrade=True)
+    rule_texts = _active_rules(vault)
+    note = _dispute_note(inbox, grade_id)
+    session = "regrade-" + uuid.uuid4().hex[:8]
+    last_reasons = []
+    for attempt in range(2):
+        prompt = _build_grade_prompt(entry, key_text, trace_text, original_ctx=original_ctx,
+                                     retry_reasons=last_reasons if attempt else None,
+                                     recall_map=recall_map, lesson_text=lesson_text,
+                                     rules=rule_texts, regrade=note)
+        try:
+            result = complete_fn(prompt, schema)
+        except llm.LlmError as exc:
+            last_reasons = [str(exc)]
+            continue
+        data, grader = _split_completion(result, provider, model)
+        request = dict(data) if isinstance(data, dict) else {}
+        request.pop("follow_up", None)
+        request["attempt"] = entry.get("id")
+        request["grader"] = dict(grader, session=session)
+        request["basis"] = basis
+        request["regrade_of"] = grade_id
+        event, reasons = evidence.record_grade(vault, request, now)
+        if not reasons:
+            outcome = "won" if _dispute_won(grade, event) else "stands"
+            disputes.put(vault, grade_id, outcome, event.get("id"), now)
+            return {"state": outcome, "regrade": event}
+        if _dispute_answered(grades, grade_id) or \
+                "the dispute for grade %s is already answered" % grade_id in reasons:
+            disputes.put(vault, grade_id, "answered", None, now)
+            return {"state": "answered", "regrade": None}
+        if kind in ("answers", "done") and all(
+                reason.startswith("teach is required") for reason in reasons):
+            request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model)
+            event, reasons = evidence.record_grade(vault, request, now)
+            if not reasons:
+                outcome = "won" if _dispute_won(grade, event) else "stands"
+                disputes.put(vault, grade_id, outcome, event.get("id"), now)
+                return {"state": outcome, "regrade": event}
+        last_reasons = reasons
+    raise GraderError(422, "regrade rejected", last_reasons)
 
 
 def socratic_turn(vault, attempt_id, message, history, cfg, complete=None, env=None):

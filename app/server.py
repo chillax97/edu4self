@@ -32,6 +32,7 @@ APP = os.path.dirname(os.path.abspath(__file__))
 DASH = os.path.join(APP, "static")
 sys.path.insert(0, APP)
 import config
+import disputes
 import evidence
 import grader
 import learner
@@ -454,6 +455,10 @@ class Handler(BaseHTTPRequestHandler):
         submissions.append_inbox(self.server.vault, entry)
         if entry.get("kind") == "profile-dispute":
             _in_background(lambda: _update_profile(self.server.vault))
+        if entry.get("kind") == "dispute":
+            disputes.put(self.server.vault.root, entry.get("ref"), "running", None,
+                         datetime.now().astimezone())
+            _in_background(lambda: _regrade(self.server.vault, entry))
         return self.send_json(201, {"ok": True, "id": entry["id"], "ts": entry["ts"]})
 
     def post_withdraw(self, parsed, body, state, task):
@@ -494,6 +499,16 @@ class Handler(BaseHTTPRequestHandler):
 
 def _in_background(task):
     threading.Thread(target=task, daemon=True).start()
+
+
+def _regrade(vault, entry):
+    now = datetime.now().astimezone()
+    try:
+        grader.regrade_dispute(vault.root, entry.get("ref"), config.load_config(vault)[0], now=now)
+    except Exception as exc:
+        disputes.put(vault.root, entry.get("ref"), "failed", None, now)
+        if sys.stderr is not None:
+            sys.stderr.write("regrade failed: %s\n" % exc)
 
 
 def _update_profile(vault):
