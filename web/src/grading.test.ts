@@ -42,7 +42,7 @@ describe("gradingNotices", () => {
     expect(notices).toEqual([
       {
         key: "rejected",
-        text: "2 grade(s) weren't recorded. Your tutor will look at them.",
+        text: "2 grades weren't recorded. Your tutor will look at them.",
         lines: ["a.json: not valid JSON", "b.json: the grade check did not come back"],
       },
     ]);
@@ -51,15 +51,15 @@ describe("gradingNotices", () => {
   it("counts the grades still waiting", () => {
     const notices = gradingNotices({ rejected: {}, waiting: ["b.json", "a.json"] });
     expect(notices).toEqual([
-      { key: "waiting", text: "2 grade(s) waiting to be recorded.", lines: ["a.json", "b.json"] },
+      { key: "waiting", text: "2 grades waiting to be recorded.", lines: ["a.json", "b.json"] },
     ]);
   });
 
   it("shows both lines when some grades were rejected and others wait", () => {
     const notices = gradingNotices({ rejected: { "a.json": ["not valid JSON"] }, waiting: ["b.json"] });
     expect(notices.map((notice) => notice.text)).toEqual([
-      "1 grade(s) weren't recorded. Your tutor will look at them.",
-      "1 grade(s) waiting to be recorded.",
+      "1 grade wasn't recorded. Your tutor will look at it.",
+      "1 grade is waiting to be recorded.",
     ]);
   });
 });

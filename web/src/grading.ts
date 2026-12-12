@@ -32,7 +32,7 @@ export function gradingNotices(grading: GradingState | undefined): GradingNotice
   if (rejected.length > 0) {
     notices.push({
       key: "rejected",
-      text: `${rejected.length} grade(s) weren't recorded. Your tutor will look at them.`,
+      text: rejected.length === 1 ? "1 grade wasn't recorded. Your tutor will look at it." : `${rejected.length} grades weren't recorded. Your tutor will look at them.`,
       lines: rejected.map(([file, reasons]) =>
         reasons.length > 0 ? `${file}: ${reasons.join(", ")}` : file,
       ),
@@ -42,7 +42,7 @@ export function gradingNotices(grading: GradingState | undefined): GradingNotice
   if (waiting.length > 0) {
     notices.push({
       key: "waiting",
-      text: `${waiting.length} grade(s) waiting to be recorded.`,
+      text: waiting.length === 1 ? "1 grade is waiting to be recorded." : `${waiting.length} grades waiting to be recorded.`,
       lines: waiting,
     });
   }

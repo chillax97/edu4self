@@ -264,6 +264,7 @@ def cmd_gate(args):
         try:
             record = gate.gate_task(vault, task_id, cfg)
         except KeyError:
+            failed = True
             print("%s: ERROR: unknown task" % task_id)
             continue
         status = record.get("status")

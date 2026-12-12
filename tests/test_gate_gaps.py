@@ -106,6 +106,11 @@ class GateAuditErrorTests(VaultCase):
         record = read_json(os.path.join(self.vault, "_system", "gate", "gate-w6-error.json"))
         self.assertEqual(record["status"], "error", record)
 
+    def test_gate_cli_fails_for_an_unknown_task(self):
+        result = run_cli(["gate", "--vault", self.vault, "--task", "no-such-task"], self.env)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("unknown task", result.stdout)
+
 
 class GradeRunGateTests(VaultCase):
     def setUp(self):
