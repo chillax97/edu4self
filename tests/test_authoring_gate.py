@@ -516,7 +516,7 @@ class GateCase(unittest.TestCase):
         self.assertEqual(len(later), 1, calls)
         self.assertGreater(later[0], 0)
 
-    def test_13_grade_run_has_no_gate(self):
+    def test_13_grade_run_with_no_changed_files_has_no_gate(self):
         _fake, log = self.make_panel_fake()
         code, payload = llm.author_start({"kind": "grade"})
         self.assertEqual(code, 202, payload)

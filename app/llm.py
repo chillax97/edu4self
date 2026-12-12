@@ -586,7 +586,7 @@ def author_watch(proc, kind, allow_repair=True, since=None, before_ids=None, ext
         lines = [l for l in check.stdout.strip().splitlines() if l.strip()]
         claude_event("check", ("Check OK" if check.returncode == 0 else "Check FAILED: " + " / ".join(lines[-3:])))
     failed = []
-    if kind in ("chat", "topic"):
+    if kind in ("chat", "topic", "grade"):
         failed = _gate_after_run(since, before_ids, extra_tasks)
     with RUN_LOCK:
         repair = False
