@@ -20,11 +20,13 @@ A tutor without a shell can do all of it: every step below is reading and writin
 | `_system/explains.jsonl` | the engine (append-only) | each passage the learner asked to have explained, and the explanation |
 | `_system/profile.json` | the engine | what the learner knows, the misconceptions they still hold, their habits, and what they said about themselves, each built from observations |
 | `_system/progress.json` | the engine | levels, passes, what is due, what is pending, refused requests (section 3) |
+| `_system/overseer/rules.json` | the engine | the rules the learner accepted for their tutor, with their cases (section 8) |
+| `_system/overseer/reviews.jsonl` | the engine (append-only) | each tutor review: its time, done or failed, the error, and the rule it proposed |
 | `_system/inbox.jsonl` | dashboard (append-only) | the learner's submissions, notes, withdrawals, disputes, skips and profile disputes |
 | `_system/blocks.jsonl` | dashboard (append-only) | finished focus blocks |
 | `_system/config.json` | dashboard Settings (or the learner by hand) | name, goals, block kinds |
 
-The tutor never writes `grades.jsonl`, `observations.jsonl`, `hints.jsonl`, `explains.jsonl`, `profile.json`, `progress.json`, `inbox.jsonl` or `blocks.jsonl`. It may
+The tutor never writes `grades.jsonl`, `observations.jsonl`, `hints.jsonl`, `explains.jsonl`, `profile.json`, `progress.json`, `inbox.jsonl`, `blocks.jsonl` or the files in `_system/overseer/`. It may
 edit `config.json` only when the learner asks for a settings change, and must then run `edu4self check`.
 
 Levels, passes and what's due are computed by the engine from grades; you never write them.
@@ -677,3 +679,31 @@ Not required (never fail an answer for leaving these out):
   that contradicts a Reference fact, or is plainly false, is an error. Name that fact in the error.
 - A recall check or redo gets its own key. A key changes only when its page changes, never while
   grading an answer against it.
+
+## 8. Tutor rules
+
+The engine reviews the tutor's own mistakes. It looks at graded lessons, disputes the learner won,
+answers that say a required point in other words, and hints the check caught giving the answer away.
+When the same mistake shows up in three separate cases and a replay on the learner's past answers shows
+a new rule fixes it, the learner is offered the rule on the Tutor tab. Accepted rules live in
+`_system/overseer/rules.json`; every review is one line in `_system/overseer/reviews.jsonl`. The engine
+is the only writer of those files.
+
+`rules.json` holds `{"rules": [...]}`. Each rule has `id` (`t-` and 12 hex characters), `pattern`,
+`applies_to` (`grading`, `hints`, `lessons` or `exams`), `text`, `status` (`proposed`, `active`,
+`dismissed` or `removed`), its `cases`, its `replay` (or null), `proposed_at` and `decided_at`. A case
+points at records and never paraphrases them: `key` is `<pattern>|<grade or hint id>|<question>`,
+`grade` and `hint` are record ids or null, `q` is `<task>#<number>`, and `quote` is an exact quote or
+null.
+
+`reviews.jsonl` is append only. Each line has `id` (`r-` and 12 hex characters), `ts`, `status` (`done`
+or `failed`), `error` and `proposed` (a rule id or null).
+
+- An active `grading` rule is added to the engine's grade prompt. It never enters the grade's basis, so
+  a question reused from an earlier attempt keeps its old grade.
+- An active `hints` rule is added to the engine's hint prompt.
+- `./edu4self rules --vault <vault>` prints the active rules grouped by `applies_to`. Run it before
+  writing a lesson, probe, checkpoint or exam, and follow every rule for what you write.
+
+Never write these files yourself, and never edit a rule's text. If the learner asks to change or remove
+one, the Tutor tab does it.

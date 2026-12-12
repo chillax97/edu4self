@@ -7,7 +7,10 @@ argument-hint: "Which topic, and what should the lesson teach?"
 A **lesson** is one short HTML page that teaches one idea and ends in closed-book exercises the learner
 answers from the dashboard. Reading it is not proof; the graded answers are. Write it for: $ARGUMENTS
 
-1. **Read before writing.** In the topic folder: `MISSION.md`, `NOTES.md` (how they like to be
+1. **Follow the learner's tutor rules.** Run `./edu4self rules --vault <vault>`. It prints the rules
+   the learner accepted from the tutor review, grouped by what they apply to. Follow every `lessons`
+   rule in this page, and every `exams` rule in its exercises and answer key.
+2. **Read before writing.** In the topic folder: `MISSION.md`, `NOTES.md` (how they like to be
    taught), `GLOSSARY.md`, `RESOURCES.md`, `learning-records/` (the intake first), `assets/`, and the
    last lesson. In the vault: `PLAN.md` (which unit this is and what comes after), the topic's
    `graph.json` (its skills and what each requires), `_system/progress.json` (each skill's level) and
@@ -17,10 +20,10 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    teaches, the learner's evidence that they're ready for it, and the source you'll teach it from.* A
    skill the lesson requires that is below level 2 in `progress.json` means a probe or a repair unit
    first (`write-probe` skill), not this lesson.
-2. **Size it.** One idea, about 15 minutes, one tangible win tied to the mission. An idea that needs
+3. **Size it.** One idea, about 15 minutes, one tangible win tied to the mission. An idea that needs
    two new terms or two exercises of different kinds is two **parts**: each its own page, task and
    exercise, numbered `Lesson 05 · part 1`, `part 2`.
-3. **Write the page** at `<topic>/lessons/NNNN-<slug>.html` (one past the highest number), in the
+4. **Write the page** at `<topic>/lessons/NNNN-<slug>.html` (one past the highest number), in the
    shape of the vault's example lesson (`how-learning-works/lessons/0001-*.html`) or the topic's last
    lesson:
    - `<head>` links `../assets/lesson.css`; `quiz.js` loads at the end of `<body>`. Use the shared
@@ -48,7 +51,7 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    - Words: follow "Writing for the learner" in PROTOCOL.md, in the topic's glossary terms. Read the
      page back once and rewrite any sentence you had to read twice. Core words like Lesson 05, Exercises and
      Check answer stay plain.
-4. **Branches**, when they apply:
+5. **Branches**, when they apply:
    - **Exercise with a checker** (code, calculations a script can check): a folder
      `<topic>/exercises/<task-id>/` with the learner's starter file, `check.py` beginning with the
      work-record lines from PROTOCOL.md section 6, and `HINTS.md` with one `## n · name` heading per
@@ -61,7 +64,7 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    - **Redo** of a missed lesson: a new short page that re-teaches the gap the grade found, opening
      with a one-screen refresher of the original idea (no exercise answers in it), then new exercises
      on the same skill.
-5. **Write the answer key** at `_system/keys/<topic path>/<task-id>.md`, in the format of PROTOCOL.md
+6. **Write the answer key** at `_system/keys/<topic path>/<task-id>.md`, in the format of PROTOCOL.md
    section 7, now, before any answer exists. One section per exercise, each with one `Skill:` line
    naming the skill it checks (add a new skill to `graph.json` first) or `Skill: none`; an exercise
    that checks two skills is two exercises. Each section lists the required points (each one a
@@ -72,9 +75,9 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    project, tell a story, talk through a design) gets an open section instead: criteria (qualities any
    good answer has) and reference facts, never one pinned answer. Never link the key from the page or
    put its points in a hint.
-6. **Keep the cheat sheet.** Add what's worth keeping to `<topic>/reference/NNNN-<slug>.html` and link
+7. **Keep the cheat sheet.** Add what's worth keeping to `<topic>/reference/NNNN-<slug>.html` and link
    it both ways.
-7. **Put it on the dashboard.** Add the task to the topic's `queue` in `_system/state.json`
+8. **Put it on the dashboard.** Add the task to the topic's `queue` in `_system/state.json`
    (PROTOCOL.md section 3): `id` like `<topic>-lesson-05`, `kind: "lesson"`, `label`, `title`, a
    one-line `why`, `href: "/vault/<topic>/lessons/<file>"`, `effort` (minutes and exercises) and
    `submit: {type: "answers", intro: "Close the lesson first and answer from memory. Short is fine.",
@@ -96,7 +99,7 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    unit, otherwise `locked` with an `unlock` line. Never `done`: the engine marks it done when a grade
    passes. Choose `skills` from what the lesson teaches, before you write the exercises, never from
    the key: every skill there gets a key section, and every section names one of them or `none`.
-8. **Check that the exam measures the lesson.** Start a separate checker agent: in Claude Code use the
+9. **Check that the exam measures the lesson.** Start a separate checker agent: in Claude Code use the
    Agent tool. When no separate agent tool exists, play the checker from the lesson and key only, in a
    fresh pass. Give it the lesson page, the unit's `skills`, the exercises and the key, never your
    reasoning for them. It answers `{approved,
@@ -106,7 +109,7 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    dispute. For each skill left without a question, write "not measured yet" for the next unit in
    `PLAN.md`. If no question is left, write the exam again once from scratch. Then `edu4self check`
    must pass.
-9. **Plan and check.** Update `PLAN.md` (PROTOCOL.md section 5): the unit in its slot, a recall check a
+10. **Plan and check.** Update `PLAN.md` (PROTOCOL.md section 5): the unit in its slot, a recall check a
    few units later, a line under Changes. Recall questions from this lesson, once it passes, each get
    a `key` naming their key section (PROTOCOL.md section 3). Set `updated`, then run the check command
    from the vault's
