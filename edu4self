@@ -273,7 +273,9 @@ def cmd_gate(args):
             failed = True
             print("%s: FAILED: %s" % (task_id, "; ".join(record.get("problems") or [])))
         else:
-            print("%s: ERROR: %s" % (task_id, "; ".join(record.get("notes") or [])))
+            failed = True
+            notes = "; ".join(record.get("notes") or [])
+            print("%s: ERROR: the audit could not run%s" % (task_id, ": " + notes if notes else ""))
     return 1 if failed else 0
 
 

@@ -549,7 +549,8 @@ class GateCase(unittest.TestCase):
         self.assertTrue(record["problems"], record)
 
         errored = run_cli(["gate", "--vault", self.vault, "--task", "gate-cli-error-14"], self.env)
-        self.assertEqual(errored.returncode, 0, errored.stdout + errored.stderr)
+        self.assertEqual(errored.returncode, 1, errored.stdout + errored.stderr)
+        self.assertIn("the audit could not run", errored.stdout)
         record = read_json(os.path.join(self.vault, "_system", "gate", "gate-cli-error-14.json"))
         self.assertEqual(record["status"], "error", record)
 
