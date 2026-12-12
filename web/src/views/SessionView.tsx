@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { getUnit } from "../api";
 import { LessonFrame } from "../components/LessonFrame";
+import { TutorSuggestedCard } from "../components/TutorCards";
 import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
 import { layoutSkillDag } from "../layoutGraph";
 import { minutesOn, openingTab, todayLine } from "../today";
@@ -15,7 +16,7 @@ import {
   waitingLine,
 } from "../readiness";
 import type { NextAction } from "../readiness";
-import type { SkillProgress, StatePayload, Topic, UnitResponse } from "../types";
+import type { SkillProgress, StatePayload, Topic, TutorResponse, UnitResponse } from "../types";
 
 export interface SessionViewProps {
   data: StatePayload;
@@ -23,8 +24,11 @@ export interface SessionViewProps {
   activeTaskId: string | null;
   answerTaskId?: string | null;
   providerReady: boolean;
+  tutor: TutorResponse | null;
   onSelectTask: (taskId: string) => void;
   onRefresh: () => void;
+  onOpenTutor: () => void;
+  onTutorChanged: () => Promise<void> | void;
 }
 
 type SessionMode = "recall" | "unit" | "wrapup";
@@ -357,8 +361,11 @@ export function SessionView({
   activeTaskId,
   answerTaskId = null,
   providerReady,
+  tutor,
   onSelectTask,
   onRefresh,
+  onOpenTutor,
+  onTutorChanged,
 }: SessionViewProps) {
   const [mode, setMode] = useState<SessionMode>(() =>
     answerTaskId !== null ? "unit" : (lastSessionMode ?? openingTab(data.derived.recall)),
@@ -492,6 +499,19 @@ export function SessionView({
 
   return (
     <div className="stack">
+      {tutor !== null && tutor.status_line !== "" && (
+        <p className="tutor-status" data-testid="tutor-status-line">
+          {tutor.suggested !== null ? (
+            <button className="tutor-status-link" type="button" onClick={onOpenTutor}>
+              {tutor.status_line}
+              <span aria-hidden="true"> →</span>
+            </button>
+          ) : (
+            tutor.status_line
+          )}
+        </p>
+      )}
+
       {coachShown && coach !== undefined && (
         <section className="coach-note" data-testid="coach-note">
           <div className="coach-note-head">
@@ -660,6 +680,10 @@ export function SessionView({
             />
           )
         ) : null)}
+
+      {mode === "wrapup" && tutor !== null && tutor.suggested !== null && (
+        <TutorSuggestedCard rule={tutor.suggested} onChanged={onTutorChanged} />
+      )}
 
       {mode === "wrapup" && <WrapupMode data={data} onStartTask={startUnitTask} />}
     </div>

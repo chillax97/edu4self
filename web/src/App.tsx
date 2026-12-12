@@ -276,8 +276,11 @@ export function App() {
             activeTaskId={taskId}
             answerTaskId={answerTaskId}
             providerReady={providerReady}
+            tutor={tutor}
             onSelectTask={openTask}
             onRefresh={handleRefresh}
+            onOpenTutor={() => setTab("tutor")}
+            onTutorChanged={refreshTutor}
           />
         )}
         {tab === "topics" && (
