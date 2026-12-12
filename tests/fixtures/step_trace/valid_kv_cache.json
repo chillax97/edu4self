@@ -1,0 +1,88 @@
+{
+  "schema": "trace/1",
+  "title": "One decode step with a KV cache",
+  "structures": [
+    {
+      "id": "cacheK",
+      "label": "Cached keys",
+      "kind": "slots",
+      "size": 4
+    },
+    {
+      "id": "cacheV",
+      "label": "Cached values",
+      "kind": "slots",
+      "size": 4
+    },
+    {
+      "id": "new",
+      "label": "New word",
+      "kind": "slots",
+      "size": 3
+    },
+    {
+      "id": "out",
+      "label": "Output",
+      "kind": "value"
+    }
+  ],
+  "start": {
+    "cacheK": [
+      "k1",
+      "k2",
+      "k3",
+      null
+    ],
+    "cacheV": [
+      "v1",
+      "v2",
+      "v3",
+      null
+    ],
+    "new": [
+      "q4",
+      "k4",
+      "v4"
+    ],
+    "out": null
+  },
+  "steps": [
+    {
+      "note": "Three words are cached; word 4 arrives.",
+      "ops": []
+    },
+    {
+      "note": "The query attends to the cached keys.",
+      "ops": [
+        {
+          "op": "new",
+          "to": "out",
+          "value": "attention"
+        }
+      ]
+    },
+    {
+      "note": "The new key and value join the cache.",
+      "ops": [
+        {
+          "op": "move",
+          "from": "new[1]",
+          "to": "cacheK[3]"
+        },
+        {
+          "op": "move",
+          "from": "new[2]",
+          "to": "cacheV[3]"
+        },
+        {
+          "op": "drop",
+          "from": "new[0]"
+        }
+      ]
+    },
+    {
+      "note": "The cache is ready for the next word.",
+      "ops": []
+    }
+  ]
+}

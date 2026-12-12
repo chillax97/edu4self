@@ -1,0 +1,44 @@
+{
+  "schema": "trace/1",
+  "title": "A tiny slot trace",
+  "structures": [
+    {
+      "id": "a",
+      "label": "Slots",
+      "kind": "slots",
+      "size": 2
+    },
+    {
+      "id": "v",
+      "label": "Value",
+      "kind": "value"
+    }
+  ],
+  "start": {
+    "a": [
+      null,
+      null
+    ],
+    "v": null
+  },
+  "steps": [
+    {
+      "note": "Start.",
+      "ops": [],
+      "predict": {
+        "ask": "Which slot?",
+        "answer": "a[0]"
+      }
+    },
+    {
+      "note": "Fill the first slot.",
+      "ops": [
+        {
+          "op": "new",
+          "to": "a[0]",
+          "value": "x"
+        }
+      ]
+    }
+  ]
+}

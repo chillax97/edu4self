@@ -1,0 +1,83 @@
+{
+  "schema": "trace/1",
+  "title": "Breadth-first search on a queue",
+  "structures": [
+    {
+      "id": "queue",
+      "label": "Queue",
+      "kind": "queue",
+      "size": 4
+    },
+    {
+      "id": "cur",
+      "label": "Current node",
+      "kind": "value"
+    },
+    {
+      "id": "out",
+      "label": "Visit order",
+      "kind": "slots",
+      "size": 4
+    }
+  ],
+  "start": {
+    "queue": [
+      "A",
+      "B",
+      "C",
+      null
+    ],
+    "cur": null,
+    "out": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "steps": [
+    {
+      "note": "A, B and C wait in the queue.",
+      "ops": []
+    },
+    {
+      "note": "A moves from the front into the current slot.",
+      "ops": [
+        {
+          "op": "move",
+          "from": "queue[0]",
+          "to": "cur"
+        }
+      ]
+    },
+    {
+      "note": "B moves into current, then is copied to the visit order.",
+      "ops": [
+        {
+          "op": "move",
+          "from": "queue[1]",
+          "to": "cur"
+        },
+        {
+          "op": "copy",
+          "from": "cur",
+          "to": "out[0]"
+        }
+      ],
+      "predict": {
+        "ask": "Where does B's copy land?",
+        "answer": "out[0]"
+      }
+    },
+    {
+      "note": "C moves into the current slot.",
+      "ops": [
+        {
+          "op": "move",
+          "from": "queue[2]",
+          "to": "cur"
+        }
+      ]
+    }
+  ]
+}

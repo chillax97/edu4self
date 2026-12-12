@@ -1,0 +1,73 @@
+{
+  "schema": "trace/1",
+  "title": "A tiny slot trace",
+  "structures": [
+    {
+      "id": "a",
+      "label": "Slots",
+      "kind": "slots",
+      "size": 3
+    },
+    {
+      "id": "v",
+      "label": "Value",
+      "kind": "value"
+    }
+  ],
+  "start": {
+    "a": [
+      null,
+      null,
+      null
+    ],
+    "v": null
+  },
+  "steps": [
+    {
+      "note": "Start.",
+      "ops": []
+    },
+    {
+      "note": "One.",
+      "ops": [
+        {
+          "op": "new",
+          "to": "a[0]",
+          "value": "x"
+        }
+      ],
+      "predict": {
+        "ask": "Where does x land?",
+        "answer": "a[0]"
+      }
+    },
+    {
+      "note": "Two.",
+      "ops": [
+        {
+          "op": "new",
+          "to": "a[1]",
+          "value": "y"
+        }
+      ],
+      "predict": {
+        "ask": "Where does y land?",
+        "answer": "a[1]"
+      }
+    },
+    {
+      "note": "Three.",
+      "ops": [
+        {
+          "op": "new",
+          "to": "a[2]",
+          "value": "z"
+        }
+      ],
+      "predict": {
+        "ask": "Where does z land?",
+        "answer": "a[2]"
+      }
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "schema": "trace/1",
+  "title": "A call stack growing up",
+  "structures": [
+    {
+      "id": "stack",
+      "label": "Call stack",
+      "kind": "stack",
+      "size": 4
+    }
+  ],
+  "start": {
+    "stack": [
+      "main",
+      null,
+      null,
+      null
+    ]
+  },
+  "steps": [
+    {
+      "note": "main is running at the bottom of the stack.",
+      "ops": []
+    },
+    {
+      "note": "main calls read.",
+      "ops": [
+        {
+          "op": "new",
+          "to": "stack[1]",
+          "value": "read"
+        }
+      ],
+      "predict": {
+        "ask": "Where does read land?",
+        "answer": "stack[1]"
+      }
+    },
+    {
+      "note": "read calls parse.",
+      "ops": [
+        {
+          "op": "new",
+          "to": "stack[2]",
+          "value": "parse"
+        }
+      ]
+    },
+    {
+      "note": "parse returns, then read returns.",
+      "ops": [
+        {
+          "op": "drop",
+          "from": "stack[2]"
+        },
+        {
+          "op": "drop",
+          "from": "stack[1]"
+        }
+      ]
+    }
+  ]
+}

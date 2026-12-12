@@ -1,0 +1,93 @@
+{
+  "schema": "trace/1",
+  "title": "A causal attention mask",
+  "structures": [
+    {
+      "id": "mask",
+      "label": "Causal mask",
+      "kind": "matrix",
+      "rows": 3,
+      "cols": 3,
+      "row_labels": [
+        "t1",
+        "t2",
+        "t3"
+      ],
+      "col_labels": [
+        "k1",
+        "k2",
+        "k3"
+      ]
+    }
+  ],
+  "start": {
+    "mask": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ]
+    ]
+  },
+  "steps": [
+    {
+      "note": "A new token may not look ahead.",
+      "ops": []
+    },
+    {
+      "note": "Token 1 attends only to itself.",
+      "ops": [
+        {
+          "op": "new",
+          "to": "mask[0]",
+          "value": [
+            1,
+            0,
+            0
+          ],
+          "from": "mask"
+        }
+      ]
+    },
+    {
+      "note": "Token 2 attends to tokens 1 and 2.",
+      "ops": [
+        {
+          "op": "new",
+          "to": "mask[1]",
+          "value": [
+            1,
+            1,
+            0
+          ],
+          "from": "mask"
+        }
+      ]
+    },
+    {
+      "note": "Token 3 attends to everything before it.",
+      "ops": [
+        {
+          "op": "new",
+          "to": "mask[2]",
+          "value": [
+            1,
+            1,
+            1
+          ],
+          "from": "mask"
+        }
+      ]
+    }
+  ]
+}

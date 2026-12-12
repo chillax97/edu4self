@@ -1,0 +1,48 @@
+{
+  "schema": "trace/1",
+  "title": "A tiny matrix trace",
+  "structures": [
+    {
+      "id": "m",
+      "label": "Mask",
+      "kind": "matrix",
+      "rows": 2,
+      "cols": 2
+    }
+  ],
+  "start": {
+    "m": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  "steps": [
+    {
+      "note": "Start.",
+      "ops": []
+    },
+    {
+      "note": "Fill the first row.",
+      "ops": [
+        {
+          "op": "new",
+          "to": "m[0]",
+          "value": [
+            1,
+            0
+          ]
+        }
+      ],
+      "predict": {
+        "ask": "Which row fills?",
+        "answer": "m[0]"
+      }
+    }
+  ]
+}
