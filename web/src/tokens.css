@@ -2444,10 +2444,78 @@ button.drawer-backdrop {
   font-size: var(--text-lg);
 }
 
-.you-view {
+.you-view,
+.tutor-view {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
+}
+
+.tutor-status {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.tutor-status-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cobalt-ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.tutor-card .card-title {
+  color: var(--cobalt-ink);
+}
+
+.tutor-claim,
+.tutor-new-rule {
+  margin: 0;
+}
+
+.tutor-new-rule {
+  font-size: var(--text-lg);
+}
+
+.tutor-cases {
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.tutor-case-q {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.tutor-case-quote {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border-strong);
+  font-size: var(--text-sm);
+}
+
+.tutor-rule {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.tutor-rule:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.tutor-rule-text {
+  margin: 0;
 }
 
 .profile-updated {

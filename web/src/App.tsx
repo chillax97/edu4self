@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getProviders, getStamp, getState } from "./api";
+import { getProviders, getStamp, getState, getTutor } from "./api";
 import { AuthorDrawer } from "./components/AuthorDrawer";
 import { SettingsDrawer } from "./components/SettingsDrawer";
 import { TopBar } from "./components/TopBar";
@@ -7,11 +7,12 @@ import { HistoryView } from "./views/HistoryView";
 import { ReaderView } from "./views/ReaderView";
 import { SessionView } from "./views/SessionView";
 import { TopicsView } from "./views/TopicsView";
+import { TutorView } from "./views/TutorView";
 import { YouView } from "./views/YouView";
 import { bestStreak, computeStreak } from "./streak";
 import { parseReadHash } from "./reader";
 import { pickNextTask } from "./readiness";
-import type { AuthorStart, NavTab, StatePayload } from "./types";
+import type { AuthorStart, NavTab, StatePayload, TutorResponse } from "./types";
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong.";
@@ -32,6 +33,8 @@ export function App() {
   const [authorText, setAuthorText] = useState("");
   const [authorBusy, setAuthorBusy] = useState(false);
   const [providerReady, setProviderReady] = useState(false);
+  const [tutor, setTutor] = useState<TutorResponse | null>(null);
+  const [tutorError, setTutorError] = useState<string | null>(null);
   const stampRef = useRef<string | null>(null);
   const requestRef = useRef(0);
 
@@ -64,6 +67,20 @@ export function App() {
   useEffect(() => {
     void refreshProviders();
   }, [refreshProviders]);
+
+  const refreshTutor = useCallback(async () => {
+    try {
+      const next = await getTutor();
+      setTutor(next);
+      setTutorError(null);
+    } catch (err) {
+      setTutorError(errorText(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshTutor();
+  }, [refreshTutor]);
 
   useEffect(() => {
     const read = () => {
@@ -113,6 +130,7 @@ export function App() {
         if (stamp !== stampRef.current) {
           stampRef.current = stamp;
           await refresh();
+          void refreshTutor();
         }
       } catch {
         return;
@@ -126,7 +144,7 @@ export function App() {
       live = false;
       window.clearInterval(timer);
     };
-  }, [refresh]);
+  }, [refresh, refreshTutor]);
 
   useEffect(() => {
     if (data === null) {
@@ -276,6 +294,7 @@ export function App() {
           <HistoryView data={data} streakDays={streakDays} onRefresh={handleRefresh} />
         )}
         {tab === "you" && <YouView />}
+        {tab === "tutor" && <TutorView tutor={tutor} error={tutorError} onChanged={refreshTutor} />}
       </main>
       <SettingsDrawer
         open={settingsOpen}
