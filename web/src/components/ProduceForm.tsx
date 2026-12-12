@@ -213,7 +213,7 @@ function outcomeOf(grade: GradeRecord): GradeOutcome {
   return "failed";
 }
 
-function FollowUpCard({
+export function FollowUpCard({
   followUp,
   topic,
   task,

@@ -2,11 +2,13 @@ import { useMemo, useState } from "react";
 import { postInbox } from "../api";
 import type {
   CalibrationBucket,
+  DisputeState,
   HistoryEntry,
   KeepsakeItem,
   StatePayload,
   Topic,
 } from "../types";
+import { FollowUpCard } from "../components/ProduceForm";
 import { TeachBlock } from "../components/TeachBlock";
 
 export interface HistoryViewProps {
@@ -18,6 +20,13 @@ export interface HistoryViewProps {
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong.";
 }
+
+const DISPUTE_LINES: Partial<Record<DisputeState, string>> = {
+  running: "Regrading your answer...",
+  won: "Regraded: you were right.",
+  stands: "Regraded: the grade stands.",
+  failed: "The regrade didn't finish. Your tutor will look at it in the next session.",
+};
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -54,12 +63,14 @@ function AttemptRow({
   topic,
   grade,
   legacy,
+  followUpAnswered,
   onRefresh,
 }: {
   entry: HistoryEntry;
   topic: Topic;
   grade: string | null;
   legacy: boolean;
+  followUpAnswered: boolean;
   onRefresh: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -131,6 +142,11 @@ function AttemptRow({
             {open ? "Hide" : "Details"}
           </button>
         </div>
+        {entry.dispute !== undefined && DISPUTE_LINES[entry.dispute] !== undefined && (
+          <p className="muted" data-testid="dispute-state">
+            {DISPUTE_LINES[entry.dispute]}
+          </p>
+        )}
         {open && (
           <div className="stack">
             {entry.detail !== null && <p className="muted">{entry.detail}</p>}
@@ -146,6 +162,18 @@ function AttemptRow({
             {entry.follow_up !== undefined && (
               <p className="muted">Follow-up point: {entry.follow_up.point}</p>
             )}
+            {entry.follow_up !== undefined && entry.inbox !== null && entry.task !== null &&
+              !followUpAnswered && (
+                <FollowUpCard
+                  followUp={{ q: entry.follow_up.q, point: entry.follow_up.point, text: entry.follow_up.q }}
+                  topic={topic.id}
+                  task={entry.task}
+                  attemptId={entry.inbox}
+                  onAttempt={() => undefined}
+                  onGrade={() => undefined}
+                  onRefresh={onRefresh}
+                />
+              )}
             {entry.record !== undefined && <p className="muted">Record: {entry.record}</p>}
             {disputing ? (
               <div className="stack">
@@ -201,6 +229,7 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
       topic: Topic;
       grade: string | null;
       legacy: boolean;
+      followUpAnswered: boolean;
     }> = [];
     for (const topic of data.state.topics) {
       for (const entry of topic.history ?? []) {
@@ -209,6 +238,11 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
           topic,
           grade: typeof entry.grade === "string" ? entry.grade : null,
           legacy: entry.legacy === true || typeof entry.grade !== "string",
+          followUpAnswered:
+            entry.inbox !== null &&
+            data.inbox.all_submissions.some(
+              (item) => item.kind === "follow-up" && item.ref === entry.inbox,
+            ),
         });
       }
     }
@@ -258,6 +292,7 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
                 topic={row.topic}
                 grade={row.grade}
                 legacy={row.legacy}
+                followUpAnswered={row.followUpAnswered}
                 onRefresh={onRefresh}
               />
             ))

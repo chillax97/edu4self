@@ -204,6 +204,8 @@ export interface TopicRegion {
   legacy_level?: number;
 }
 
+export type DisputeState = "running" | "won" | "stands" | "failed" | "answered";
+
 export interface HistoryEntry {
   date: string;
   kind: TaskKind;
@@ -216,6 +218,8 @@ export interface HistoryEntry {
   teach?: string | null;
   follow_up?: { q: string; point: string };
   grade: string | null;
+  regrade_of?: string;
+  dispute?: DisputeState;
   legacy?: boolean;
 }
 
