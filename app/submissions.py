@@ -11,7 +11,7 @@ import mastery
 import progress
 from vault import now_iso
 
-KINDS = {"answers", "done", "note", "recall", "follow-up", "profile-dispute"}
+KINDS = {"answers", "done", "note", "recall", "follow-up", "profile-note", "profile-dispute"}
 CONFIDENCE = ("guessed", "shaky", "solid")
 FIELD_LABEL_MAX = 1000
 CALC_MAX, CALC_EXPR_MAX, CALC_RESULT_MAX = 50, 200, 100
@@ -162,6 +162,18 @@ def _dispute(vault, body, topic, task, state):
     return entry
 
 
+def _profile_note(vault, body, topic, task, state):
+    note = body.get("note")
+    if not isinstance(note, str):
+        raise ValueError("write a note for your tutor")
+    note = note.strip()
+    if not note:
+        raise ValueError("write a note for your tutor")
+    if len(note) > 500:
+        raise ValueError("keep the note under 500 characters")
+    return clean_episode(dict(body, note=note), topic, task, "profile-note")
+
+
 def _profile_dispute(vault, body, topic, task, state):
     entry = clean_episode(body, topic, task, "profile-dispute")
     if not entry["note"].strip():
@@ -221,6 +233,7 @@ KIND_HANDLERS = {
     "follow-up": _follow_up,
     "dispute": _dispute,
     "skip": _skip,
+    "profile-note": _profile_note,
     "profile-dispute": _profile_dispute,
 }
 
@@ -228,7 +241,7 @@ KIND_HANDLERS = {
 def clean_submission(vault, body, state):
     topics = {t["id"] for t in state.get("topics", [])} | {"general"}
     kind = body.get("kind")
-    if kind == "profile-dispute":
+    if kind in ("profile-note", "profile-dispute"):
         body = dict(body)
         if not body.get("topic"):
             body["topic"] = "general"

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -13,7 +14,9 @@ GRADE_KINDS = ("misconception", "strength", "habit")
 OBSERVED_KINDS = ("answers", "done", "recall", "follow-up")
 SECTIONS = ("knows", "misconceptions", "habits", "said")
 DISPUTE_KIND = "profile-dispute"
+NOTE_KIND = "profile-note"
 INTAKE_SOURCE = "intake"
+NOTE_SOURCE = "note"
 STATUS_FILE = "learner-status.json"
 OBSERVER_FAILED = "the model didn't answer"
 OBSERVER_REJECTED = "the answer quotes didn't check out"
@@ -195,8 +198,26 @@ def _read_jsonl(path):
     return entries
 
 
+def _note_observations(vault):
+    observations = []
+    for entry in _read_jsonl(_system_path(vault, "inbox.jsonl")):
+        note = entry.get("note")
+        if entry.get("kind") != NOTE_KIND or not isinstance(entry.get("id"), str) or not isinstance(note, str):
+            continue
+        digest = hashlib.sha1(("note:" + entry["id"]).encode("utf-8")).hexdigest()[:12]
+        observations.append({
+            "id": "obs-" + digest,
+            "ts": entry.get("ts"),
+            "kind": "stated",
+            "skill_id": None,
+            "statement": note,
+            "evidence": {"source": NOTE_SOURCE, "attempt": entry["id"], "quote": note},
+        })
+    return observations
+
+
 def read_observations(vault):
-    return _read_jsonl(_system_path(vault, "observations.jsonl"))
+    return _read_jsonl(_system_path(vault, "observations.jsonl")) + _note_observations(vault)
 
 
 def read_profile(vault):
@@ -760,7 +781,7 @@ def _profiler_prompt(observations, disputes, profile, retry_reasons=None):
     parts.append(json.dumps(profile, ensure_ascii=False, indent=1) if profile else "(none)")
     parts.append("Rules:")
     parts.append("- knows is what the learner can do or has shown they know, misconceptions is wrong ideas they still hold, habits is how they work or answer.")
-    parts.append("- said is what the learner told you about themselves in the intake, before any teaching: what they know, think they know, find hard, want or how they work. Keep each line close to their words and cite its stated observations.")
+    parts.append("- said is what the learner told you about themselves, in the intake or in a note: what they know, think they know, find hard, want, or how they work or like to learn. Keep each line close to their words and cite its stated observations.")
     parts.append("- Keep every said line until the learner disputes it.")
     parts.append("- Every line is one plain sentence addressed to the learner as \"you\", and cites evidence_ids from the observations above.")
     parts.append("- Keep the id of every line that stays. Leave the id out of a new line.")
@@ -824,21 +845,28 @@ def _previous_retry(vault):
     return retry if isinstance(retry, list) else []
 
 
-def profile_after_dispute(vault, cfg, complete=None, env=None, now=None):
-    now = now or datetime.now().astimezone()
-    retry = _previous_retry(vault)
-    write_status(vault, {"ts": _stamp(now), "running": True, "ok": None, "error": None, "retry": retry})
-    error = None
+def profile_after_learner_input(vault, cfg, complete=None, env=None, now=None):
+    start = now or datetime.now().astimezone()
     try:
-        written = refresh_profile(vault, cfg, complete=complete, env=env, now=now, label="profile dispute")
-    except Exception as exc:
-        _log("profile dispute failed: %s" % exc)
-        written = None
-    if written is None:
-        error = error or OBSERVER_FAILED
-    write_status(vault, {"ts": _stamp(now), "running": False, "ok": error is None,
-                         "error": error, "retry": retry})
-    return written or read_profile(vault)
+        with LearnerLock(vault, wait=600):
+            retry = _previous_retry(vault)
+            write_status(vault, {"ts": _stamp(start), "running": True, "ok": None, "error": None, "retry": retry})
+            error = None
+            try:
+                written = refresh_profile(vault, cfg, complete=complete, env=env, now=start, label="profile update")
+            except Exception as exc:
+                _log("profile update failed: %s" % exc)
+                written = None
+            if written is None:
+                error = error or OBSERVER_FAILED
+            write_status(vault, {"ts": _stamp(now or datetime.now().astimezone()), "running": False,
+                                 "ok": error is None, "error": error, "retry": retry})
+            return written or read_profile(vault)
+    except TimeoutError:
+        write_status(vault, {"ts": _stamp(now or datetime.now().astimezone()), "running": False, "ok": False,
+                             "error": "Your profile will update after your next grade.",
+                             "retry": _previous_retry(vault)})
+        return read_profile(vault)
 
 
 def profile_payload(vault):
@@ -854,6 +882,8 @@ def profile_payload(vault):
         quote = value.get("quote") if isinstance(value.get("quote"), str) else ""
         if value.get("source") == INTAKE_SOURCE:
             question = value.get("question") if isinstance(value.get("question"), str) else ""
+        elif value.get("source") == NOTE_SOURCE:
+            question = "Your note"
         else:
             entry = entries.get(value.get("attempt"))
             number = value.get("question")

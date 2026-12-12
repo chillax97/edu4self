@@ -73,7 +73,7 @@ class DisputeStatusTest(StatusCase):
             seen.append(self.status(vault))
             return json.loads(json.dumps(EMPTY))
 
-        learner.profile_after_dispute(vault, {}, complete=complete, now=NOW)
+        learner.profile_after_learner_input(vault, {}, complete=complete, now=NOW)
 
         self.assertEqual(len(seen), 1)
         self.assertIs(seen[0]["running"], True)
@@ -89,7 +89,7 @@ class DisputeStatusTest(StatusCase):
         def complete(prompt, schema):
             raise RuntimeError("socket closed by peer")
 
-        learner.profile_after_dispute(vault, {}, complete=complete, now=LATER)
+        learner.profile_after_learner_input(vault, {}, complete=complete, now=LATER)
 
         status = self.status(vault)
         self.assertIs(status["running"], False)
@@ -103,7 +103,7 @@ class DisputeStatusTest(StatusCase):
                                         "ok": False, "error": "the model didn't answer",
                                         "retry": [{"attempt": "a1", "tries": 2}]})
 
-        learner.profile_after_dispute(vault, {}, complete=lambda prompt, schema: dict(EMPTY), now=LATER)
+        learner.profile_after_learner_input(vault, {}, complete=lambda prompt, schema: dict(EMPTY), now=LATER)
 
         self.assertEqual(self.status(vault)["retry"], [{"attempt": "a1", "tries": 2}])
 

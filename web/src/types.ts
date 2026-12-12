@@ -15,6 +15,7 @@ export type SubmissionKind =
   | "recall"
   | "follow-up"
   | "dispute"
+  | "profile-note"
   | "profile-dispute"
   | "skip";
 

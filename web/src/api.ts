@@ -155,6 +155,10 @@ export function postTutorRetire(
   return writeJson<TutorDecisionResponse>("/api/tutor/retire", { id, decision });
 }
 
+export function postProfileNote(note: string): Promise<InboxReceipt> {
+  return writeJson<InboxReceipt>("/api/inbox", { kind: "profile-note", note });
+}
+
 export function postProfileDispute(ref: string, note: string): Promise<InboxReceipt> {
   return writeJson<InboxReceipt>("/api/inbox", { kind: "profile-dispute", ref, note });
 }

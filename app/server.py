@@ -455,7 +455,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as exc:
             return self.send_json(400, {"error": str(exc)})
         submissions.append_inbox(self.server.vault, entry)
-        if entry.get("kind") == "profile-dispute":
+        if entry.get("kind") in ("profile-note", "profile-dispute"):
             _in_background(lambda: _update_profile(self.server.vault))
         if entry.get("kind") == "dispute":
             disputes.put(self.server.vault.root, entry.get("ref"), "running", None,
@@ -523,8 +523,8 @@ def _regrade(vault, entry):
 
 def _update_profile(vault):
     try:
-        learner.profile_after_dispute(vault.root, config.load_config(vault)[0],
-                                      now=datetime.now().astimezone())
+        learner.profile_after_learner_input(vault.root, config.load_config(vault)[0],
+                                            now=datetime.now().astimezone())
     except Exception as exc:
         if sys.stderr is not None:
             sys.stderr.write("profile update failed: %s\n" % exc)

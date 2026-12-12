@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getProfile, postProfileDispute } from "../api";
+import { getProfile, postProfileDispute, postProfileNote } from "../api";
 import { evidenceFor, profileSections, profileStatusLine, updatedLine } from "../profile";
 import type { Profile, ProfileEvidence, ProfileLine, ProfileStatus } from "../types";
 
@@ -122,6 +122,66 @@ function ProfileLineRow({
   );
 }
 
+function NoteForm({ status }: { status: ProfileStatus | null }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [sentAt, setSentAt] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const waiting = status !== null && status.ts !== sentAt;
+
+  async function sendNote() {
+    const trimmed = note.trim();
+    if (trimmed.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await postProfileNote(trimmed);
+      setNote("");
+      setSentAt(status === null ? null : status.ts);
+      setSent(true);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack profile-note" data-testid="profile-note">
+      <label className="field">
+        <span className="field-label">Add a note for your tutor</span>
+        <textarea
+          className="textarea"
+          value={note}
+          placeholder="What you already know, a goal, your time, or how you like to learn"
+          onChange={(event) => {
+            setNote(event.target.value);
+            setSent(false);
+            setError(null);
+          }}
+        />
+      </label>
+      <div className="row">
+        <button
+          className="btn btn-primary btn-sm"
+          type="button"
+          disabled={busy || note.trim().length === 0}
+          onClick={() => void sendNote()}
+        >
+          Add
+        </button>
+      </div>
+      {error !== null && <p className="pill pill-error">{error}</p>}
+      {sent && !waiting && (
+        <p className="muted" data-testid="profile-note-sent">
+          Added. Your profile updates in a moment.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function YouView() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [evidence, setEvidence] = useState<Record<string, ProfileEvidence>>({});
@@ -172,8 +232,12 @@ export function YouView() {
         error === null && <p className="muted">Loading…</p>
       ) : profile === null ? (
         <div className="card">
-          <div className="card-body muted" data-testid="profile-empty">
-            Your profile starts after your first graded lesson or a new topic's first questions.
+          <div className="card-body stack">
+            <div className="muted" data-testid="profile-empty">
+              Your profile starts after your first graded lesson, a new topic's first questions, or a note you add
+              below.
+            </div>
+            <NoteForm status={status} />
           </div>
         </div>
       ) : (
@@ -200,6 +264,7 @@ export function YouView() {
                     />
                   ))
                 )}
+                {section.title === "You said" && <NoteForm status={status} />}
               </div>
             </section>
           ))}

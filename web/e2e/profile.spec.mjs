@@ -306,7 +306,7 @@ async function emptyState(browser, root, env) {
       await empty.waitFor({ state: 'visible', timeout: 20000 });
       assert.equal(
         normalize(await empty.innerText()),
-        "Your profile starts after your first graded lesson or a new topic's first questions.",
+        "Your profile starts after your first graded lesson, a new topic's first questions, or a note you add below.",
         'the empty state must read exactly as written',
       );
       assert.equal(await page.getByTestId('profile-section').count(), 0, 'no sections before a profile exists');

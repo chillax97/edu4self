@@ -450,7 +450,7 @@ class ProfileDisputeTest(LearnerCase):
         resolved = profile(resolved=[{"misconception_id": "p-old", "reason": "disputed",
                                       "evidence_id": "pd1"}])
         complete = Script(profiles=[resolved])
-        written = learner.profile_after_dispute(vault, {}, complete=complete, now=LATER)
+        written = learner.profile_after_learner_input(vault, {}, complete=complete, now=LATER)
 
         self.assertEqual(complete.profile_calls, 1)
         self.assertEqual(written["misconceptions"], [])
