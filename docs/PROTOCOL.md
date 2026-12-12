@@ -608,6 +608,12 @@ them. `edu4self gate` checks this for each lesson task with a model and fails th
 point or term, when it isn't so. Fix the page or the glossary, or move the point to a later lesson.
 Probes are exempt: they test before teaching on purpose.
 
+**A held-back task.** When `edu4self gate` records `status: "fail"` for a task in
+`_system/gate/<task-id>.json`, the dashboard shows the task but won't start it: it says "This lesson
+didn't pass its checks. Ask your tutor to fix it." Fix the task, then gate it again with
+`./edu4self gate --vault <vault> --task <task-id>`; the hold clears when that run writes any other
+status.
+
 **The exam measures the lesson.** A lesson's typed unit lists the skills it teaches in `skills` (plus
 the older single `skill`). Its key covers exactly those. Every section names one of them, or `none` for
 a question that is not skill evidence. Every skill in the unit has a section. `edu4self check` fails

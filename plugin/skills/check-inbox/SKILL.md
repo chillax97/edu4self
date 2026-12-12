@@ -8,6 +8,9 @@ result as a grade request file; the engine records it and computes passes, level
 write the plan in `_system/state.json`, which only you write.
 
 1. Find the vault: the current directory if it has `_system/state.json`, otherwise ask where it is.
+   Then list every task whose `_system/gate/<task-id>.json` has `status: "fail"` (held back, so the
+   dashboard won't start it) or `status: "error"` (which the dashboard never shows), so the learner
+   knows what is stuck.
 2. Read [PROTOCOL.md](./PROTOCOL.md) in this folder, then follow its section 1 ("check my inbox") exactly:
    what is pending (from `_system/progress.json`), linking first when `unlinked` is not empty, grading
    against the key, one grade request per attempt in `_system/grading/`, an `ack` for a note or the first

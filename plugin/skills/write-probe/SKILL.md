@@ -53,9 +53,10 @@ checkpoint on one passed lesson, a few units after it. Write it for: $ARGUMENTS
    grade passes.
 7. **Plan and check.** Slot it in `PLAN.md` (PROTOCOL.md section 5: a recall check goes a few units
    after its lesson, never right after), add a line under Changes, set `updated`, and run the check
-   command from the vault's `CLAUDE.md`.
+   command from the vault's `CLAUDE.md`. Then run `edu4self gate --vault <vault> --task <id>` for the
+   new task: it must print `OK`.
 
 **Done when** every question tests exactly one atom, every question has a matching `submit` field
 and a section in the answer key,
-the check exits 0, and the learner has its link, `http://127.0.0.1:<port>/#submit=<task-id>`, with one
-line on why doing it unaided matters.
+the check exits 0, `edu4self gate --vault <vault> --task <id>` prints `OK`, and the learner has its
+link, `http://127.0.0.1:<port>/#submit=<task-id>`, with one line on why doing it unaided matters.
