@@ -10,6 +10,7 @@
     ./edu4self check                 validate state.json and every link in the vault (Claude runs this)
     ./edu4self gate                  check authored exercises and answer keys before the learner meets them
     ./edu4self progress              print per-skill levels, due dates and task readiness from grades (read-only)
+    ./edu4self rules                 print the tutor rules the learner accepted, by what they apply to
     ./edu4self observe               check a topic's intake observations and add them to the profile
     ./edu4self migrate               move state.json to schema 2: history and regions live in grades.jsonl
     ./edu4self doctor                check everything and say how to fix what's wrong
@@ -404,6 +405,25 @@ def cmd_progress(args):
         print(compare_legacy(state, grades, out))
         return 0
     print(json.dumps(out, indent=1))
+    return 0
+
+
+def cmd_rules(args):
+    vault = need_vault(resolve(args)[0])
+    import overseer
+    order = ("grading", "hints", "lessons", "exams")
+    active = [rule for rule in overseer.read_rules(vault) if rule.get("status") == "active"]
+    if not active:
+        print("No tutor rules are active.")
+        return 0
+    for applies in order:
+        texts = [rule["text"] for rule in active
+                 if rule.get("applies_to") == applies and isinstance(rule.get("text"), str)]
+        if not texts:
+            continue
+        print("%s:" % applies)
+        for text in texts:
+            print("- %s" % text)
     return 0
 
 
@@ -1189,6 +1209,7 @@ def main(argv=None):
     p.add_argument("--now", help="compute as of this ISO 8601 time with an offset")
     p.add_argument("--compare-legacy", action="store_true",
                    help="show each old region level beside the level computed from grades")
+    common(sub.add_parser("rules", help="print the tutor rules the learner accepted"))
     p = common(sub.add_parser("migrate", help="move state.json to schema 2: history and regions to grades.jsonl"))
     p.add_argument("--dry-run", action="store_true", help="print what would change and write nothing")
     p.add_argument("--now", help="the time written on the migrated records (ISO 8601 with an offset)")
@@ -1210,7 +1231,7 @@ def main(argv=None):
         return 0
     return {"setup": cmd_setup, "serve": cmd_serve, "install": cmd_install, "uninstall": cmd_uninstall,
             "restart": cmd_restart, "status": cmd_status, "check": cmd_check, "gate": cmd_gate,
-            "progress": cmd_progress,
+            "progress": cmd_progress, "rules": cmd_rules,
             "migrate": cmd_migrate, "ingest": cmd_ingest, "observe": cmd_observe, "doctor": cmd_doctor,
             "open": cmd_open, "mcp": cmd_mcp}[args.cmd](args)
 
