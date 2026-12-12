@@ -278,6 +278,12 @@ def prompt_number(prompt):
     return int(digits) if digits else None
 
 
+def fix_sources_keep_held(prompt, number, point_ids):
+    if "SOURCE-" in prompt or "RIGHT-IDEA-" in prompt:
+        return {"1a": RULE_TEXT in prompt}
+    return {"1a": any(marker in prompt for marker in ("HELD-H1", "HELD-H2", "HELD-K1", "HELD-K2"))}
+
+
 class Fake:
     def __init__(self, judge=None, writer=None, grade=None):
         self.judge = judge
@@ -456,7 +462,7 @@ class DisputeWonTest(SpecCase):
         inbox, grades = dispute_world()
         self.seed_inbox(vault, inbox)
         self.seed_grades(vault, grades)
-        fake = Fake(judge=lambda prompt: [], grade=lambda prompt, number, point_ids: {"1a": RULE_TEXT in prompt})
+        fake = Fake(judge=lambda prompt: [], grade=fix_sources_keep_held)
 
         self.review(vault, fake)
 
@@ -510,7 +516,7 @@ class DisputeWonTest(SpecCase):
         more_inbox, more_grades = dispute_world(sources=("a3",), base="2026-06-01T13:00:00+00:00")
         self.append_inbox(vault, more_inbox)
         self.append_grades(vault, more_grades)
-        second = Fake(judge=lambda prompt: [], grade=lambda prompt, number, point_ids: {"1a": RULE_TEXT in prompt})
+        second = Fake(judge=lambda prompt: [], grade=fix_sources_keep_held)
         self.review(vault, second)
 
         proposed = [rule for rule in self.rules(vault) if rule.get("status") == "proposed"]
@@ -531,7 +537,7 @@ class RightIdeaTest(SpecCase):
             return [{"grade": grade_id, "q": "%s#1" % TASK_SRC, "point": "1a", "quote": IDEA_QUOTE}
                     for marker, grade_id in mapping if marker in prompt]
 
-        fake = Fake(judge=judge, grade=lambda prompt, number, point_ids: {"1a": RULE_TEXT in prompt})
+        fake = Fake(judge=judge, grade=fix_sources_keep_held)
 
         self.review(vault, fake)
 
@@ -707,8 +713,8 @@ class ReplayTest(SpecCase):
 
         def grade(prompt, number, point_ids):
             if "SOURCE-" in prompt:
-                return {"1a": "SOURCE-TWO" not in prompt and RULE_TEXT in prompt}
-            return {"1a": "HELD-THREE" not in prompt and "HELD-FOUR" not in prompt}
+                return {"1a": "SOURCE-A2" not in prompt and RULE_TEXT in prompt}
+            return {"1a": "HELD-H3" not in prompt and "HELD-H4" not in prompt}
 
         fake = Fake(judge=lambda prompt: [], grade=grade)
 
@@ -723,7 +729,7 @@ class ReplayTest(SpecCase):
         def grade(prompt, number, point_ids):
             if "SOURCE-" in prompt:
                 return {"1a": RULE_TEXT in prompt}
-            if "HELD-THREE" in prompt or "HELD-FOUR" in prompt:
+            if "HELD-H3" in prompt or "HELD-H4" in prompt:
                 return {"1a": RULE_TEXT in prompt}
             return {"1a": True}
 
@@ -744,7 +750,7 @@ class ReplayTest(SpecCase):
         inbox, grades = dispute_world(held=(("h1", True), ("h2", False)))
         self.seed_inbox(vault, inbox)
         self.seed_grades(vault, grades)
-        fake = Fake(judge=lambda prompt: [], grade=lambda prompt, number, point_ids: {"1a": RULE_TEXT in prompt})
+        fake = Fake(judge=lambda prompt: [], grade=fix_sources_keep_held)
 
         self.review(vault, fake)
 
