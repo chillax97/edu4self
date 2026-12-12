@@ -1,4 +1,4 @@
-import type { Profile, ProfileEvidence, ProfileLine } from "./types";
+import type { Profile, ProfileEvidence, ProfileLine, ProfileStatus } from "./types";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -32,6 +32,16 @@ export function updatedLine(value: string): string {
   const label = MONTHS[month - 1];
   if (label === undefined) return "Profile updated.";
   return `Profile updated ${day} ${label} ${year}, ${hour}:${minute}.`;
+}
+
+export function profileStatusLine(status: ProfileStatus | null): string | null {
+  if (status === null) return null;
+  if (status.running) return "Updating your profile...";
+  if (status.ok === false) {
+    const error = status.error ?? "the model didn't answer";
+    return `Your profile didn't update: ${error}. It tries again after your next graded answer.`;
+  }
+  return null;
 }
 
 export function evidenceFor(

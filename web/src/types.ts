@@ -591,9 +591,23 @@ export interface ProfileEvidence {
   quote: string;
 }
 
+export interface ProfileRetry {
+  attempt: string;
+  tries: number;
+}
+
+export interface ProfileStatus {
+  ts: string;
+  running: boolean;
+  ok: boolean | null;
+  error: string | null;
+  retry: ProfileRetry[];
+}
+
 export interface ProfileResponse {
   profile: Profile | null;
   evidence: Record<string, ProfileEvidence>;
+  status: ProfileStatus | null;
 }
 
 export interface GradingState {

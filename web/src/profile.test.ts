@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { evidenceFor, profileSections, updatedLine } from "./profile";
-import type { Profile, ProfileLine } from "./types";
+import { evidenceFor, profileSections, profileStatusLine, updatedLine } from "./profile";
+import type { Profile, ProfileLine, ProfileStatus } from "./types";
 
 const knowsLine: ProfileLine = {
   id: "p-1",
@@ -82,6 +82,39 @@ describe("updatedLine", () => {
     expect(updatedLine("")).toBe("Profile updated.");
     expect(updatedLine("yesterday")).toBe("Profile updated.");
     expect(updatedLine("2026-13-11T14:32:00")).toBe("Profile updated.");
+  });
+});
+
+describe("profileStatusLine", () => {
+  const status = (value: Partial<ProfileStatus>): ProfileStatus => ({
+    ts: "2026-12-11T14:32:00+03:00",
+    running: false,
+    ok: true,
+    error: null,
+    retry: [],
+    ...value,
+  });
+
+  it("says nothing before the first update and after a successful one", () => {
+    expect(profileStatusLine(null)).toBeNull();
+    expect(profileStatusLine(status({ ok: true }))).toBeNull();
+    expect(profileStatusLine(status({ ok: null }))).toBeNull();
+  });
+
+  it("says the profile is updating while it runs", () => {
+    expect(profileStatusLine(status({ running: true, ok: null }))).toBe("Updating your profile...");
+  });
+
+  it("names the plain error and when it tries again", () => {
+    expect(profileStatusLine(status({ ok: false, error: "the model didn't answer" }))).toBe(
+      "Your profile didn't update: the model didn't answer. It tries again after your next graded answer.",
+    );
+  });
+
+  it("still reads plainly when the error is missing", () => {
+    expect(profileStatusLine(status({ ok: false, error: null }))).toBe(
+      "Your profile didn't update: the model didn't answer. It tries again after your next graded answer.",
+    );
   });
 });
 
