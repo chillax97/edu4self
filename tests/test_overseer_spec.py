@@ -456,6 +456,304 @@ class TriggerTest(SpecCase):
         self.assertEqual(len(self.reviews(vault)), 1)
 
 
+class RetryTest(SpecCase):
+    def test_a_failed_review_retries_after_one_graded_lesson(self):
+        vault = self.vault()
+        self.seed_reviews(vault, [
+            review_line("r-done00000001", ts="2026-06-01T08:00:00+00:00"),
+            review_line("r-fail00000002", status="failed", ts="2026-06-01T09:00:00+00:00", error="boom"),
+        ])
+        self.seed_grades(vault, plain_lessons(1, ts="2026-06-01T09:30:00+00:00"))
+
+        self.review(vault, Fake())
+
+        self.assertEqual(len(self.reviews(vault)), 3)
+        self.assertEqual(self.reviews(vault)[-1].get("status"), "done")
+
+    def test_a_failed_review_waits_for_a_lesson_after_the_failure(self):
+        vault = self.vault()
+        self.seed_reviews(vault, [
+            review_line("r-done00000001", ts="2026-06-01T08:00:00+00:00"),
+            review_line("r-fail00000002", status="failed", ts="2026-06-01T09:00:00+00:00", error="boom"),
+        ])
+        self.seed_grades(vault, plain_lessons(3, ts="2026-06-01T08:30:00+00:00"))
+
+        self.review(vault, Fake())
+
+        self.assertEqual(len(self.reviews(vault)), 2)
+
+    def test_the_retry_reviews_the_lessons_the_failure_skipped(self):
+        vault = self.vault()
+        inbox, grades = idea_world(base="2026-06-01T08:00:00+00:00")
+        self.seed_inbox(vault, inbox)
+        self.seed_grades(vault, grades + plain_lessons(1, ts="2026-06-01T09:30:00+00:00"))
+        self.seed_reviews(vault, [
+            review_line("r-done00000001", ts="2026-06-01T07:00:00+00:00"),
+            review_line("r-fail00000002", status="failed", ts="2026-06-01T09:00:00+00:00", error="boom"),
+        ])
+        fake = Fake(judge=lambda prompt: [])
+
+        self.review(vault, fake)
+
+        self.assertEqual(self.reviews(vault)[-1].get("status"), "done")
+        prompt = fake.judge_calls()[0]["prompt"]
+        self.assertIn("RIGHT-IDEA-B1", prompt)
+        self.assertIn("RIGHT-IDEA-B3", prompt)
+
+
+class StatusLineTest(SpecCase):
+    def test_after_a_clean_review_the_line_counts_down(self):
+        vault = self.vault()
+        self.seed_grades(vault, plain_lessons(3))
+        self.review(vault, Fake())
+        self.assertEqual(overseer.status_line(vault),
+                         "Tutor review found nothing to change. Next after 3 more graded lessons.")
+
+        self.append_grades(vault, plain_lessons(1, start=10, ts="2026-06-01T13:00:00+00:00"))
+        self.assertEqual(overseer.status_line(vault),
+                         "Tutor review found nothing to change. Next after 2 more graded lessons.")
+
+        self.append_grades(vault, plain_lessons(1, start=11, ts="2026-06-01T13:01:00+00:00"))
+        self.assertEqual(overseer.status_line(vault),
+                         "Tutor review found nothing to change. Next after 1 more graded lesson.")
+
+    def test_a_candidate_that_failed_replay_counts_as_clean(self):
+        vault = self.vault()
+        inbox, grades = dispute_world()
+        self.seed_inbox(vault, inbox)
+        self.seed_grades(vault, grades)
+        fake = Fake(judge=lambda prompt: [], grade=lambda prompt, number, point_ids: {"1a": True})
+
+        self.review(vault, fake)
+
+        self.assertEqual([rule.get("status") for rule in self.rules(vault)], ["dismissed"])
+        self.assertTrue(overseer.status_line(vault).startswith(
+            "Tutor review found nothing to change. Next after 3 more graded lessons."))
+
+    def test_the_line_names_what_the_rule_changes(self):
+        for index, (applies, words) in enumerate((
+                ("grading", "how it grades"),
+                ("hints", "how it gives hints"),
+                ("lessons", "how it writes lessons"),
+                ("exams", "how it writes exams"))):
+            vault = self.vault()
+            self.seed_rules(vault, [rule_row("t-%012d" % index, "proposed", applies, "A rule.")])
+            self.assertEqual(overseer.status_line(vault),
+                             "Your tutor suggests a change to %s. Review it" % words)
+
+
+class JudgeTest(SpecCase):
+    def test_a_failed_grade_check_fails_the_review(self):
+        vault = self.vault()
+        inbox, grades = idea_world()
+        self.seed_inbox(vault, inbox)
+        self.seed_grades(vault, grades)
+
+        class Broken(Fake):
+            def __call__(self, prompt, schema):
+                if self.kind(schema) == "judge":
+                    raise RuntimeError("the model timed out")
+                return super().__call__(prompt, schema)
+
+        self.review(vault, Broken())
+
+        review = self.reviews(vault)[-1]
+        self.assertEqual(review.get("status"), "failed")
+        self.assertEqual(review.get("error"), "the grade check did not come back")
+
+    def test_the_judgment_sees_at_most_the_twenty_most_recent_missed_questions(self):
+        vault = self.vault()
+        inbox, grades = [], []
+        for index in range(1, 26):
+            name = "b%d" % index
+            inbox.append(attempt(name, answers=("RIGHT-IDEA-%s it is %s" % (name.upper(), IDEA_QUOTE),),
+                                 ts=stamp(DEFAULT_TS, index)))
+            grades.append(grade_line("g-%s" % name, name, points=({"1a": False},),
+                                     ts=stamp(DEFAULT_TS, index)))
+        self.seed_inbox(vault, inbox)
+        self.seed_grades(vault, grades)
+        fake = Fake(judge=lambda prompt: [])
+
+        self.review(vault, fake)
+
+        prompt = fake.judge_calls()[0]["prompt"]
+        self.assertNotIn("g-b5", prompt)
+        self.assertIn("g-b6", prompt)
+        self.assertIn("g-b25", prompt)
+
+
+class ProposedHoldTest(SpecCase):
+    def test_a_proposed_rule_holds_back_another_while_the_review_runs(self):
+        vault = self.vault()
+        inbox, grades = dispute_world()
+        self.seed_inbox(vault, inbox)
+        self.seed_grades(vault, grades)
+        self.seed_rules(vault, [rule_row("t-000000000001", "proposed", "hints", "Wait for me.")])
+        fake = Fake(judge=lambda prompt: [], grade=fix_sources_keep_held)
+
+        self.review(vault, fake)
+
+        rules = self.rules(vault)
+        self.assertEqual([rule.get("id") for rule in rules], ["t-000000000001"])
+        self.assertEqual(rules[0].get("status"), "proposed")
+        self.assertEqual(fake.writer_calls(), [])
+        self.assertEqual(self.reviews(vault)[-1].get("status"), "done")
+        self.assertIsNone(self.reviews(vault)[-1].get("proposed"))
+
+
+class WriterContextTest(SpecCase):
+    def test_the_writer_sees_the_disputed_grade_and_the_regrade(self):
+        vault = self.vault()
+        inbox, grades = dispute_world()
+        self.seed_inbox(vault, inbox)
+        self.seed_grades(vault, grades)
+        fake = Fake(judge=lambda prompt: [], grade=fix_sources_keep_held)
+
+        self.review(vault, fake)
+
+        prompt = fake.writer_calls()[0]["prompt"]
+        self.assertIn("The grade the learner disputed:", prompt)
+        self.assertIn("The regrade:", prompt)
+        self.assertIn('"1a": false', prompt)
+        self.assertIn('"1a": true', prompt)
+
+
+class UnreadableRulesTest(SpecCase):
+    def test_an_unreadable_rules_file_is_named_and_stops_the_review(self):
+        vault = self.vault()
+        self.seed_grades(vault, plain_lessons(3))
+        write_text(rules_path(vault), "{not json")
+
+        self.assertEqual(overseer.status_line(vault), overseer.UNREADABLE_RULES)
+        self.assertIsNone(self.review(vault, Fake()))
+        self.assertEqual(self.reviews(vault), [])
+        with open(rules_path(vault), encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "{not json")
+
+    def test_an_unreadable_rules_file_leaves_the_page_without_rules(self):
+        vault = self.vault()
+        write_text(rules_path(vault), "[]")
+        payload = overseer.tutor_payload(vault)
+        self.assertEqual(payload["status_line"], overseer.UNREADABLE_RULES)
+        self.assertIsNone(payload["suggested"])
+        self.assertEqual(payload["active"], [])
+
+    def test_a_missing_rules_file_still_counts_the_lessons(self):
+        vault = self.vault()
+        self.seed_grades(vault, plain_lessons(3))
+        self.review(vault, Fake())
+        self.assertEqual(len(self.reviews(vault)), 1)
+
+
+class SeenSinceTest(SpecCase):
+    def test_a_grading_rule_counts_the_cases_seen_since_it_started(self):
+        vault = self.vault()
+        inbox, grades = dispute_world(base="2026-06-01T12:00:00+00:00")
+        self.seed_inbox(vault, inbox)
+        self.seed_grades(vault, grades)
+        self.seed_rules(vault, [rule_row("t-000000000001", "active", "grading", "A rule.")])
+
+        payload = overseer.tutor_payload(vault)
+
+        self.assertEqual(payload["active"][0].get("seen_since"), 3)
+
+    def test_a_rule_sees_nothing_since_a_later_start(self):
+        vault = self.vault()
+        inbox, grades = dispute_world()
+        self.seed_inbox(vault, inbox)
+        self.seed_grades(vault, grades)
+        rule = rule_row("t-000000000001", "active", "grading", "A rule.")
+        rule["decided_at"] = "2026-06-01T13:00:00+00:00"
+        self.seed_rules(vault, [rule])
+
+        payload = overseer.tutor_payload(vault)
+
+        self.assertEqual(payload["active"][0].get("seen_since"), 0)
+
+    def test_a_hint_rule_counts_the_hints_seen_since_it_started(self):
+        vault = self.vault()
+        self.seed_hints(vault, [
+            hint_record("h-1", "gives away: one", text="HINT-TEXT-ONE", ts="2026-06-01T12:00:00+00:00"),
+            hint_record("h-2", "too long", text="HINT-TEXT-TWO", ts="2026-06-01T12:00:00+00:00"),
+        ])
+        self.seed_rules(vault, [rule_row("t-000000000001", "active", "hints", "A rule.",
+                                         pattern=PATTERN_HINTS)])
+
+        payload = overseer.tutor_payload(vault)
+
+        self.assertEqual(payload["active"][0].get("seen_since"), 1)
+
+    def test_a_judged_case_seen_in_two_reviews_counts_once(self):
+        vault = self.vault()
+        self.seed_grades(vault, [grade_line("g-1", "a1", ts="2026-06-01T12:00:00+00:00")])
+        judged = [{"key": "%s|g-1|%s#1" % (PATTERN_IDEA, TASK_SRC), "grade": "g-1", "hint": None,
+                   "q": "%s#1" % TASK_SRC, "quote": IDEA_QUOTE, "point": "1a"}]
+        self.seed_reviews(vault, [
+            dict(review_line("r-000000000001", ts="2026-06-01T11:30:00+00:00"), judged=judged),
+            dict(review_line("r-000000000002", ts="2026-06-01T11:40:00+00:00"), judged=judged),
+        ])
+        self.seed_rules(vault, [rule_row("t-000000000001", "active", "grading", "A rule.",
+                                         pattern=PATTERN_IDEA)])
+
+        payload = overseer.tutor_payload(vault)
+
+        self.assertEqual(payload["active"][0].get("seen_since"), 1)
+
+
+class HintCacheTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="edu4self-overseer-hint-cache-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.vault = make_vault(tempfile.mkdtemp(dir=self.tmp))
+
+    def test_a_cached_hint_is_reused_only_for_the_same_hint_rules(self):
+        calls = []
+
+        class HintFake:
+            def __call__(self, prompt, schema):
+                properties = (schema or {}).get("properties") or {}
+                if "hint" in properties:
+                    calls.append(prompt)
+                    return {"hint": "Ask yourself what still comes back tomorrow."}
+                return {"gives_away": False, "reason": ""}
+
+        first = live_help.hint(self.vault, TOPIC, TASK_SRC, 1, {}, complete=HintFake(), now=NOW)
+        self.assertEqual(first["source"], "personal")
+        self.assertEqual(len(calls), 1)
+
+        second = live_help.hint(self.vault, TOPIC, TASK_SRC, 1, {}, complete=HintFake(), now=NOW)
+        self.assertEqual(second["source"], "personal")
+        self.assertEqual(len(calls), 1)
+
+        write_json(rules_path(self.vault), {"rules": [
+            rule_row("t-000000000001", "active", "hints", "HINT-RULE-TEXT", pattern=PATTERN_HINTS)]})
+        third = live_help.hint(self.vault, TOPIC, TASK_SRC, 1, {}, complete=HintFake(), now=NOW)
+        self.assertEqual(third["source"], "personal")
+        self.assertEqual(len(calls), 2)
+
+    def test_the_hint_writer_sees_every_profile_section(self):
+        line = lambda text: {"skill_id": None, "text": text, "evidence_ids": []}
+        write_json(os.path.join(self.vault, "_system", "profile.json"), {
+            "knows": [line("KNOWS-MARKER")],
+            "misconceptions": [line("MISCONCEPTION-MARKER")],
+            "habits": [line("HABITS-MARKER")],
+            "said": [line("SAID-MARKER")],
+            "resolved": [],
+        })
+        prompts = []
+
+        def complete(prompt, schema):
+            prompts.append(prompt)
+            if "hint" in schema["properties"]:
+                return {"hint": "Try a short example first."}
+            return {"gives_away": False, "reason": ""}
+
+        live_help.hint(self.vault, TOPIC, TASK_SRC, 1, {}, complete=complete, now=NOW)
+
+        for marker in ("KNOWS-MARKER", "MISCONCEPTION-MARKER", "HABITS-MARKER", "SAID-MARKER"):
+            self.assertIn(marker, prompts[0])
+
+
 class DisputeWonTest(SpecCase):
     def test_three_disputes_propose_a_grading_rule(self):
         vault = self.vault()
@@ -924,6 +1222,17 @@ class TutorApiTest(unittest.TestCase):
 
         self.assertEqual(status, 200, payload)
         self.assertIn("2 more graded lessons", payload["status_line"])
+
+    def test_an_active_rule_carries_what_it_saw_since_it_started(self):
+        self.seed({"rules": [rule_row("t-000000000002", "active", "grading", "ACTIVE-TEXT")]})
+        inbox, grades = dispute_world(base="2026-06-01T12:00:00+00:00")
+        write_jsonl(os.path.join(self.vault, "_system", "inbox.jsonl"), inbox)
+        write_jsonl(os.path.join(self.vault, "_system", "grades.jsonl"), grades)
+
+        status, payload = self.request("GET", "/api/tutor")
+
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["active"][0].get("seen_since"), 3)
 
     def seed(self, data):
         write_json(rules_path(self.vault), data)

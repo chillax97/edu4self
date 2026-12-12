@@ -21,7 +21,17 @@ TEXT_CAP = 300
 OVERLAP = 6
 HELD_EACH = 4
 HELD_NEEDED = 2
+RIGHT_IDEA_CAP = 20
 GRADE_KINDS = ("answers", "done")
+UNREADABLE_RULES = ("Your tutor rules can't be read, so none are in use. "
+                    "Remove _system/overseer/rules.json to start over.")
+
+GUIDE_WORDS = {
+    "grading": "how it grades",
+    "hints": "how it gives hints",
+    "lessons": "how it writes lessons",
+    "exams": "how it writes exams",
+}
 
 PATTERNS = [
     ("grading:dispute_won", "grading",
@@ -100,6 +110,17 @@ def _words(text):
     if current:
         words.append("".join(current))
     return words
+
+
+def _rules_unreadable(vault):
+    try:
+        with open(_path(vault, RULES_FILE), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return True
+    return not isinstance(data, dict) or not isinstance(data.get("rules"), list)
 
 
 def read_rules(vault):
@@ -196,27 +217,93 @@ def _last_review(reviews):
     return reviews[-1] if reviews and isinstance(reviews[-1], dict) else None
 
 
+def _last_done(reviews):
+    for review in reversed(reviews):
+        if isinstance(review, dict) and review.get("status") == "done":
+            return review
+    return None
+
+
+def _due_since(reviews):
+    last = _last_review(reviews)
+    if last is not None and last.get("status") == "failed":
+        return _ts(last.get("ts")), 1
+    done = _last_done(reviews)
+    return (_ts(done.get("ts")) if done is not None else None), TRIGGER
+
+
+def _review_since(reviews):
+    done = _last_done(reviews)
+    return _ts(done.get("ts")) if done is not None else None
+
+
 def status_line(vault, rules=None):
+    if _rules_unreadable(vault):
+        return UNREADABLE_RULES
     rules = read_rules(vault) if rules is None else rules
-    if any(rule.get("status") == "proposed" for rule in rules):
-        return "Your tutor suggests a change to how it grades. Review it"
+    proposed = next((rule for rule in rules if rule.get("status") == "proposed"), None)
+    if proposed is not None:
+        words = GUIDE_WORDS.get(proposed.get("applies_to"), "how it works")
+        return "Your tutor suggests a change to %s. Review it" % words
     grades, _inbox, _hints, reviews = _read_vault(vault)
     last = _last_review(reviews)
     if last is not None and last.get("status") == "failed":
         return "The last tutor review didn't finish. It will try again after the next graded lesson."
     if last is not None and last.get("status") == "done" and not last.get("proposed"):
-        return "Tutor review found nothing to change. Next after 3 more graded lessons."
+        left = max(1, TRIGGER - len(_lessons(grades, _ts(last.get("ts")))))
+        return "Tutor review found nothing to change. Next after %d more graded lesson%s." % (
+            left, "" if left == 1 else "s")
     since = _ts(last.get("ts")) if last is not None else None
     left = max(1, TRIGGER - len(_lessons(grades, since)))
     return "Tutor review after %d more graded lesson%s." % (left, "" if left == 1 else "s")
 
 
+def _grade_stamps(grades):
+    return {grade.get("id"): _ts(grade.get("ts")) for grade in grades
+            if isinstance(grade, dict) and isinstance(grade.get("id"), str)}
+
+
+def _hint_stamps(hints):
+    return {entry.get("id"): _ts(entry.get("ts")) for entry in hints
+            if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
+
+
+def _seen_since(vault, rule):
+    since = _ts(rule.get("decided_at"))
+    if since is None:
+        return 0
+    pattern = rule.get("pattern")
+    grades, _inbox, hints, _reviews = _read_vault(vault)
+    if pattern == "grading:dispute_won":
+        cases = _dispute_cases(grades)
+    elif pattern == "grading:right_idea_other_words":
+        cases = _judged_before(vault)
+    elif pattern == "hints:giveaway_caught":
+        cases = _hint_cases(hints)
+    else:
+        return 0
+    grading = pattern.startswith("grading:")
+    stamps = _grade_stamps(grades) if grading else _hint_stamps(hints)
+    found = {}
+    for case in cases:
+        key = case.get("key")
+        record = case.get("grade") if grading else case.get("hint")
+        if not isinstance(key, str) or not isinstance(record, str):
+            continue
+        stamp = stamps.get(record)
+        if stamp is not None and (key not in found or stamp > found[key]):
+            found[key] = stamp
+    return sum(1 for stamp in found.values() if stamp > since)
+
+
 def tutor_payload(vault):
     rules = read_rules(vault)
     suggested = next((rule for rule in rules if rule.get("status") == "proposed"), None)
+    active = [dict(rule, seen_since=_seen_since(vault, rule)) for rule in rules
+              if rule.get("status") == "active"]
     return {"status_line": status_line(vault, rules),
             "suggested": suggested,
-            "active": [rule for rule in rules if rule.get("status") == "active"]}
+            "active": active}
 
 
 def decide(vault, rule_id, decision, now=None):
@@ -282,9 +369,11 @@ def _drop_lock(path):
 def review_if_due(vault, cfg, complete=None, env=None, now=None):
     now = now or datetime.now().astimezone()
     cfg = cfg if isinstance(cfg, dict) else {}
+    if _rules_unreadable(vault):
+        return None
     grades, _inbox, _hints, reviews = _read_vault(vault)
-    last = _last_review(reviews)
-    if len(_lessons(grades, _ts(last.get("ts")) if last is not None else None)) < TRIGGER:
+    since, needed = _due_since(reviews)
+    if len(_lessons(grades, since)) < needed:
         return None
     lock = _take_lock(vault)
     if lock is None:
@@ -297,12 +386,13 @@ def review_if_due(vault, cfg, complete=None, env=None, now=None):
 
 def _review(vault, cfg, complete=None, env=None, now=None):
     now = now or datetime.now().astimezone()
-    grades, inbox, hints, reviews = _read_vault(vault)
-    last = _last_review(reviews)
-    since = _ts(last.get("ts")) if last is not None else None
-    lessons = _lessons(grades, since)
-    if len(lessons) < TRIGGER:
+    if _rules_unreadable(vault):
         return None
+    grades, inbox, hints, reviews = _read_vault(vault)
+    since, needed = _due_since(reviews)
+    if len(_lessons(grades, since)) < needed:
+        return None
+    lessons = _lessons(grades, _review_since(reviews))
     complete_fn = complete
     if complete_fn is None:
         provider = llm.resolve_provider(cfg, env=env)
@@ -321,9 +411,12 @@ def _run(vault, grades, lessons, inbox, hints, complete_fn, now):
     rules = read_rules(vault)
     found = _find_cases(vault, grades, lessons, inbox, hints, complete_fn)
     judged = [dict(_public(case), point=case.get("_point"))
-              for case in found.get("grading:right_idea_other_words") or []]
+              for case in found.get("grading:right_idea_other_words") or [] if case.get("_fresh")]
     handled = {case.get("key") for rule in rules for case in rule.get("cases") or []
                if isinstance(case, dict)}
+    if any(rule.get("status") == "proposed" for rule in rules):
+        _record(vault, now, "done", None, None, judged)
+        return None
     candidate = None
     for name in PATTERN_ORDER:
         cases = [case for case in _unique(found.get(name) or []) if case["key"] not in handled]
@@ -411,14 +504,15 @@ def _find_cases(vault, grades, lessons, inbox, hints, complete_fn):
 
 
 def _judged_before(vault):
-    cases = []
+    cases = {}
     for review in read_reviews(vault):
         judged = review.get("judged") if isinstance(review, dict) else None
         for item in judged if isinstance(judged, list) else []:
             if isinstance(item, dict) and isinstance(item.get("key"), str):
-                cases.append(_case("grading:right_idea_other_words", item.get("grade"), None, item.get("q"),
-                                   item.get("quote"), point=item.get("point")))
-    return cases
+                case = _case("grading:right_idea_other_words", item.get("grade"), None, item.get("q"),
+                             item.get("quote"), point=item.get("point"))
+                cases.setdefault(case["key"], case)
+    return list(cases.values())
 
 
 def _improved(before, after):
@@ -503,15 +597,17 @@ def _right_idea_cases(vault, lessons, inbox, complete_fn):
             if not answer or not section:
                 continue
             targets.append({"grade": grade.get("id"), "q": item.get("q"), "answer": answer,
-                            "section": section,
+                            "section": section, "ts": _ts(grade.get("ts")),
                             "label": live_help._question_label(vault, grader._find_task(state, task), n),
                             "points": points, "errors": item.get("errors") or []})
     if not targets:
         return []
+    targets.sort(key=lambda target: target.get("ts") or 0.0)
+    targets = targets[-RIGHT_IDEA_CAP:]
     try:
         data = _split(complete_fn(_right_idea_prompt(targets), RIGHT_IDEA_SCHEMA))
     except Exception:
-        return []
+        raise OverseerError(502, "the grade check did not come back")
     items = data.get("items")
     if not isinstance(items, list):
         return []
@@ -529,8 +625,10 @@ def _right_idea_cases(vault, lessons, inbox, complete_fn):
             continue
         if not isinstance(quote, str) or not quote or quote not in target["answer"]:
             continue
-        cases.append(_case("grading:right_idea_other_words", target["grade"], None, target["q"],
-                           quote, point=point))
+        case = _case("grading:right_idea_other_words", target["grade"], None, target["q"],
+                     quote, point=point)
+        case["_fresh"] = True
+        cases.append(case)
     return cases
 
 
@@ -597,9 +695,16 @@ def _writer_context(vault, cases, grades, inbox):
             if answer:
                 parts.append("  The learner's answer:")
                 parts.append(answer)
-            parts.append("  The recorded grade: %s" % json.dumps(
-                {"points": item.get("points") or {}, "errors": item.get("errors") or []},
-                ensure_ascii=False))
+            points = {"points": item.get("points") or {}, "errors": item.get("errors") or []}
+            disputed = by_id.get(grade.get("regrade_of")) if isinstance(grade.get("regrade_of"), str) else None
+            if isinstance(disputed, dict):
+                old_item = _questions_by_q(disputed).get(case.get("q")) or {}
+                parts.append("  The grade the learner disputed: %s" % json.dumps(
+                    {"points": old_item.get("points") or {}, "errors": old_item.get("errors") or []},
+                    ensure_ascii=False))
+                parts.append("  The regrade: %s" % json.dumps(points, ensure_ascii=False))
+            else:
+                parts.append("  The recorded grade: %s" % json.dumps(points, ensure_ascii=False))
             note = _dispute_note(inbox, grade)
             if note:
                 parts.append('  The learner\'s dispute: "%s"' % note)

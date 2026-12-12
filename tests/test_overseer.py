@@ -696,6 +696,34 @@ class CarryOverTest(unittest.TestCase):
         self.assertEqual(judged, [{"key": "grading:right_idea_other_words|g1|sp-01#1", "grade": "g1",
                                    "hint": None, "q": "sp-01#1", "quote": text, "point": "1a"}])
 
+    def test_a_review_records_only_the_cases_it_judged_this_time(self):
+        earlier = [{"key": "grading:right_idea_other_words|g7|sp-01#1", "grade": "g7", "hint": None,
+                    "q": "sp-01#1", "quote": "q", "point": "1a"}]
+        write_jsonl(os.path.join(self.vault, "_system", "overseer", "reviews.jsonl"),
+                    [{"id": "r-000000000001", "ts": stamp(0), "status": "done", "error": None,
+                      "proposed": None, "judged": earlier}])
+        write_jsonl(os.path.join(self.vault, "_system", "grades.jsonl"),
+                    [lesson("g1", "a1", stamp(10)), lesson("g2", "a2", stamp(11)),
+                     lesson("g3", "a3", stamp(12))])
+        fake = Fake([[{"grade": "g1", "q": "sp-01#1", "point": "1a", "quote": ANSWERS["a1"][0]}]])
+
+        review(self.vault, fake)
+
+        judged = overseer.read_reviews(self.vault)[-1].get("judged")
+        self.assertEqual([item["key"] for item in judged],
+                         ["grading:right_idea_other_words|g1|sp-01#1"])
+
+    def test_carried_judged_cases_are_deduplicated_by_key(self):
+        item = {"key": "grading:right_idea_other_words|g7|sp-01#1", "grade": "g7", "hint": None,
+                "q": "sp-01#1", "quote": "q", "point": "1a"}
+        write_jsonl(os.path.join(self.vault, "_system", "overseer", "reviews.jsonl"),
+                    [{"id": "r-000000000001", "ts": stamp(0), "status": "done", "error": None,
+                      "proposed": None, "judged": [item]},
+                     {"id": "r-000000000002", "ts": stamp(1), "status": "done", "error": None,
+                      "proposed": None, "judged": [item]}])
+
+        self.assertEqual(len(overseer._judged_before(self.vault)), 1)
+
     def test_replay_keeps_accepted_rules_in_both_runs(self):
         write_rules(self.vault, [{"id": "t-aaaaaaaaaaaa", "pattern": "grading:right_idea_other_words",
                                   "applies_to": "grading", "text": "KEEP-THIS-ACCEPTED-RULE", "status": "active",

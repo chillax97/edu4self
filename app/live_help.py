@@ -93,7 +93,7 @@ def _split_result(result):
 def _profile_text(vault):
     profile = learner.read_profile(vault) or {}
     lines = []
-    for name in ("knows", "misconceptions"):
+    for name in ("knows", "misconceptions", "habits", "said"):
         for item in profile.get(name) or []:
             if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip():
                 lines.append("- " + item["text"].strip())
@@ -192,11 +192,15 @@ def _copies_the_key(hint, key_text, n):
     return False
 
 
-def _cached_hint(vault, topic, task_id, n, key_hash):
+def _cached_hint(vault, topic, task_id, n, key_hash, rule_ids):
     for entry in reversed(_read_jsonl(os.path.join(vault, "_system", HINT_LOG))):
         if entry.get("source") != "personal" or entry.get("key_hash") != key_hash:
             continue
         if (entry.get("topic"), entry.get("task"), entry.get("question")) != (topic, task_id, n):
+            continue
+        stored = entry.get("rule_ids")
+        stored = sorted(item for item in stored if isinstance(item, str)) if isinstance(stored, list) else []
+        if stored != rule_ids:
             continue
         text = entry.get("text")
         if isinstance(text, str) and text.strip():
@@ -204,12 +208,17 @@ def _cached_hint(vault, topic, task_id, n, key_hash):
     return None
 
 
-def _rule_texts(vault):
+def _active_hint_rules(vault):
     try:
         import overseer
-        return overseer.active_texts(vault, "hints")
+        return overseer.active_rules(vault, "hints")
     except Exception:
         return []
+
+
+def _rule_texts(rules):
+    return [rule["text"] for rule in rules
+            if isinstance(rule.get("text"), str) and rule["text"].strip()]
 
 
 def _hint_prompt(topic, task_id, n, label, lesson_text, profile_text, rules=None):
@@ -257,6 +266,8 @@ def hint(vault, topic, task_id, n, cfg, complete=None, now=None):
     static = _static_hint(vault, task, n)
     provider = None if complete is not None else llm.resolve_provider(cfg)
     ready = complete is not None or provider is not None
+    hint_rules = _active_hint_rules(vault)
+    rule_ids = sorted(rule["id"] for rule in hint_rules if isinstance(rule.get("id"), str))
     key_hash = hashlib.sha256(section.encode("utf-8")).hexdigest() if section else None
     fallback = "static" if static else "none"
     record = {
@@ -271,11 +282,12 @@ def hint(vault, topic, task_id, n, cfg, complete=None, now=None):
         "check": None,
         "rejected": None,
         "rejected_text": None,
+        "rule_ids": rule_ids,
     }
     if not ready or section is None:
         _append(vault, HINT_LOG, record)
         return {"text": static or "", "source": fallback}
-    cached = _cached_hint(vault, topic, task_id, n, key_hash)
+    cached = _cached_hint(vault, topic, task_id, n, key_hash, rule_ids)
     if cached is not None:
         record.update(text=cached, source="personal")
         _append(vault, HINT_LOG, record)
@@ -286,7 +298,7 @@ def hint(vault, topic, task_id, n, cfg, complete=None, now=None):
     label = _question_label(vault, task, n)
     lesson_text = grader._lesson_text(vault, task) if task is not None else ""
     prompt = _hint_prompt(topic, task_id, n, label, lesson_text, _profile_text(vault),
-                          rules=_rule_texts(vault))
+                          rules=_rule_texts(hint_rules))
     text = ""
     rejected = None
     try:
