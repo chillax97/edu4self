@@ -1,11 +1,10 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { getUnit } from "../api";
 import { Details } from "../components/Details";
 import { LessonFrame } from "../components/LessonFrame";
 import { TutorRetireCard, TutorSuggestedCard } from "../components/TutorCards";
 import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
 import { gradingNotices } from "../grading";
-import { layoutSkillDag } from "../layoutGraph";
 import { minutesOn, openingTab, todayLine } from "../today";
 import { ProduceForm, hintsFor, labelsFor } from "../components/ProduceForm";
 import { RecallMode } from "../components/RecallMode";
@@ -145,102 +144,6 @@ function LegacyRunner({
           </button>
         </div>
       </div>
-    </div>
-  );
-}
-
-interface FrontierItem {
-  id: string;
-  label: string;
-  state: "done" | "active" | "next";
-  requires: string[];
-}
-
-const FRONTIER_STATE: Record<FrontierItem["state"], { word: string; title: string }> = {
-  done: { word: "Done", title: "You've shown this skill in a graded answer." },
-  active: { word: "Now", title: "The skill your current work builds." },
-  next: { word: "Next", title: "The skill that opens after this one." },
-};
-
-function FrontierStrip({ data, topic }: { data: StatePayload; topic: Topic | null }) {
-  const items = useMemo<FrontierItem[]>(() => {
-    if (topic === null) return [];
-    const topicId = topic.id;
-    const graph = data.derived.graphs[topicId];
-    if (graph !== undefined) {
-      const skills: Record<string, SkillProgress> =
-        data.derived.progress.topics[topicId]?.skills ?? {};
-      const due = new Set(
-        data.derived.progress.recall_due
-          .filter((row) => row.topic === topicId)
-          .map((row) => row.skill),
-      );
-      const layout = layoutSkillDag(graph, skills, due);
-      const done = layout.nodes.filter((node) => node.state === "done");
-      const current =
-        layout.nodes.find((node) => node.state === "due") ??
-        layout.nodes.find((node) => node.state === "ready");
-      const next = layout.nodes.find(
-        (node) => node.state === "ready" && node.id !== current?.id,
-      );
-      const out: FrontierItem[] = [];
-      const lastDone = done[done.length - 1];
-      if (lastDone !== undefined) {
-        out.push({ id: lastDone.id, label: lastDone.skill.name, state: "done", requires: lastDone.skill.requires });
-      }
-      if (current !== undefined) {
-        out.push({ id: current.id, label: current.skill.name, state: "active", requires: current.skill.requires });
-      }
-      if (next !== undefined) {
-        out.push({ id: next.id, label: next.skill.name, state: "next", requires: next.skill.requires });
-      }
-      if (out.length === 0) {
-        const first = layout.nodes[0];
-        if (first !== undefined) {
-          out.push({ id: first.id, label: first.skill.name, state: "next", requires: first.skill.requires });
-        }
-      }
-      return out;
-    }
-    const doneTasks = topic.queue.filter((task) => task.status === "done");
-    const todo = topic.queue.find((task) => task.status === "todo");
-    const locked = topic.queue.find((task) => task.status === "locked");
-    const out: FrontierItem[] = [];
-    const lastDone = doneTasks[doneTasks.length - 1];
-    if (lastDone !== undefined) {
-      out.push({ id: lastDone.id, label: lastDone.title, state: "done", requires: [] });
-    }
-    if (todo !== undefined) {
-      out.push({ id: todo.id, label: todo.title, state: "active", requires: [] });
-    }
-    if (locked !== undefined) {
-      out.push({ id: locked.id, label: locked.title, state: "next", requires: [] });
-    }
-    return out;
-  }, [data, topic]);
-
-  return (
-    <div className="frontier-strip" data-testid="frontier-strip">
-      <span className="frontier-item">
-        <strong>Skills in this topic</strong>
-      </span>
-      {items.length === 0 ? (
-        <span className="frontier-item">Nothing mapped yet.</span>
-      ) : (
-        items.map((item, index) => {
-          const previous = items[index - 1];
-          const joined = previous !== undefined && item.requires.includes(previous.id);
-          return (
-            <Fragment key={`${item.label}-${index}`}>
-              {index > 0 && <span className={joined ? "frontier-arrow" : "frontier-dot"}>{joined ? "→" : "·"}</span>}
-              <span className="frontier-item" data-state={item.state} title={FRONTIER_STATE[item.state].title}>
-                <span className="frontier-state">{FRONTIER_STATE[item.state].word}</span>
-                {item.label}
-              </span>
-            </Fragment>
-          );
-        })
-      )}
     </div>
   );
 }
@@ -615,8 +518,6 @@ export function SessionView({
           Welcome back. You were away {comebackDays} days, so start with a few questions from memory.
         </p>
       )}
-
-      <FrontierStrip data={data} topic={topic} />
 
       {mode === "recall" && <RecallMode data={data} topic={topic} onRefresh={onRefresh} />}
 

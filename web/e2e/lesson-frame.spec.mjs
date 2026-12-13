@@ -12,7 +12,6 @@ const LESSON_TITLE = 'Retrieval beats rereading';
 const TOPIC_NAME = 'How learning works';
 const EFFORT = '15 min · 3 exercises';
 const TALL_HEIGHT = 2600;
-const GRAPH_NAMES = ['Alpha Node', 'Beta Node', 'Gamma Node'];
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -281,55 +280,8 @@ async function check4Topic(browser, server) {
     await topic.waitFor({ state: 'visible', timeout: 15000 });
     const text = ((await topic.textContent()) || '').replace(/\s+/g, ' ').trim();
     assert.equal(text, TOPIC_NAME, 'the session header must show the active topic name');
-    const strip = page.getByTestId('frontier-strip');
-    await strip.waitFor({ state: 'visible', timeout: 15000 });
-    const before = await page.evaluate(() => {
-      const topicEl = document.querySelector('[data-testid="session-topic"]');
-      const stripEl = document.querySelector('[data-testid="frontier-strip"]');
-      if (!topicEl || !stripEl) return null;
-      return Boolean(topicEl.compareDocumentPosition(stripEl) & Node.DOCUMENT_POSITION_FOLLOWING);
-    });
-    assert.equal(before, true, 'session-topic must come before the path strip in the session header');
-  });
-}
-
-function stripSequence(text, names) {
-  const found = [];
-  for (const name of names) {
-    const at = text.indexOf(name);
-    if (at >= 0) found.push({ name, at });
-  }
-  found.sort((a, b) => a.at - b.at);
-  return found;
-}
-
-async function check5PathStrip(browser, server, graph) {
-  await withPage(browser, server, async (page) => {
-    const strip = page.getByTestId('frontier-strip');
-    await strip.waitFor({ state: 'visible', timeout: 15000 });
-    const text = ((await strip.innerText()) || '').replace(/\s+/g, ' ');
-    const sequence = stripSequence(text, GRAPH_NAMES);
-    assert.ok(sequence.length >= 2, 'the path strip must show at least two skills to join; text ' + JSON.stringify(text));
-    const byName = new Map(graph.skills.map((skill) => [skill.name, skill]));
-    const nameById = new Map(graph.skills.map((skill) => [skill.id, skill.name]));
-    for (let index = 0; index + 1 < sequence.length; index += 1) {
-      const left = sequence[index];
-      const right = sequence[index + 1];
-      const between = text.slice(left.at + left.name.length, right.at);
-      const arrow = between.includes('→');
-      const dot = between.includes('·');
-      assert.ok(
-        arrow !== dot,
-        'expected exactly one joiner (→ or ·) between ' + left.name + ' and ' + right.name + '; got ' + JSON.stringify(between),
-      );
-      const required = ((byName.get(right.name) || {}).requires || []).map((id) => nameById.get(id));
-      const needsLeft = required.includes(left.name);
-      if (needsLeft) {
-        assert.ok(arrow, right.name + ' requires ' + left.name + ', so the strip must join them with "→"; got ' + JSON.stringify(between));
-      } else {
-        assert.ok(!arrow, right.name + ' does not require ' + left.name + ', so the strip must separate them with "·"; got ' + JSON.stringify(between));
-      }
-    }
+    const strips = await page.getByText('Skills in this topic').count();
+    assert.equal(strips, 0, 'the session page must not show a skills strip');
   });
 }
 
@@ -395,8 +347,7 @@ const CHECKS = [
   ['W13 item 1: lesson iframe grows to its content height', check1Height],
   ['W13 item 2: one title, lesson h1 only', check2OneTitle],
   ['W13 item 3: "Open in new tab"', check3OpenNewTab],
-  ['W13 item 4: session topic name before the path strip', check4Topic],
-  ['W13 item 5: path strip arrow only between required skills', check5PathStrip],
+  ['W13 item 4: session topic name, no skills strip', check4Topic],
   ['W13 item 6: ready button sticky at the viewport bottom', check6ReadySticky],
 ];
 
@@ -405,14 +356,13 @@ async function main() {
   let browser = null;
   let server = null;
   let setupError = null;
-  let graph = null;
   try {
     const fake = writeFakeClaude(path.join(root, 'bin'));
     const env = buildEnv(root, fake);
     const vault = path.join(root, 'vault');
     const port = await freePort();
     initVault(vault, port, env, { name: 'Kim' });
-    graph = prepareVault(vault);
+    prepareVault(vault);
     server = await startServer(vault, port, env);
     browser = await launchBrowser();
   } catch (error) {
@@ -427,11 +377,7 @@ async function main() {
   } else {
     for (const [name, run] of CHECKS) {
       try {
-        if (run === check5PathStrip) {
-          await run(browser, server, graph);
-        } else {
-          await run(browser, server);
-        }
+        await run(browser, server);
         passed += 1;
         console.log('PASS ' + name);
       } catch (error) {
