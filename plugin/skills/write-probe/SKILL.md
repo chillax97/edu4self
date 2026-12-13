@@ -27,7 +27,8 @@ checkpoint on one passed lesson, a few units after it. Write it for: $ARGUMENTS
 4. **Write the page** at `<topic>/probes/NNNN-<slug>.md`, in the shape of the vault's example probe
    (`how-learning-works/probes/0001-*.md`):
    - frontmatter `tags: [probe, ...]`, `status: open`, `rules: no-lookup` (or what is allowed);
-   - `# Probe NNNN: <title>` (`Checkpoint`, `Recall check` for the others);
+   - `# Quick check: <title>` (`Milestone check`, `Recall check` for the others), the title in the
+     learner's words;
    - **What this measures**, in one line, and that "I don't know" is a useful answer;
    - **Rules**: from memory, nothing looked up, no running code, no AI, unless the rules say so;
    - **Questions**, numbered;
@@ -43,7 +44,7 @@ checkpoint on one passed lesson, a few units after it. Write it for: $ARGUMENTS
    key the lesson's core idea, not its exercises' wording, under the lesson's skill. Never link the key
    from the page.
 6. **Put it on the dashboard.** Add the task to the topic's `queue` in `_system/state.json`
-   (PROTOCOL.md section 3): `kind: "probe"` or `"checkpoint"`, `label` (`Probe 02`, `Checkpoint M1`,
+   (PROTOCOL.md section 3): `kind: "probe"` or `"checkpoint"`, `label` (`Quick check`, `Milestone check`,
    `Recall check`), `title`, `why` (what it decides), `href: "/vault/<topic>/probes/<file>"`,
    `effort`, `rules` (one line, the same as the page), and `submit: {type: "answers", intro, fields}`
    with one field per question: its number, then the page's question word for word. Never shorten or

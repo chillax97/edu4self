@@ -16,7 +16,7 @@ grading and whenever you ask for a different pace or order. Why it moved is unde
 | # | track | unit | status |
 |---|---|---|---|
 | 1 | How learning works | Lesson 01: Retrieval beats rereading | next |
-| 2 | How learning works | Probe 01: How you study now | open |
+| 2 | How learning works | Quick check: how you study now | open |
 | 3 | How learning works | Recall check: storage vs retrieval strength, cold | after lesson 01 |
 
 ## Changes

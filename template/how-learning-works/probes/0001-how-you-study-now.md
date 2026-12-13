@@ -4,7 +4,7 @@ status: open
 rules: no-lookup
 ---
 
-# Probe 0001: how you study now
+# Quick check: how you study now
 
 **What this measures:** your starting habits, so lessons can aim at what will help most. It teaches
 nothing and there are no wrong answers. "I don't know" and "never" are useful answers.

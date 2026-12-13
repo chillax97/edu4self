@@ -41,6 +41,9 @@ replies. Keep the lesson's warmth and its voice; make every sentence easy to rea
 - Plain, everyday English. Short sentences, one idea each. Use the common word over the fancy one.
 - Explain a term the first time it appears, in a few words. Use one name for one thing.
 - Talk to the learner as "you", in active voice.
+- A title or a label says what the learner will do, in their words. Never show the tutor's own terms
+  (probe, placement, calibration, atom, unit, M1, gate): "Quick check: the KV cache", not "Placement 2
+  of 4" or "Probe 06".
 - Be concrete: name the part of the answer, the fact or the number. Cut any sentence that could sit
   unchanged in another lesson.
 - No em dashes, en dashes or arrows: use a period or a comma. A colon goes only before a list or an

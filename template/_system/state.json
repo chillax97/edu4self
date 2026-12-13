@@ -68,7 +68,7 @@
      "id": "hlw-probe-01",
      "kind": "probe",
      "status": "todo",
-     "label": "Probe 01",
+     "label": "Quick check",
      "title": "How you study now",
      "why": "Measures your starting habits so lessons aim at what helps most. Nothing to study first.",
      "href": "/vault/how-learning-works/probes/0001-how-you-study-now.md",
