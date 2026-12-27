@@ -504,14 +504,26 @@ function TaskQueue({
                 </div>
                 {task.exercise !== undefined && <ExercisePreview task={task.id} />}
               </div>
-              <button
-                className="btn btn-sm"
-                type="button"
-                disabled={task.status === "locked" || task.held !== undefined}
-                onClick={() => onSelectTask(task.id)}
-              >
-                {task.status === "todo" ? "Start" : "Open"}
-              </button>
+              <div className="row">
+                {task.held !== undefined && (
+                  <button
+                    className="btn btn-sm"
+                    type="button"
+                    data-testid="task-held-open"
+                    onClick={() => onSelectTask(task.id)}
+                  >
+                    Fix lesson
+                  </button>
+                )}
+                <button
+                  className="btn btn-sm"
+                  type="button"
+                  disabled={task.status === "locked" || task.held !== undefined}
+                  onClick={() => onSelectTask(task.id)}
+                >
+                  {task.status === "todo" ? "Start" : "Open"}
+                </button>
+              </div>
             </div>
           ))
         )}

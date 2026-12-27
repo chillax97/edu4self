@@ -286,7 +286,7 @@ export function RecallMode({ data, topic, questions, missing, onRefresh, onDone 
             )}
             {grading && elapsed >= 10 && (
               <p className="muted wait-line" data-testid="grade-elapsed">
-                Still working<span aria-hidden="true"> ({elapsed}s)</span>
+                Still working<span aria-hidden="true"> ({elapsed}s)</span>...
               </p>
             )}
             {pending && !grading && (

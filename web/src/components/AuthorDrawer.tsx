@@ -270,7 +270,7 @@ export function AuthorDrawer({
         <footer className="drawer-footer">
           {busy && elapsed >= 10 && (
             <span className="muted author-wait" data-testid="author-elapsed">
-              Working on your lesson<span aria-hidden="true"> ({elapsed}s)</span>
+              Working on your lesson<span aria-hidden="true"> ({elapsed}s)</span>...
             </span>
           )}
           <button

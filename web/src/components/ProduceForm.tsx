@@ -355,7 +355,7 @@ export function FollowUpCard({
         </div>
         {busy && elapsed >= 10 && (
           <p className="muted wait-line" data-testid="grade-elapsed">
-            Still working<span aria-hidden="true"> ({elapsed}s)</span>
+            Still working<span aria-hidden="true"> ({elapsed}s)</span>...
           </p>
         )}
         {error !== null && <FailureNotice failure={error} testId="followup-failure" />}
@@ -1001,7 +1001,7 @@ export function ProduceForm({
           </div>
           {grading && elapsed >= 10 && (
             <p className="muted wait-line" data-testid="grade-elapsed">
-              Still working<span aria-hidden="true"> ({elapsed}s)</span>
+              Still working<span aria-hidden="true"> ({elapsed}s)</span>...
             </p>
           )}
           {phaseView[phase]}

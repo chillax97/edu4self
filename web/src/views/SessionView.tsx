@@ -178,6 +178,7 @@ function LessonState({
                 {response.kind}
                 {response.effort.length > 0 ? ` · ${response.effort}` : ""}
               </span>
+              {!embeddable && <h2 className="card-title">{response.title}</h2>}
             </div>
             {response.href !== null && (
               <a
