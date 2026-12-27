@@ -360,6 +360,8 @@ async function assertSavedFailure(page, testId, rawReason) {
   await details.click();
   await waitUntil(
     () => anyVisible(notice.getByText(rawReason, { exact: false })),
+    10000,
+    100,
     'Details must show the raw provider detail "' + rawReason + '"',
   );
 }
