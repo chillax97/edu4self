@@ -98,20 +98,91 @@ def _copy_exercise(folder, dest):
     return os.path.join(dest, os.path.basename(folder))
 
 
+def _check_env():
+    out = {}
+    for name, value in os.environ.items():
+        upper = name.upper()
+        if upper == "PYTHONPATH" or upper.startswith("EDU4SELF_"):
+            continue
+        if any(word in upper for word in ("KEY", "TOKEN", "SECRET", "PASSWORD")):
+            continue
+        out[name] = value
+    return out
+
+
 def _run_check(folder):
+    kwargs = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)} \
+        if os.name == "nt" else {"start_new_session": True}
+    proc = subprocess.Popen(
+        [sys.executable, "check.py"],
+        cwd=folder,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        env=_check_env(),
+        **kwargs
+    )
     try:
-        run = subprocess.run(
-            [sys.executable, "check.py"],
-            cwd=folder,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=TIMEOUT,
-        )
+        out, _ = proc.communicate(timeout=TIMEOUT)
     except subprocess.TimeoutExpired as exc:
+        llm._kill_process_group(proc)
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
         return "timeout", _tail(exc.output)
-    return ("pass" if run.returncode == 0 else "fail"), _tail(run.stdout)
+    return ("pass" if proc.returncode == 0 else "fail"), _tail(out)
+
+
+def _starter_dir(vault, task_id):
+    if not isinstance(task_id, str) or not task_id:
+        return None
+    return os.path.join(vault, "_system", "gate", "starters", task_id)
+
+
+def _has_run_file(folder):
+    trace = os.path.join(folder, "trace")
+    try:
+        return os.path.isdir(trace) and any(
+            name.endswith("-run.json") for name in os.listdir(trace))
+    except OSError:
+        return False
+
+
+def _latest_run(folder):
+    trace = os.path.join(folder, "trace")
+    try:
+        names = sorted(name for name in os.listdir(trace) if name.endswith(".json"))
+    except OSError:
+        return None
+    latest = None
+    for name in names:
+        try:
+            with open(os.path.join(trace, name), encoding="utf-8") as fh:
+                record = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and record.get("kind") == "run":
+            latest = record
+    return latest
+
+
+def _safe_relpath(rel):
+    if not isinstance(rel, str) or not rel or rel.startswith(("/", "\\")):
+        return None
+    parts = [p for p in rel.replace("\\", "/").split("/") if p]
+    if not parts or any(p in (".", "..") for p in parts):
+        return None
+    return parts
+
+
+def _save_starter_snapshot(vault, task_id, folder):
+    dest = _starter_dir(vault, task_id)
+    if not folder or not dest or os.path.exists(dest) or _has_run_file(folder):
+        return
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    shutil.copytree(folder, dest, ignore=_ignore_trace)
 
 
 def exercise_check(vault, task):
@@ -126,11 +197,37 @@ def exercise_check(vault, task):
         if folder is None:
             starter = "skipped"
         else:
-            trace = os.path.join(folder, "trace")
-            started = os.path.isdir(trace) and any(
-                name.endswith("-run.json") for name in os.listdir(trace))
+            started = _has_run_file(folder)
             if started:
-                starter = "skipped"
+                snapshot = _starter_dir(vault, task_id)
+                latest = _latest_run(folder)
+                code = latest.get("code") if isinstance(latest, dict) else None
+                paths = []
+                if isinstance(code, dict):
+                    for rel in code:
+                        parts = _safe_relpath(rel)
+                        if parts is not None:
+                            paths.append(parts)
+                if snapshot and os.path.isdir(snapshot) and paths:
+                    starter_copy = _copy_exercise(folder, os.path.join(tmp, "starter"))
+                    for parts in paths:
+                        source = os.path.join(snapshot, *parts)
+                        if not os.path.isfile(source):
+                            continue
+                        target = os.path.join(starter_copy, *parts)
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        shutil.copy2(source, target)
+                    outcome, output = _run_check(starter_copy)
+                    if outcome == "pass":
+                        starter = "passes"
+                        problems.append("starter passes the checker")
+                    elif outcome == "timeout":
+                        starter = "timeout"
+                        problems.append("checker timed out after %d s" % TIMEOUT)
+                    else:
+                        starter = "fails"
+                else:
+                    starter = "skipped"
             else:
                 starter_copy = _copy_exercise(folder, os.path.join(tmp, "starter"))
                 outcome, output = _run_check(starter_copy)
@@ -837,6 +934,7 @@ def gate_task(vault, task_id, cfg, complete=None):
     exercise = None
     if isinstance(task.get("exercise"), str) and task.get("exercise"):
         exercise = exercise_check(vault, task)
+        _save_starter_snapshot(vault, task_id, _exercise_folder(vault, task.get("exercise")))
     key_audit_result = None
     if task_id and os.path.isfile(_key_path(vault, task_id)):
         key_audit_result = key_audit(vault, task, cfg, complete=complete)

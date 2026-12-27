@@ -1043,7 +1043,7 @@ class ReplayTest(SpecCase):
         self.assertIsInstance(dismissed[0].get("replay"), dict)
         self.assertEqual(len(dismissed[0].get("cases") or []), 3)
 
-    def test_too_few_held_out_questions_fail_the_review(self):
+    def test_too_few_held_out_questions_wait_for_more(self):
         vault = self.vault()
         inbox, grades = dispute_world(held=(("h1", True), ("h2", False)))
         self.seed_inbox(vault, inbox)
@@ -1053,7 +1053,7 @@ class ReplayTest(SpecCase):
         self.review(vault, fake)
 
         review = self.reviews(vault)[-1]
-        self.assertEqual(review.get("status"), "failed")
+        self.assertEqual(review.get("status"), "waiting")
         self.assertEqual(review.get("error"), "not enough past answers to test on")
         self.assertIsNone(review.get("proposed"))
         self.assertEqual([rule for rule in self.rules(vault) if rule.get("status") == "proposed"], [])

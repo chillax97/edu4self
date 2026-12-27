@@ -658,6 +658,9 @@ def main(argv=None):
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        llm.author_stop()
+        httpd.server_close()
 
 
 if __name__ == "__main__":

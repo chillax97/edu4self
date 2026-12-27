@@ -64,13 +64,14 @@ def _counted_missed_skills(grades, tid, queue):
     return missed
 
 
-def gate_holds(root):
+def gate_states(root):
     folder = os.path.join(root, "_system", "gate")
     try:
         names = sorted(os.listdir(folder))
     except OSError:
-        return {}
+        return {}, {}
     holds = {}
+    unchecked = {}
     for name in names:
         if not name.endswith(".json"):
             continue
@@ -85,18 +86,27 @@ def gate_holds(root):
         if not isinstance(record, dict):
             holds[name[:-5]] = ["check again"]
             continue
-        if record.get("status") != "fail":
-            continue
         task_id = record.get("task")
         if not isinstance(task_id, str) or not task_id:
             task_id = name[:-5]
-        problems = record.get("problems")
-        holds[task_id] = [p for p in problems if isinstance(p, str)] \
-            if isinstance(problems, list) else []
-    return holds
+        status = record.get("status")
+        if status == "fail":
+            problems = record.get("problems")
+            holds[task_id] = [p for p in problems if isinstance(p, str)] \
+                if isinstance(problems, list) else []
+        elif status == "error":
+            notes = record.get("notes")
+            lines = [n for n in notes if isinstance(n, str)] if isinstance(notes, list) else []
+            unchecked[task_id] = lines or ["audit could not run"]
+    return holds, unchecked
 
 
-def _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz, held=None):
+def gate_holds(root):
+    return gate_states(root)[0]
+
+
+def _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz, held=None,
+                      unchecked=None):
     skills = [s for s in graph.skills if not s.retired]
     by_id = {s.id: s for s in skills}
     queue = {}
@@ -147,6 +157,7 @@ def _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz, held=Non
         regions[code]["level"] = low if low is not None else 0
 
     tasks = {}
+    unchecked = unchecked or {}
     for task in item.get("queue") or []:
         if not isinstance(task, dict) or not isinstance(task.get("id"), str):
             continue
@@ -171,6 +182,8 @@ def _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz, held=Non
             "needs": sorted(needs),
             "ready": not needs,
         }
+        if task_id in unchecked:
+            tasks[task_id]["unchecked"] = unchecked[task_id]
 
     missed = _counted_missed_skills(grades, tid, queue)
     unproven = [skill.id for skill in skills
@@ -188,7 +201,8 @@ def _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz, held=Non
     return projection
 
 
-def project(state, content, inbox, grades, now, topic: Optional[str] = None, held=None) -> dict:
+def project(state, content, inbox, grades, now, topic: Optional[str] = None, held=None,
+            unchecked=None) -> dict:
     now_day = now.timestamp() / mastery.DAY_SECONDS
     tz = now.tzinfo
     skips = {(entry.get("topic"), entry.get("skill")) for entry in inbox or []
@@ -211,7 +225,7 @@ def project(state, content, inbox, grades, now, topic: Optional[str] = None, hel
             unlinked.append("topic %s has no graph.json" % tid)
             continue
         topics_out[tid] = _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz,
-                                            held)
+                                            held, unchecked)
 
     today = _date(now_day, tz)
     recall_due = []
@@ -224,10 +238,10 @@ def project(state, content, inbox, grades, now, topic: Optional[str] = None, hel
 
 
 def envelope(state, content_map, inbox, grades, now, topic: Optional[str] = None,
-             held=None) -> dict:
+             held=None, unchecked=None) -> dict:
     out = {"schema": 1, "computed": now.isoformat(),
            "model": {"name": "memory-v1", "bar": mastery.BAR, "learned_bar": mastery.LEARNED_BAR}}
-    out.update(project(state, content_map, inbox, grades, now, topic, held))
+    out.update(project(state, content_map, inbox, grades, now, topic, held, unchecked))
     return out
 
 

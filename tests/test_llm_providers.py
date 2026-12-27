@@ -82,8 +82,10 @@ class ClaudeCompleteJsonTest(TestBase):
         calls = self.completion_calls(fake, "--json-schema")
         self.assertEqual(len(calls), 1)
         argv = calls[0]["argv"]
-        self.assertEqual(flag_value(argv, "-p"), SENTINEL)
+        self.assertIn("-p", argv)
+        self.assertNotIn(SENTINEL, argv)
         self.assertEqual(flag_value(argv, "--output-format"), "json")
+        self.assertEqual(calls[0]["stdin"], SENTINEL)
         self.assertEqual(json.loads(flag_value(argv, "--json-schema")), schema)
         self.assertEqual(flag_value(argv, "--tools"), "")
         self.assertIn("--no-session-persistence", argv)
@@ -146,7 +148,9 @@ class GeminiCompleteJsonTest(TestBase):
         argv = calls[0]["argv"]
         self.assertEqual(flag_value(argv, "-o"), "json")
         self.assertEqual(flag_value(argv, "--approval-mode"), "plan")
-        self.assertEqual(flag_value(argv, "-p"), SENTINEL)
+        self.assertNotIn("-p", argv)
+        self.assertNotIn(SENTINEL, argv)
+        self.assertIn(SENTINEL, calls[0]["stdin"])
 
 
 class ApiCompleteJsonTest(TestBase):

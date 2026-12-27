@@ -33,9 +33,13 @@ export interface SessionViewProps {
   onTutorChanged: () => Promise<void> | void;
 }
 
-type SessionMode = "recall" | "unit" | "wrapup";
+export type SessionMode = "recall" | "unit" | "wrapup";
 
 let lastSessionMode: SessionMode | null = null;
+
+export function resetSessionMode(mode: SessionMode): void {
+  lastSessionMode = mode;
+}
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong.";
@@ -541,6 +545,13 @@ export function SessionView({
             </p>
             <Details lines={activeUnit.held.problems} testId="lesson-held-details" />
           </div>
+        </div>
+      )}
+
+      {mode === "unit" && activeReadiness?.unchecked !== undefined && (
+        <div className="stack" data-testid="lesson-unchecked">
+          <p className="muted">This lesson hasn&apos;t been checked yet.</p>
+          <Details lines={activeReadiness.unchecked} testId="lesson-unchecked-details" />
         </div>
       )}
 

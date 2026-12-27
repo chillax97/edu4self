@@ -207,7 +207,8 @@ class NpmRoundTripTest(unittest.TestCase):
         cls.npm = NpmLayout(os.path.join(cls.tmp, "npm"))
         write(cls.npm.entry,
               "const fs = require('fs');\n"
-              "fs.writeFileSync(process.env.FAKE_ARGV_LOG, JSON.stringify(process.argv.slice(2)), 'utf8');\n"
+              "const stdin = fs.readFileSync(0, 'utf8');\n"
+              "fs.writeFileSync(process.env.FAKE_ARGV_LOG, JSON.stringify({argv: process.argv.slice(2), stdin}), 'utf8');\n"
               "console.log(JSON.stringify({type: 'system', subtype: 'init', session_id: 'npm-rt'}));\n"
               "console.log(JSON.stringify({type: 'result', is_error: false, result: 'ok'}));\n")
         cls.log = os.path.join(cls.tmp, "argv.json")
@@ -257,8 +258,11 @@ class NpmRoundTripTest(unittest.TestCase):
         self.assertEqual(args[:2], [shutil.which("node"), self.npm.entry])
         self.assertNotIn("cmd", os.path.basename(args[0]).lower())
         with open(self.log, encoding="utf-8") as fh:
-            argv = json.load(fh)
-        self.assertEqual(argv[argv.index("-p") + 1], NASTY)
+            seen = json.load(fh)
+        argv = seen["argv"]
+        self.assertIn("-p", argv)
+        self.assertNotIn(NASTY, argv)
+        self.assertEqual(seen["stdin"], NASTY)
         self.assertEqual(argv, args[2:])      # every other argument too
 
 

@@ -23,6 +23,7 @@ OBSERVER_FAILED = "the model didn't answer"
 OBSERVER_REJECTED = "the answer quotes didn't check out"
 OBSERVER_UNSAVED = "the profile couldn't be saved"
 LINE_ID = re.compile(r"^p-[0-9a-f]{12}$")
+MAX_PROFILE_OBS = 100
 
 HELD = threading.local()
 
@@ -795,23 +796,58 @@ def _profiler_prompt(observations, disputes, profile, retry_reasons=None):
     return "\n".join(parts)
 
 
+def _bounded_observations(observations, old):
+    recent_ids = set()
+    for item in observations[-MAX_PROFILE_OBS:]:
+        if isinstance(item, dict) and isinstance(item.get("id"), str):
+            recent_ids.add(item["id"])
+    cited = set()
+    for section in SECTIONS:
+        for line in (old or {}).get(section) or []:
+            if not isinstance(line, dict):
+                continue
+            for obs_id in line.get("evidence_ids") or []:
+                if isinstance(obs_id, str):
+                    cited.add(obs_id)
+    for item in (old or {}).get("resolved") or []:
+        if isinstance(item, dict) and isinstance(item.get("evidence_id"), str):
+            cited.add(item["evidence_id"])
+    selected = []
+    seen = set()
+    for item in observations:
+        if not isinstance(item, dict):
+            continue
+        obs_id = item.get("id")
+        keep = (isinstance(obs_id, str) and (obs_id in recent_ids or obs_id in cited)) \
+            or item.get("kind") == "stated"
+        if not keep:
+            continue
+        if isinstance(obs_id, str):
+            if obs_id in seen:
+                continue
+            seen.add(obs_id)
+        selected.append(item)
+    return selected
+
+
 def rebuild_profile(vault, complete=None, provider=None, model="", env=None, now=None, on_reject=None):
     now = now or datetime.now().astimezone()
     observations = read_observations(vault)
     old = read_profile(vault)
     known = _profile_line_ids(old)
     disputes = [entry for entry in _disputes(vault) if entry.get("ref") in known]
+    bounded = _bounded_observations(observations, old)
     complete_fn = _complete_fn(complete, provider, model, env)
     reasons = []
     for attempt in range(2):
-        prompt = _profiler_prompt(observations, disputes, old, reasons if attempt else None)
+        prompt = _profiler_prompt(bounded, disputes, old, reasons if attempt else None)
         try:
             data = _split_result(complete_fn(prompt, PROFILE_SCHEMA))
         except Exception as exc:
             reasons = [str(exc)]
             continue
         profile = _normalize_profile(data, _profile_line_ids(old))
-        reasons = _profile_reasons(profile, observations, disputes, old)
+        reasons = _profile_reasons(profile, bounded, disputes, old)
         if not reasons:
             profile["updated"] = now.isoformat(timespec="seconds")
             if _write_profile(vault, profile):

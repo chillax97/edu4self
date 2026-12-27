@@ -31,9 +31,15 @@ def main():
         return 0
 
     log_path = os.environ.get("STANDIN_CLAUDE_LOG")
+    prompt = ""
+    try:
+        if not sys.stdin.isatty():
+            prompt = sys.stdin.read()
+    except (OSError, ValueError, AttributeError):
+        prompt = ""
     if log_path:
         with open(log_path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"cwd": os.getcwd(), "args": args}) + "\\n")
+            fh.write(json.dumps({"cwd": os.getcwd(), "args": args, "prompt": prompt}) + "\\n")
 
     mode = os.environ.get("STANDIN_CLAUDE_MODE", "grade")
     vault = os.getcwd()
@@ -899,8 +905,7 @@ class PageRunContractTest(ContractSwitchTestBase):
 
             calls = read_jsonl(log_path)
             self.assertTrue(calls)
-            args = calls[-1]["args"]
-            prompt = args[args.index("-p") + 1]
+            prompt = calls[-1]["prompt"]
             self.assertIn("ack", prompt)
             self.assertIn("_system/grading/", prompt)
         finally:

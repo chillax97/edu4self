@@ -45,7 +45,12 @@ if args == ["--help"]:
 if args[:2] == ["auth", "status"]:
     print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty"}))
     sys.exit(0)
-prompt = args[args.index("-p") + 1] if "-p" in args else ""
+prompt = ""
+try:
+    if not sys.stdin.isatty():
+        prompt = sys.stdin.read()
+except (OSError, ValueError, AttributeError):
+    prompt = ""
 log = os.environ.get("CONTRACT_FAKE_LOG")
 if log:
     with open(log, "a", encoding="utf-8") as fh:

@@ -5,7 +5,7 @@ import { SettingsDrawer } from "./components/SettingsDrawer";
 import { TopBar } from "./components/TopBar";
 import { HistoryView } from "./views/HistoryView";
 import { ReaderView } from "./views/ReaderView";
-import { SessionView } from "./views/SessionView";
+import { SessionView, resetSessionMode } from "./views/SessionView";
 import { TopicsView } from "./views/TopicsView";
 import { TutorView } from "./views/TutorView";
 import { YouView } from "./views/YouView";
@@ -195,6 +195,7 @@ export function App() {
 
   const openTask = useCallback(
     (id: string) => {
+      resetSessionMode("unit");
       setTaskId(id);
       const owner = data?.state.topics.find((topic) => topic.queue.some((task) => task.id === id));
       if (owner !== undefined) setTopicId(owner.id);

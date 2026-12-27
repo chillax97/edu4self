@@ -2,6 +2,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ PROVIDERS = ("claude", "codex", "gemini", "api")
 CONFIG_PROVIDERS = ("auto",) + PROVIDERS
 FENCED = ("grade", "first")
 MAX_PROMPT = 5000
+AUTHOR_TIMEOUT = 1800
 LOGIN = {"cmd": None, "at": 0.0, "logged_in": None}
 LOGIN_TTL = 180
 LOGIN_RECHECK = 5
@@ -152,11 +154,23 @@ def detect_providers(env=None):
 
 def resolve_provider(cfg, env=None):
     wanted = (cfg.get("llm") or {}).get("provider", "auto")
-    providers = detect_providers(env)
     if wanted == "auto":
+        providers = detect_providers(env)
         return next((p["id"] for p in providers if p["ready"] is True), None)
-    p = next((x for x in providers if x["id"] == wanted), None)
-    return wanted if p and p["ready"] else None
+    if wanted == "claude":
+        c = claude_ready(env=env)
+        return "claude" if c["installed"] and c["problem"] is None else None
+    if wanted == "codex":
+        cmd, _why = _cli_cmd("codex", "EDU4SELF_CODEX", env)
+        if not cmd:
+            return None
+        return "codex" if _codex_logged_in(cmd) is not False else None
+    if wanted == "gemini":
+        cmd, _why = _cli_cmd("gemini", "EDU4SELF_GEMINI", env)
+        return "gemini" if cmd is not None else None
+    if wanted == "api":
+        return "api" if load_api_config(env) is not None else None
+    return None
 
 
 def _strip_fences(text):
@@ -194,6 +208,13 @@ def _main_model(usage, requested):
     return max(usage, key=lambda name: (usage[name] or {}).get("outputTokens", 0) if isinstance(usage[name], dict) else 0)
 
 
+def _prompt_with_schema(prompt, schema):
+    if not schema:
+        return prompt
+    return prompt + "\n\nReturn ONLY a JSON object that matches this JSON Schema:\n" + json.dumps(
+        schema, ensure_ascii=False)
+
+
 def complete_json(provider, prompt, schema, model="", timeout=60, env=None):
     tmp = tempfile.mkdtemp(prefix="edu4self-llm-")
     try:
@@ -201,12 +222,12 @@ def complete_json(provider, prompt, schema, model="", timeout=60, env=None):
             cmd = claude_cmd(env)
             if not cmd:
                 raise LlmError("Claude Code not found")
-            args = cmd + ["-p", prompt, "--output-format", "json", "--json-schema",
+            args = cmd + ["-p", "--output-format", "json", "--json-schema",
                           json.dumps(schema, ensure_ascii=False), "--tools", "", "--no-session-persistence",
                           "--setting-sources", "", "--strict-mcp-config"]
             if model:
                 args += ["--model", model]
-            r = subprocess.run(args, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True,
+            r = subprocess.run(args, cwd=tmp, input=prompt, capture_output=True,
                                text=True, timeout=timeout, env=dict(_env(env)))
             if r.returncode != 0:
                 raise LlmError("Claude Code exited with %d: %s" % (r.returncode, (r.stderr or "").strip()[-500:]))
@@ -257,11 +278,11 @@ def complete_json(provider, prompt, schema, model="", timeout=60, env=None):
             cmd, why = _cli_cmd("gemini", "EDU4SELF_GEMINI", env)
             if not cmd:
                 raise LlmError(why or "Gemini CLI not found")
-            args = cmd + ["-p", prompt, "-o", "json", "--approval-mode", "plan"]
+            args = cmd + ["-o", "json", "--approval-mode", "plan"]
             if model:
                 args += ["-m", model]
-            r = subprocess.run(args, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True,
-                               text=True, timeout=timeout, env=dict(_env(env)))
+            r = subprocess.run(args, cwd=tmp, input=_prompt_with_schema(prompt, schema),
+                               capture_output=True, text=True, timeout=timeout, env=dict(_env(env)))
             if r.returncode != 0:
                 raise LlmError("Gemini CLI exited with %d: %s" % (r.returncode, (r.stderr or "").strip()[-500:]))
             try:
@@ -283,19 +304,20 @@ def complete_json(provider, prompt, schema, model="", timeout=60, env=None):
             base = (cfg.get("base_url") or
                     ("https://api.anthropic.com" if kind == "anthropic" else "https://api.openai.com/v1")).rstrip("/")
             used_model = model or cfg.get("fast_model") or (
-                "claude-3-5-sonnet-latest" if kind == "anthropic" else "gpt-4o-mini")
+                "claude-sonnet-4-6" if kind == "anthropic" else "gpt-4o-mini")
             key = cfg.get("api_key") or ""
+            prompt_text = _prompt_with_schema(prompt, schema)
             if kind == "openai":
                 url = base + "/chat/completions"
                 headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
-                body = {"model": used_model, "messages": [{"role": "user", "content": prompt}],
+                body = {"model": used_model, "messages": [{"role": "user", "content": prompt_text}],
                         "response_format": {"type": "json_object"}, "temperature": 0}
             else:
                 url = base + "/v1/messages"
                 headers = {"Content-Type": "application/json", "x-api-key": key,
                            "anthropic-version": "2023-06-01"}
-                body = {"model": used_model, "max_tokens": 2048, "temperature": 0,
-                        "messages": [{"role": "user", "content": prompt}]}
+                body = {"model": used_model, "max_tokens": 4096, "temperature": 0,
+                        "messages": [{"role": "user", "content": prompt_text}]}
             req = urllib.request.Request(url, data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
                                          headers=headers, method="POST")
             try:
@@ -373,13 +395,15 @@ def claude_args(prompt, resume, kind="chat"):
         tools += ["WebSearch", "WebFetch"]
     locked = ["CLAUDE.md", "AGENTS.md", ".claude/**", ".mcp.json", "_system/keepsakes.json",
               "_system/edu_trace.py", "**/trace/**", "_system/inbox.jsonl", "_system/blocks.jsonl",
-              "_system/grades.jsonl", "_system/progress.json", "_system/gate/**"]
+              "_system/grades.jsonl", "_system/progress.json", "_system/gate/**",
+              "_system/observations.jsonl", "_system/profile.json", "_system/disputes.json",
+              "_system/overseer/**", "_system/postgrade.json", "_system/learner-status.json"]
     if kind in FENCED:
         locked.append("_system/solutions/**")
     deny = ["Bash"] + ["%s(./%s)" % (t, f) for f in locked for t in ("Edit", "Write", "MultiEdit")]
     if kind in FENCED:
         deny += ["WebSearch", "WebFetch"]
-    args = (claude_cmd() or [""]) + ["-p", prompt, "--output-format", "stream-json", "--verbose",
+    args = (claude_cmd() or [""]) + ["-p", "--output-format", "stream-json", "--verbose",
             "--permission-mode", "acceptEdits", "--allowedTools", ",".join(tools),
             "--disallowedTools", ",".join(deny), "--setting-sources", "user,project", "--strict-mcp-config",
             "--append-system-prompt", PANEL_NOTE]
@@ -439,6 +463,58 @@ def _read_cfg(root):
     return cfg if isinstance(cfg, dict) else {}
 
 
+def _group_kwargs():
+    if os.name == "nt":
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+    return {"start_new_session": True}
+
+
+def _kill_process_group(proc):
+    if proc is None:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, OSError):
+        pass
+    deadline = time.time() + 0.5
+    while time.time() < deadline and proc.poll() is None:
+        time.sleep(0.02)
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, OSError):
+        pass
+
+
+def _write_prompt(proc, prompt):
+    def write():
+        try:
+            if proc.stdin is not None:
+                proc.stdin.write(prompt)
+                proc.stdin.close()
+        except (OSError, ValueError):
+            pass
+    threading.Thread(target=write, daemon=True).start()
+
+
+def _spawn_author(prompt, resume, kind):
+    proc = subprocess.Popen(claude_args(prompt, resume, kind), cwd=ROOT, stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+                            **_group_kwargs())
+    _write_prompt(proc, prompt)
+    return proc
+
+
 def author_start(body):
     kind, text = body.get("kind"), (body.get("text") or "").strip() if isinstance(body.get("text"), str) else ""
     if kind not in ("grade", "first", "chat", "topic"):
@@ -475,8 +551,7 @@ def author_start(body):
             prompt, resume = text, RUN["session"]
             claude_event("you", text)
         try:
-            proc = subprocess.Popen(claude_args(prompt, resume, kind), cwd=ROOT, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+            proc = _spawn_author(prompt, resume, kind)
         except OSError as exc:
             claude_event("error", "Couldn't start Claude Code: %s" % exc)
             return 500, {"error": str(exc)}
@@ -534,8 +609,7 @@ def _start_repair(session, failed):
     extra = [task_id for task_id, _problems in failed]
     claude_event("you", "Fix the gate problems: " + "; ".join(extra))
     try:
-        proc = subprocess.Popen(claude_args(prompt, session, "chat"), cwd=ROOT, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+        proc = _spawn_author(prompt, session, "chat")
     except OSError as exc:
         claude_event("error", "Couldn't start Claude Code: %s" % exc)
         return False
@@ -546,6 +620,17 @@ def _start_repair(session, failed):
     return True
 
 
+def _drain_stderr(proc, box):
+    try:
+        while True:
+            chunk = proc.stderr.read(4096)
+            if not chunk:
+                break
+            box["text"] = (box["text"] + chunk)[-65536:]
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
 def author_watch(proc, kind, allow_repair=True, since=None, before_ids=None, extra_tasks=()):
     if since is None:
         since = RUN.get("started_epoch")
@@ -554,60 +639,89 @@ def author_watch(proc, kind, allow_repair=True, since=None, before_ids=None, ext
     if since is None:
         since = time.time()
     before_ids = before_ids or set()
-    result = None
-    for line in proc.stdout:
-        try:
-            msg = json.loads(line)
-        except ValueError:
-            continue
+    timed = {"out": False}
+
+    def on_timeout():
+        timed["out"] = True
+        _kill_process_group(proc)
+
+    timer = threading.Timer(AUTHOR_TIMEOUT, on_timeout)
+    timer.daemon = True
+    timer.start()
+    err_box = {"text": ""}
+    err_thread = threading.Thread(target=_drain_stderr, args=(proc, err_box), daemon=True)
+    err_thread.start()
+    keep_busy = False
+    try:
+        result = None
+        for line in proc.stdout:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            with RUN_LOCK:
+                if msg.get("session_id") and kind not in FENCED:
+                    RUN["session"] = msg["session_id"]
+                if msg.get("type") == "assistant":
+                    for part in (msg.get("message") or {}).get("content") or []:
+                        if part.get("type") == "text" and part.get("text", "").strip():
+                            claude_event("text", part["text"].strip())
+                        elif part.get("type") == "tool_use":
+                            claude_event("tool", tool_summary(part.get("name", ""), part.get("input") or {}))
+                elif msg.get("type") == "result":
+                    result = msg
+        code = proc.wait()
+        timer.cancel()
+        err_thread.join(1.0)
+        err = err_box["text"]
         with RUN_LOCK:
-            if msg.get("session_id") and kind not in FENCED:
-                RUN["session"] = msg["session_id"]
-            if msg.get("type") == "assistant":
-                for part in (msg.get("message") or {}).get("content") or []:
-                    if part.get("type") == "text" and part.get("text", "").strip():
-                        claude_event("text", part["text"].strip())
-                    elif part.get("type") == "tool_use":
-                        claude_event("tool", tool_summary(part.get("name", ""), part.get("input") or {}))
-            elif msg.get("type") == "result":
-                result = msg
-    err = proc.stderr.read()
-    code = proc.wait()
-    with RUN_LOCK:
-        if result and not result.get("is_error") and code == 0:
-            cost = result.get("total_cost_usd")
-            claude_event("done", "Done" + (" · $%.2f" % cost if isinstance(cost, (int, float)) else ""))
-        elif code < 0:
-            claude_event("error", "Stopped.")
-        else:
-            LOGIN["at"] = 0.0
-            why = (result or {}).get("result") or err.strip().splitlines()[-1:] or ["exited with %d" % code]
-            claude_event("error", "Claude stopped with a problem: %s" % (why if isinstance(why, str) else why[0]))
-    report = evidence.ingest(ROOT, datetime.now().astimezone())
-    if report.get("accepted"):
-        import postgrade
-        postgrade.kick(ROOT, _read_cfg(ROOT))
-    check_cmd = [sys.executable, os.path.join(ENGINE, "edu4self"), "check", "--vault", ROOT]
-    check = subprocess.run(check_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    with RUN_LOCK:
-        lines = [l for l in check.stdout.strip().splitlines() if l.strip()]
-        claude_event("check", ("Check OK" if check.returncode == 0 else "Check FAILED: " + " / ".join(lines[-3:])))
-    failed = []
-    if kind in ("chat", "topic", "grade"):
-        failed = _gate_after_run(since, before_ids, extra_tasks)
-    with RUN_LOCK:
-        repair = False
-        if failed and allow_repair and kind in ("chat", "topic") and RUN.get("session"):
-            repair = _start_repair(RUN["session"], failed)
-        if not repair:
-            RUN.update(proc=None, busy=False)
+            if timed["out"]:
+                claude_event("error", "Claude timed out.")
+            elif result and not result.get("is_error") and code == 0:
+                cost = result.get("total_cost_usd")
+                claude_event("done", "Done" + (" · $%.2f" % cost if isinstance(cost, (int, float)) else ""))
+            elif code < 0:
+                claude_event("error", "Stopped.")
+            else:
+                LOGIN["at"] = 0.0
+                why = (result or {}).get("result") or err.strip().splitlines()[-1:] or ["exited with %d" % code]
+                claude_event("error", "Claude stopped with a problem: %s" % (why if isinstance(why, str) else why[0]))
+        report = evidence.ingest(ROOT, datetime.now().astimezone())
+        if report.get("accepted"):
+            import postgrade
+            postgrade.kick(ROOT, _read_cfg(ROOT))
+        check_cmd = [sys.executable, os.path.join(ENGINE, "edu4self"), "check", "--vault", ROOT]
+        try:
+            check = subprocess.run(check_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, timeout=60)
+            check_code, check_out = check.returncode, check.stdout
+        except subprocess.TimeoutExpired:
+            check_code, check_out = 1, "check timed out after 60 s"
+        with RUN_LOCK:
+            lines = [l for l in check_out.strip().splitlines() if l.strip()]
+            claude_event("check", ("Check OK" if check_code == 0 else "Check FAILED: " + " / ".join(lines[-3:])))
+        failed = []
+        if kind in ("chat", "topic", "grade"):
+            failed = _gate_after_run(since, before_ids, extra_tasks)
+        with RUN_LOCK:
+            if failed and allow_repair and kind in ("chat", "topic") and RUN.get("session"):
+                keep_busy = _start_repair(RUN["session"], failed)
+    finally:
+        timer.cancel()
+        if not keep_busy:
+            with RUN_LOCK:
+                RUN["proc"] = None
+                RUN["busy"] = False
 
 
 def author_stop():
     with RUN_LOCK:
-        if RUN["proc"] and RUN["proc"].poll() is None:
-            RUN["proc"].terminate()
-            return {"ok": True, "stopping": True}
+        proc = RUN["proc"]
+    if proc is not None:
+        _kill_process_group(proc)
+        return {"ok": True, "stopping": True}
     return {"ok": True, "stopping": False}
 
 

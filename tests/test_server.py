@@ -572,7 +572,7 @@ class ClaudeTest(unittest.TestCase):
 
     def call_with(self, marker):
         found = [call for call in self.calls()
-                 if marker in call["args"][call["args"].index("-p") + 1]]
+                 if marker in (call.get("prompt") or "")]
         self.assertTrue(found, "no claude call carrying %r" % marker)
         return found[-1]
 
@@ -648,7 +648,7 @@ class ClaudeTest(unittest.TestCase):
         self.assertEqual(d["events"][-1]["kind"], "check")
         self.assertIn("OK", d["events"][-1]["text"])
         args = self.call_with("first-try")["args"]
-        prompt = args[args.index("-p") + 1]
+        prompt = self.call_with("first-try")["prompt"]
         self.assertIn("first-try", prompt)
         self.assertIn("don't change PLAN.md", prompt)
         self.assertNotIn("check my inbox\"", prompt.split("Leave")[0])   # it isn't the full grading run
@@ -683,7 +683,7 @@ class ClaudeTest(unittest.TestCase):
         self.assertEqual(self.req("POST", "/api/author", {"kind": "topic", "text": "Spanish for a move to Madrid"})[0], 202)
         self.wait_idle()
         call = self.calls()[-1]
-        prompt = call["args"][call["args"].index("-p") + 1]
+        prompt = call["prompt"]
         self.assertIn("new-topic skill", prompt)   # edu4self's own skill, which Claude can start by itself
         self.assertNotIn("teach", prompt)          # no outside skill to fall back on
         self.assertIn("Spanish for a move to Madrid", prompt)

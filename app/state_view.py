@@ -79,8 +79,9 @@ def project_state(vault, state, now):
         loaded = {}
     grades = read_jsonl(vault.grades)
     entries = vault.inbox_entries()
-    held = progress.gate_holds(vault.root)
-    projection = progress.envelope(state, loaded, entries, grades, now, held=held)
+    held, unchecked = progress.gate_states(vault.root)
+    projection = progress.envelope(state, loaded, entries, grades, now, held=held,
+                                   unchecked=unchecked)
     view = progress.view(state, grades, projection, disputes.read(vault.root),
                          content_map=loaded, vault_root=vault.root, held=held, inbox=entries)
     return view, projection

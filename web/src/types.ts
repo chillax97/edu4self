@@ -344,6 +344,7 @@ export interface TaskReadiness {
   grade: string | null;
   needs: string[];
   ready: boolean;
+  unchecked?: string[];
 }
 
 export interface TopicProjection {

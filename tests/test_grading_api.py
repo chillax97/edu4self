@@ -156,12 +156,11 @@ def main():
         log({"argv": argv, "cwd": os.getcwd(), "cwd_entries": cwd_entries(), "stdin": ""})
         return 0
     stdin = ""
-    if is_codex:
-        try:
-            if not sys.stdin.isatty():
-                stdin = sys.stdin.read()
-        except (OSError, ValueError, AttributeError):
-            stdin = ""
+    try:
+        if not sys.stdin.isatty():
+            stdin = sys.stdin.read()
+    except (OSError, ValueError, AttributeError):
+        stdin = ""
     log({"argv": argv, "cwd": os.getcwd(), "cwd_entries": cwd_entries(), "stdin": stdin})
     learner = learner_reply(argv)
     if learner is not None:
@@ -642,7 +641,7 @@ class GradeRetryTest(ServerTestBase):
         self.assertEqual(len(self.grade_lines()), before + 1)
         calls = self.grading_calls()
         self.assertEqual(len(calls), 2)
-        retry_prompt = flag_value(calls[1]["argv"], "-p")
+        retry_prompt = calls[1]["stdin"]
         self.assertIn("point ids", retry_prompt.lower())
 
     def test_retry_after_forbidden_field(self):
@@ -657,7 +656,7 @@ class GradeRetryTest(ServerTestBase):
         self.assertEqual(len(self.grade_lines()), before + 1)
         calls = self.grading_calls()
         self.assertEqual(len(calls), 2)
-        retry_prompt = flag_value(calls[1]["argv"], "-p")
+        retry_prompt = calls[1]["stdin"]
         self.assertIn("passed is not allowed", retry_prompt)
 
     def test_retry_after_malformed_json(self):

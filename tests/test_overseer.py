@@ -470,14 +470,14 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(rules[0]["status"], "dismissed")
         self.assertEqual(rules[0]["replay"], {"fixed": 3, "of": 3, "held_kept": 3, "held": 4, "runs": 3})
 
-    def test_too_few_held_out_answers_fail_the_review(self):
+    def test_too_few_held_out_answers_wait_for_more(self):
         self.grades(dispute_grades(held_ids=("a4", "a6")))
         fake = Fake(texts=[GOOD_TEXT], grade=replay_grade({"1a": False, "1b": True},
                                                           {"1a": True, "1b": True}))
         review(self.vault, fake)
         self.assertEqual(overseer.read_rules(self.vault), [])
         reviews = overseer.read_reviews(self.vault)
-        self.assertEqual(reviews[0]["status"], "failed")
+        self.assertEqual(reviews[0]["status"], "waiting")
         self.assertEqual(reviews[0]["error"], "not enough past answers to test on")
 
     def test_concurrent_reviews_start_once(self):

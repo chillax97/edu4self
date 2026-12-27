@@ -234,12 +234,19 @@ def _last_done(reviews):
     return None
 
 
+def _last_settled(reviews):
+    for review in reversed(reviews):
+        if isinstance(review, dict) and review.get("status") in ("done", "waiting"):
+            return review
+    return None
+
+
 def _due_since(reviews):
     last = _last_review(reviews)
     if last is not None and last.get("status") == "failed":
         return _ts(last.get("ts")), 1
-    done = _last_done(reviews)
-    return (_ts(done.get("ts")) if done is not None else None), TRIGGER
+    settled = _last_settled(reviews)
+    return (_ts(settled.get("ts")) if settled is not None else None), TRIGGER
 
 
 def _review_since(reviews):
@@ -262,6 +269,8 @@ def status_line(vault, rules=None):
     last = _last_review(reviews)
     if last is not None and last.get("status") == "failed":
         return "The last tutor review didn't finish. It will try again after the next graded lesson."
+    if last is not None and last.get("status") == "waiting":
+        return "Tutor review is waiting for more graded answers."
     if last is not None and last.get("status") == "done" and not last.get("proposed"):
         left = max(1, TRIGGER - len(_lessons(grades, _ts(last.get("ts")))))
         return "Tutor review found nothing to change. Next after %d more graded lesson%s." % (
@@ -666,7 +675,8 @@ def _run_once(vault, grades, lessons, inbox, hints, complete_fn, now):
     if APPLIES[name] == "grading":
         outcome = _replay(vault, cases, grades, inbox, complete_fn, text)
         if isinstance(outcome, str):
-            _record(vault, now, "failed", outcome, None, judged)
+            status = "waiting" if outcome == "not enough past answers to test on" else "failed"
+            _record(vault, now, status, outcome, None, judged)
             return None
         replay, passed = outcome
         if not passed:

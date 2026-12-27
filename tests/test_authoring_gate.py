@@ -126,7 +126,11 @@ args = sys.argv[1:]
 if "-p" not in args:
     print("Usage: claude [options] [command] [prompt]")
     sys.exit(0)
-prompt = args[args.index("-p") + 1]
+prompt = ""
+try:
+    prompt = sys.stdin.read()
+except (OSError, ValueError, AttributeError):
+    prompt = ""
 log = os.environ.get("FAKE_CLAUDE_LOG")
 if log:
     with open(log, "a", encoding="utf-8") as fh:

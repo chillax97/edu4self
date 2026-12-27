@@ -33,13 +33,18 @@ if args == ["--help"] or (args[:2] == ["auth", "status"] and not old):
     out = flag == "1" or (len(flag) > 1 and os.path.exists(flag))
     print(json.dumps({"loggedIn": not out, "authMethod": "none" if out else "claude.ai", "apiProvider": "firstParty"}, indent=2))
     sys.exit(1 if out else 0)
-prompt = args[args.index("-p") + 1] if "-p" in args else ""
+prompt = ""
+if "-p" in args:
+    try:
+        prompt = sys.stdin.read()
+    except (OSError, ValueError, AttributeError):
+        prompt = ""
 session = args[args.index("--resume") + 1] if "--resume" in args else "fake-session-%d" % os.getpid()
 
 log = os.environ.get("FAKE_CLAUDE_LOG")
 if log:
     with open(log, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps({"args": args, "cwd": os.getcwd()}) + "\n")
+        fh.write(json.dumps({"args": args, "prompt": prompt, "cwd": os.getcwd()}) + "\n")
 
 
 def say(obj):

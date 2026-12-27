@@ -211,8 +211,7 @@ def handle(msg, dash, session):
         return None                                  # notifications (initialized, cancelled): nothing to say
     if method == "initialize":
         session["client"] = ((params.get("clientInfo") or {}).get("name") or "an AI tool")[:60]
-        asked = params.get("protocolVersion")
-        return ok({"protocolVersion": asked if isinstance(asked, str) and asked else PROTOCOL,
+        return ok({"protocolVersion": PROTOCOL,
                    "capabilities": {"tools": {"listChanged": False}},
                    "serverInfo": {"name": "edu4self", "version": VERSION},
                    "instructions": INSTRUCTIONS})
