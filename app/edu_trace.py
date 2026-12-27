@@ -16,6 +16,7 @@ failure is swallowed, and the only thing added to the output is one line saying 
 plus a hint offer when the learner is stuck (3 failing runs in a row and a hint still unopened).
 """
 import atexit
+import builtins
 import io
 import json
 import os
@@ -212,17 +213,25 @@ def start(checker_file, code_files):
         size = [0]
         sys.stdout, sys.stderr = _Tee(out, keep, size), _Tee(err, keep, size)
 
-        real_exit, real_hook = sys.exit, sys.excepthook
+        real_exit, real_hook, real_system_exit = sys.exit, sys.excepthook, builtins.SystemExit
+
+        def _exit_code(code):
+            return int(code) if isinstance(code, int) else (0 if code is None else 1)
 
         def _exit(code=0):
-            state["exit"] = code if isinstance(code, int) else (0 if code is None else 1)
+            state["exit"] = _exit_code(code)
             real_exit(code)
 
         def _hook(kind, value, tb):
             state["exit"] = 1
             real_hook(kind, value, tb)
 
-        sys.exit, sys.excepthook = _exit, _hook
+        class _TracedSystemExit(real_system_exit):
+            def __init__(self, *args):
+                super().__init__(*args)
+                state["exit"] = _exit_code(self.code)
+
+        sys.exit, sys.excepthook, builtins.SystemExit = _exit, _hook, _TracedSystemExit
 
         def _save():
             try:

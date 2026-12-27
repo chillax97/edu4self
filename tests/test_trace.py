@@ -223,6 +223,21 @@ class TraceTest(unittest.TestCase):
         _, d = self.req("GET", "/api/hints?task=" + self.task["id"])
         self.assertFalse(any(h["opened"] for h in d["hints"]), "the record of opened hints goes with it")
 
+    def test_raising_system_exit_records_nonzero_exit(self):
+        checker = os.path.join(self.ex, "check_raise.py")
+        with open(checker, "w", encoding="utf-8") as fh:
+            fh.write(SNIPPET + "\nraise SystemExit(1)\n")
+        try:
+            self.solve("def double(x):\n    return 0\n")
+            res = subprocess.run([sys.executable, checker], capture_output=True, encoding="utf-8", timeout=30)
+            self.assertEqual(res.returncode, 1)
+            runs = self.runs()
+            self.assertEqual(len(runs), 1)
+            self.assertEqual(runs[0][1]["exit"], 1)
+        finally:
+            if os.path.exists(checker):
+                os.remove(checker)
+
 
 class TerminalNudgeTest(unittest.TestCase):
     """The stuck nudge reaches the terminal: two failed runs say nothing, the third offers the next hint."""
