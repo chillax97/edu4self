@@ -7,6 +7,7 @@ import time
 import uuid
 from datetime import datetime
 
+import files
 import llm
 
 LOCK_WAIT = 5.0
@@ -220,6 +221,11 @@ def read_observations(vault):
     return _read_jsonl(_system_path(vault, "observations.jsonl")) + _note_observations(vault)
 
 
+def observed_grade_ids(vault):
+    return {obs.get("grade_id") for obs in read_observations(vault)
+            if isinstance(obs.get("grade_id"), str)}
+
+
 def read_profile(vault):
     try:
         with open(_system_path(vault, "profile.json"), encoding="utf-8") as fh:
@@ -257,12 +263,9 @@ def read_status(vault):
 
 def write_status(vault, status):
     path = _status_path(vault)
-    tmp = path + ".tmp"
     try:
         with LearnerLock(vault):
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(status, fh, ensure_ascii=False, indent=1)
-            os.replace(tmp, path)
+            files.atomic_write_json(path, status, indent=1)
     except (OSError, TimeoutError) as exc:
         _log("could not write the learner status: %s" % exc)
         return False
@@ -273,12 +276,7 @@ def _append_observations(vault, observations):
     path = _system_path(vault, "observations.jsonl")
     try:
         with LearnerLock(vault):
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
-            try:
-                os.write(fd, "".join(
-                    json.dumps(item, ensure_ascii=False) + "\n" for item in observations).encode("utf-8"))
-            finally:
-                os.close(fd)
+            files.append_jsonl_many(path, observations)
     except (OSError, TimeoutError) as exc:
         _log("could not write observations: %s" % exc)
         return False
@@ -287,12 +285,9 @@ def _append_observations(vault, observations):
 
 def _write_profile(vault, profile):
     path = _system_path(vault, "profile.json")
-    tmp = path + ".tmp"
     try:
         with LearnerLock(vault):
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(profile, fh, ensure_ascii=False, indent=1)
-            os.replace(tmp, path)
+            files.atomic_write_json(path, profile, indent=1)
     except (OSError, TimeoutError) as exc:
         _log("could not write the profile: %s" % exc)
         return False
@@ -456,12 +451,12 @@ def _observation_reasons(observations, entry, rows):
     return reasons
 
 
-def _fill_observations(observations, entry, rows, now):
+def _fill_observations(observations, entry, rows, now, grade_id=""):
     outcomes = {row["number"]: row["item"].get("outcome") for row in rows}
     filled = []
     for item in observations:
         number = item["evidence"]["question"]
-        filled.append({
+        observation = {
             "id": "obs-" + uuid.uuid4().hex[:12],
             "ts": now.isoformat(timespec="seconds"),
             "kind": item["kind"],
@@ -473,7 +468,10 @@ def _fill_observations(observations, entry, rows, now):
                 "quote": item["evidence"]["quote"],
             },
             "passed": outcomes.get(number) == "met",
-        })
+        }
+        if isinstance(grade_id, str) and grade_id:
+            observation["grade_id"] = grade_id
+        filled.append(observation)
     return filled
 
 
@@ -501,7 +499,7 @@ def observe_attempt(vault, entry, grade, lesson_text="", complete=None, provider
         observations = data.get("observations")
         reasons = _observation_reasons(observations, entry, rows)
         if not reasons:
-            filled = _fill_observations(observations, entry, rows, now)
+            filled = _fill_observations(observations, entry, rows, now, grade.get("id"))
             if not _append_observations(vault, filled):
                 raise ObserverError(OBSERVER_UNSAVED)
             return filled

@@ -3,6 +3,7 @@ import os
 import threading
 from datetime import datetime
 
+import files
 import learner
 import llm
 
@@ -42,11 +43,8 @@ def _through(vault):
 
 def _write_through(vault, through):
     path = _path(vault)
-    tmp = path + ".tmp"
     try:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"through": through}, fh)
-        os.replace(tmp, path)
+        files.atomic_write_json(path, {"through": through}, indent=None, trailing_newline=False)
     except OSError as exc:
         learner._log("could not write postgrade.json: %s" % exc)
 
@@ -128,9 +126,13 @@ def _run(vault, lines, through, cfg, complete, env, now):
     errors = []
     kept = []
     written = []
+    needs_rebuild = False
     for attempt, event, tries, is_retry in todo:
         entry = _inbox_entry(entries, attempt)
         if event is None or entry is None or entry.get("kind") not in learner.OBSERVED_KINDS:
+            continue
+        if event.get("id") in learner.observed_grade_ids(vault):
+            needs_rebuild = True
             continue
         if complete_fn is None:
             ok, result = False, learner.OBSERVER_FAILED
@@ -149,7 +151,7 @@ def _run(vault, lines, through, cfg, complete, env, now):
         else:
             kept.append({"attempt": attempt, "tries": 1})
             errors.append(result)
-    if written:
+    if written or needs_rebuild:
         rejected = []
         try:
             learner.rebuild_profile(vault, complete=complete_fn, now=now,

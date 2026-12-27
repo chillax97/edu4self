@@ -6,6 +6,7 @@ import time
 import uuid
 
 import content
+import files
 import mastery
 import progress
 
@@ -756,12 +757,8 @@ def _duplicate(grades, name, sha):
     return any(g.get("request") == name and g.get("request_sha") == sha for g in grades or [])
 
 
-def _append(path, line):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
-    try:
-        os.write(fd, line.encode("utf-8"))
-    finally:
-        os.close(fd)
+def _append(path, record):
+    files.append_jsonl(path, record)
 
 
 def _ingest(vault, now, dry):
@@ -802,7 +799,7 @@ def _ingest(vault, now, dry):
         grades.append(event)
         accepted.append(name)
         if not dry:
-            _append(grades_path, json.dumps(event, ensure_ascii=False) + "\n")
+            _append(grades_path, event)
             _remove(path)
     return {"accepted": accepted, "rejected": rejected, "waiting": waiting}
 
@@ -835,8 +832,7 @@ def record_grade(vault, request, now, filename=None):
                 event, reasons = judge(request, filename, sha, inbox, state, content_map, grades, now)
                 if reasons:
                     return None, reasons
-                _append(os.path.join(vault, "_system", "grades.jsonl"),
-                        json.dumps(event, ensure_ascii=False) + "\n")
+                _append(os.path.join(vault, "_system", "grades.jsonl"), event)
                 return event, []
         except LockTimeout:
             return None, ["another process is writing grades; try again"]

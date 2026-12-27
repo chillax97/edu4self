@@ -1,9 +1,9 @@
 import copy
 import json
-import os
 import re
 from collections import namedtuple
 
+import files
 import llm
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -188,11 +188,7 @@ def load_config(vault):
 
 def save_config(vault, cfg):
     with vault.config_lock:
-        tmp = vault.config + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(cfg, fh, indent=2, ensure_ascii=False)
-            fh.write("\n")
-        os.replace(tmp, vault.config)
+        files.atomic_write_json(vault.config, cfg, indent=2)
 
 
 def block_kinds(vault):

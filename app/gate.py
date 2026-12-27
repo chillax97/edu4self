@@ -9,6 +9,7 @@ import tempfile
 from datetime import datetime
 
 import content
+import files
 import grader
 import llm
 import step_trace
@@ -866,10 +867,7 @@ def gate_task(vault, task_id, cfg, complete=None):
         "notes": notes,
     }
     folder = os.path.join(vault, "_system", "gate")
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, task_id + ".json"), "w", encoding="utf-8") as fh:
-        json.dump(record, fh, indent=1, ensure_ascii=False)
-        fh.write("\n")
+    files.atomic_write_json(os.path.join(folder, task_id + ".json"), record, indent=1)
     return record
 
 

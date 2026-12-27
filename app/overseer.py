@@ -7,6 +7,7 @@ from datetime import datetime
 
 import content
 import evidence
+import files
 import grader
 import learner
 import live_help
@@ -169,20 +170,11 @@ def active_texts(vault, applies_to):
 
 
 def _dump_rules(vault, rules):
-    os.makedirs(os.path.dirname(_path(vault, RULES_FILE)), exist_ok=True)
-    tmp = _path(vault, RULES_FILE) + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump({"rules": rules}, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, _path(vault, RULES_FILE))
+    files.atomic_write_json(_path(vault, RULES_FILE), {"rules": rules}, indent=1)
 
 
 def _append_review(vault, entry):
-    os.makedirs(os.path.dirname(_path(vault, REVIEWS_FILE)), exist_ok=True)
-    fd = os.open(_path(vault, REVIEWS_FILE), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
-    try:
-        os.write(fd, (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8"))
-    finally:
-        os.close(fd)
+    files.append_jsonl(_path(vault, REVIEWS_FILE), entry)
 
 
 def _record(vault, now, status, error, proposed, judged=None):
@@ -523,12 +515,8 @@ def _save_note(vault, pattern, seen, examples, change, tried, now):
     for rule in tried:
         lines.append("- %s: %s" % (rule.get("status"), rule.get("text")))
     lines.extend(["", "## Proposed engine change", "", change.strip(), ""])
-    os.makedirs(_note_dir(vault), exist_ok=True)
     path = os.path.join(_note_dir(vault), pattern.replace(":", "-") + "-" + now.date().isoformat() + ".md")
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines))
-    os.replace(tmp, path)
+    files.atomic_write_text(path, "\n".join(lines))
 
 
 def _write_note(vault, pattern, seen, tried, complete_fn, now):

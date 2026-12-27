@@ -3,6 +3,8 @@ import os
 import threading
 from datetime import datetime
 
+import files
+
 LOCK = threading.Lock()
 
 
@@ -28,8 +30,5 @@ def put(vault, grade_id, state, regrade=None, now=None):
     with LOCK:
         entries = read(vault)
         entries[grade_id] = entry
-        tmp = path(vault) + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(entries, fh, ensure_ascii=False, indent=1)
-        os.replace(tmp, path(vault))
+        files.atomic_write_json(path(vault), entries, indent=1)
     return entry

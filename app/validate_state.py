@@ -7,6 +7,7 @@ import html, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import content
+import files
 import step_trace
 
 if os.name == "nt":
@@ -272,6 +273,11 @@ for _topic in s.get("topics", []):
     if _linked == 0:
         notes.append("topic %s: graph.json exists but 0 of %d tasks link to its skills; "
                      "add Skill: lines to answer keys" % (_tid, len(_queue)))
+
+for _name in ("inbox.jsonl", "grades.jsonl", "blocks.jsonl", "observations.jsonl"):
+    _jsonl_path = os.path.join(ROOT, "_system", _name)
+    for _line in files.bad_jsonl_lines(_jsonl_path):
+        notes.append("_system/%s line %d is unreadable (not valid JSON)" % (_name, _line))
 
 for n in notes:
     print("  note:", n)

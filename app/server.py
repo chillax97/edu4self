@@ -522,6 +522,24 @@ def _regrade(vault, entry):
             sys.stderr.write("regrade failed: %s\n" % exc)
 
 
+def resume_pending_disputes(vault):
+    now = datetime.now().astimezone()
+    entries = disputes.read(vault.root)
+    grades = read_jsonl(os.path.join(vault.root, "_system", "grades.jsonl"))
+    for grade_id, entry in entries.items():
+        if not isinstance(entry, dict) or entry.get("state") != "running":
+            continue
+        after = next((grade for grade in grades if isinstance(grade, dict)
+                      and grade.get("type") == "grade" and grade.get("regrade_of") == grade_id), None)
+        if after is not None:
+            before = next((grade for grade in grades if isinstance(grade, dict)
+                           and grade.get("type") == "grade" and grade.get("id") == grade_id), None)
+            outcome = "won" if grader._dispute_won(before or {}, after) else "stands"
+            disputes.put(vault.root, grade_id, outcome, after.get("id"), now)
+        else:
+            _in_background(lambda gid=grade_id: _regrade(vault, {"ref": gid}))
+
+
 def _update_profile(vault):
     try:
         learner.profile_after_learner_input(vault.root, config.load_config(vault)[0],
@@ -611,6 +629,7 @@ def make_server(vault, port):
     httpd.daemon_threads = True
     postgrade.start(vault.root)
     postgrade.kick(vault.root, config.load_config(vault)[0])
+    threading.Thread(target=resume_pending_disputes, args=(vault,), daemon=True).start()
     return httpd
 
 

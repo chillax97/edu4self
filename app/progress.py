@@ -77,9 +77,15 @@ def gate_holds(root):
         try:
             with open(os.path.join(folder, name), encoding="utf-8") as fh:
                 record = json.load(fh)
-        except (OSError, ValueError):
+        except OSError:
             continue
-        if not isinstance(record, dict) or record.get("status") != "fail":
+        except ValueError:
+            holds[name[:-5]] = ["check again"]
+            continue
+        if not isinstance(record, dict):
+            holds[name[:-5]] = ["check again"]
+            continue
+        if record.get("status") != "fail":
             continue
         task_id = record.get("task")
         if not isinstance(task_id, str) or not task_id:

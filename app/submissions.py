@@ -1,4 +1,3 @@
-import json
 import re
 import uuid
 from datetime import datetime
@@ -6,6 +5,7 @@ from datetime import datetime
 import config
 import content
 import evidence
+import files
 import learner
 import mastery
 import progress
@@ -291,12 +291,10 @@ def append_block(vault, entry):
     with vault.blocks_lock:
         if any(e.get("started") == entry["started"] for e in vault.read_jsonl(vault.blocks)):
             return False
-        with open(vault.blocks, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        files.append_jsonl(vault.blocks, entry)
         return True
 
 
 def append_inbox(vault, entry):
     with vault.inbox_lock:
-        with open(vault.inbox, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        files.append_jsonl(vault.inbox, entry)

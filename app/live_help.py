@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime
 
 import content
+import files
 import grader
 import learner
 import llm
@@ -69,11 +70,7 @@ def _append(vault, name, entry):
     path = os.path.join(vault, "_system", name)
     try:
         with learner.LearnerLock(vault):
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
-            try:
-                os.write(fd, (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8"))
-            finally:
-                os.close(fd)
+            files.append_jsonl(path, entry)
     except (OSError, TimeoutError) as exc:
         learner._log("could not write %s: %s" % (name, exc))
         return False

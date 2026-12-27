@@ -8,6 +8,7 @@ import config
 import content
 import disputes
 import evidence
+import files
 import keepsakes
 import postgrade
 import progress
@@ -201,11 +202,7 @@ def write_progress(vault, projection, report, entries, grades, now):
     payload["pending"] = {"attempts": [e.get("id") for e in evidence.pending(entries, grades)]}
     payload["rejected"] = [{"file": name, "reasons": reasons}
                            for name, reasons in sorted(report["rejected"].items())]
-    tmp = vault.progress + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, indent=1, ensure_ascii=False)
-        fh.write("\n")
-    os.replace(tmp, vault.progress)
+    files.atomic_write_json(vault.progress, payload, indent=1)
 
 
 def refresh_progress(vault):

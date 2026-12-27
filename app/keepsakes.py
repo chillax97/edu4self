@@ -1,7 +1,8 @@
 import json
-import os
 import threading
 from datetime import datetime, timedelta
+
+import files
 
 TILE_MIN = 25
 DIE_TILES = 24
@@ -76,10 +77,7 @@ def load(path):
 
 
 def save(path, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    files.atomic_write_json(path, data, indent=1)
 
 
 def sync(path, blocks, day_minutes, week_days, now=None):

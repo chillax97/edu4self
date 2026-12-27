@@ -20,7 +20,7 @@ GRADES_WRITERS = {
     ("app/evidence.py", "record_grade"),
     ("app/migrate.py", "run"),
 }
-WRITE_MARKS = ("_append(", "O_APPEND", '"a"', '"w"', "write_text")
+WRITE_MARKS = ("_append(", "O_APPEND", '"a"', '"w"', "write_text", "append_jsonl(")
 
 
 PLATFORM_ONLY = {"msvcrt", "winreg", "_winapi", "winsound", "fcntl", "termios", "pwd", "grp", "resource"}
