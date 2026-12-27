@@ -83,7 +83,8 @@ def project_state(vault, state, now):
     projection = progress.envelope(state, loaded, entries, grades, now, held=held,
                                    unchecked=unchecked)
     view = progress.view(state, grades, projection, disputes.read(vault.root),
-                         content_map=loaded, vault_root=vault.root, held=held, inbox=entries)
+                         content_map=loaded, vault_root=vault.root, held=held, inbox=entries,
+                         unchecked=unchecked)
     return view, projection
 
 

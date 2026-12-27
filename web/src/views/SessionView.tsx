@@ -548,12 +548,17 @@ export function SessionView({
         </div>
       )}
 
-      {mode === "unit" && activeReadiness?.unchecked !== undefined && (
-        <div className="stack" data-testid="lesson-unchecked">
-          <p className="muted">This lesson hasn&apos;t been checked yet.</p>
-          <Details lines={activeReadiness.unchecked} testId="lesson-unchecked-details" />
-        </div>
-      )}
+      {mode === "unit" &&
+        activeUnit?.held === undefined &&
+        (activeUnit?.unchecked?.notes ?? activeReadiness?.unchecked) !== undefined && (
+          <div className="stack" data-testid="lesson-unchecked">
+            <p className="muted">This lesson hasn&apos;t been checked yet.</p>
+            <Details
+              lines={activeUnit?.unchecked?.notes ?? activeReadiness?.unchecked ?? []}
+              testId="lesson-unchecked-details"
+            />
+          </div>
+        )}
 
       {mode === "unit" &&
         (activeTaskId === null ? (

@@ -345,9 +345,10 @@ def _unlock_names(task, tc, root, topic_path, active, levels):
 
 
 def view(state, grades, projection, disputes=None, content_map=None, vault_root=None,
-         held=None, inbox=None) -> dict:
+         held=None, inbox=None, unchecked=None) -> dict:
     grades = grades or []
     held = held or {}
+    unchecked = unchecked or {}
     submitted = {(entry.get("topic"), entry.get("task")) for entry in inbox or []
                  if isinstance(entry, dict) and entry.get("kind") != "withdraw"}
     legacy_topic = {}
@@ -413,6 +414,8 @@ def view(state, grades, projection, disputes=None, content_map=None, vault_root=
                         out_task["unlocked"] = unlocked
             if task_id in held:
                 out_task["held"] = {"problems": held[task_id]}
+            elif task_id in unchecked:
+                out_task["unchecked"] = {"notes": unchecked[task_id]}
             queue.append(out_task)
 
         if projection_topic:

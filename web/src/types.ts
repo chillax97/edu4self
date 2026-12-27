@@ -176,6 +176,7 @@ export interface QueueTask {
   exercise?: string;
   calculator?: boolean;
   held?: { problems: string[] };
+  unchecked?: { notes: string[] };
   unlocked?: string[];
 }
 

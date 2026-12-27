@@ -492,6 +492,12 @@ function TaskQueue({
                     <Details lines={task.held.problems} testId="task-held-details" />
                   </div>
                 )}
+                {task.held === undefined && task.unchecked !== undefined && (
+                  <div className="stack" data-testid="task-unchecked-reason">
+                    <p className="muted">This lesson hasn&apos;t been checked yet.</p>
+                    <Details lines={task.unchecked.notes} testId="task-unchecked-details" />
+                  </div>
+                )}
                 <div className="queue-item-meta">
                   {task.kind}
                   {task.effort !== undefined ? ` · ${task.effort}` : ""}

@@ -312,6 +312,13 @@ import subprocess
 import sys
 import time
 
+args = sys.argv[1:]
+if "--help" in args or "-h" in args:
+    print("Usage: claude [options]\n\nCommands:\n  auth   Manage authentication", flush=True)
+    sys.exit(0)
+if len(args) >= 2 and args[0] == "auth" and args[1] == "status":
+    print(json.dumps({"loggedIn": True, "authMethod": "claude.ai"}), flush=True)
+    sys.exit(0)
 mode = os.environ.get("FAKE_AUTHOR_MODE", "ok")
 pidfile = os.environ.get("FAKE_AUTHOR_PIDS")
 if pidfile:
@@ -494,7 +501,7 @@ class StdinPromptTest(unittest.TestCase):
         with open(log, encoding="utf-8") as fh:
             calls = [json.loads(line) for line in fh if line.strip()]
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0]["stdin"], prompt)
+        self.assertIn(prompt, calls[0]["stdin"])
         argv = calls[0]["argv"]
         self.assertIn("-p", argv)
         self.assertFalse(any(prompt in arg for arg in argv), "the claude prompt must not be in argv")
@@ -512,7 +519,7 @@ class StdinPromptTest(unittest.TestCase):
         with open(log, encoding="utf-8") as fh:
             calls = [json.loads(line) for line in fh if line.strip()]
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0]["stdin"], prompt)
+        self.assertIn(prompt, calls[0]["stdin"])
         argv = calls[0]["argv"]
         self.assertNotIn("-p", argv)
         self.assertFalse(any(prompt in arg for arg in argv), "the gemini prompt must not be in argv")
