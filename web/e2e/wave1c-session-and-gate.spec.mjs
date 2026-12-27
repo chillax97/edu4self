@@ -108,10 +108,6 @@ async function wrapupThenLessonFromTopics(browser, root, env) {
   await withServer(root, env, 'vault-w1c-wrapup-lesson', null, async (server) => {
     await withPage(browser, server, async (page) => {
       await openTab(page, 'nav-today', 'session-topic');
-      const wrapup = page.getByTestId('rail-wrapup');
-      await wrapup.waitFor({ state: 'visible', timeout: 20000 });
-      await wrapup.click();
-      await waitFor(() => tabSelected(page, 'rail-wrapup'), 'Wrap-up to be the open tab');
       await page.getByTestId('nav-topics').click();
       await page.getByTestId('topics-view').waitFor({ state: 'visible', timeout: 20000 });
       const row = page.locator('.queue-item').filter({ hasText: LESSON_TITLE }).first();
@@ -120,8 +116,9 @@ async function wrapupThenLessonFromTopics(browser, root, env) {
       await start.waitFor({ state: 'visible', timeout: 20000 });
       await start.click();
       await page.getByTestId('session-topic').waitFor({ state: 'visible', timeout: 20000 });
-      await waitFor(() => tabSelected(page, 'rail-unit'), 'Active Unit to be the open tab');
-      assert.equal(await tabSelected(page, 'rail-wrapup'), false, 'opening a lesson must leave Wrap-up behind');
+      const stage = page.getByTestId('stage-lesson');
+      await stage.waitFor({ state: 'visible', timeout: 20000 });
+      assert.equal(await stage.getAttribute('aria-selected'), 'true', 'opening a lesson must show the Lesson stage');
       await page.getByTestId('legacy-ready-btn').waitFor({ state: 'visible', timeout: 20000 });
     });
   });

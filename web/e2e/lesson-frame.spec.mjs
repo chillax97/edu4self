@@ -142,10 +142,6 @@ async function openLegacy(page) {
   } catch {
     void 0;
   }
-  const rail = page.getByTestId('rail-unit');
-  if (await rail.count()) {
-    await rail.click().catch(() => {});
-  }
   try {
     await frame.waitFor({ state: 'visible', timeout: 6000 });
     return;
@@ -289,7 +285,7 @@ async function scrollTo(page, px) {
     const documentScroller = document.scrollingElement || document.documentElement;
     documentScroller.scrollTop = target;
     if (documentScroller.scrollTop > 0) return documentScroller.scrollTop;
-    const button = [...document.querySelectorAll('button')].find((node) => /Ready to answer closed-book/.test(node.textContent || ''));
+    const button = [...document.querySelectorAll('button')].find((node) => /Close lesson and answer from memory/.test(node.textContent || ''));
     let node = button ? button.parentElement : null;
     while (node) {
       if (node.scrollHeight > node.clientHeight + 20) {
@@ -304,7 +300,7 @@ async function scrollTo(page, px) {
 
 async function readyRect(page) {
   return page.evaluate(() => {
-    const buttons = [...document.querySelectorAll('button')].filter((node) => /Ready to answer closed-book/.test(node.textContent || ''));
+    const buttons = [...document.querySelectorAll('button')].filter((node) => /Close lesson and answer from memory/.test(node.textContent || ''));
     for (const button of buttons) {
       const rect = button.getBoundingClientRect();
       if (rect.height > 0) {
@@ -317,10 +313,10 @@ async function readyRect(page) {
 
 async function check6ReadySticky(browser, server) {
   await withPage(browser, server, async (page) => {
-    const button = page.getByRole('button', { name: /Ready to answer closed-book/ }).first();
+    const button = page.getByRole('button', { name: /Close lesson and answer from memory/ }).first();
     await button.waitFor({ state: 'visible', timeout: 15000 });
     const text = ((await button.textContent()) || '').replace(/\s+/g, ' ').trim();
-    assert.equal(text, 'Ready to answer closed-book →', 'the ready button must keep its exact label');
+    assert.equal(text, 'Close lesson and answer from memory', 'the ready button must keep its exact label');
 
     for (const offset of [0, 700, 1500]) {
       const moved = await scrollTo(page, offset);

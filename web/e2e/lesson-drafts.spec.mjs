@@ -274,7 +274,8 @@ async function draftsSurvive(browser, root, env) {
       await page.getByTestId('grade-result').waitFor({ state: 'visible', timeout: 60000 });
       await waitUntil(async () => !(await storageText(page)).includes(PRODUCE_DRAFTS[0]), 15000, 200, 'the graded produce draft to be cleared');
 
-      await page.getByTestId('rail-recall').click();
+      await page.reload({ waitUntil: 'load' });
+      await delay(1200);
       const recallArea = fieldWithQuestion(page, RECALL_QUESTION);
       await recallArea.waitFor({ state: 'visible', timeout: 15000 });
       await recallArea.fill(RECALL_DRAFT);
@@ -286,13 +287,11 @@ async function draftsSurvive(browser, root, env) {
       await page.getByTestId('nav-topics').click();
       await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
       await page.getByTestId('nav-today').click();
-      await page.getByTestId('rail-recall').click();
       await fieldWithQuestion(page, RECALL_QUESTION).waitFor({ state: 'visible', timeout: 20000 });
       assert.equal(await fieldWithQuestion(page, RECALL_QUESTION).inputValue(), RECALL_DRAFT, 'the recall draft must survive a Session to Skill Map round trip');
 
       await page.reload({ waitUntil: 'load' });
       await delay(1200);
-      await page.getByTestId('rail-recall').click();
       await fieldWithQuestion(page, RECALL_QUESTION).waitFor({ state: 'visible', timeout: 20000 });
       assert.equal(await fieldWithQuestion(page, RECALL_QUESTION).inputValue(), RECALL_DRAFT, 'the recall draft must survive a reload');
     });
@@ -309,28 +308,21 @@ async function wrapupNextTask(browser, root, env) {
         'Rereading raises retrieval strength, so the page feels familiar and easy, but it barely moves storage strength, so the feeling of knowing misleads.',
         'I will close my notes and write down what I remember before checking, twice this week while studying.',
       ]);
-      await page.getByTestId('rail-wrapup').click();
-      const button = page.getByTestId('wrapup-next-task');
-      await button.waitFor({ state: 'visible', timeout: 15000 });
-      await waitUntil(async () => {
-        const text = (await button.textContent()) || '';
-        return /Start next task/i.test(text) && text.includes('Spacing beats cramming');
-      }, 15000, 200, 'Start next task to point at the queued lesson');
-      const label = (await button.textContent()) || '';
-      assert.match(label, /Start next task/i, 'the wrap-up button must offer the next task');
-      await button.click();
-      await waitUntil(async () => (await page.getByTestId('rail-unit').getAttribute('aria-selected')) === 'true', 15000, 100, 'the Active Unit tab to be selected');
+      const next = page.getByTestId('grade-next-task');
+      await next.waitFor({ state: 'visible', timeout: 15000 });
+      assert.match((await next.textContent()) || '', /Next task/i, 'the passed lesson must offer the next task');
+      await next.click();
       const frame = page.getByTestId('legacy-iframe');
       await frame.waitFor({ state: 'visible', timeout: 20000 });
       await waitUntil(
         async () => String((await frame.getAttribute('src')) || '').includes('0002-spacing.html'),
         15000,
         100,
-        'the Active Unit to open the next task\'s lesson page',
+        'the next ready lesson to open its lesson page',
       );
       const src = String(await frame.getAttribute('src'));
-      assert.ok(src.includes('0002-spacing.html'), 'the Active Unit must open the next task\'s lesson page; got ' + src);
-      assert.notEqual(await page.getByTestId('rail-wrapup').getAttribute('aria-selected'), 'true', 'the Wrap-up tab must be left behind');
+      assert.ok(src.includes('0002-spacing.html'), 'the next lesson must open the queued lesson page; got ' + src);
+      assert.equal(await page.getByTestId('recall-progress').count(), 0, 'the warm-up must not take over after opening a next lesson');
       assertNoErrors(watch, 'wrap-up next task');
     });
   });

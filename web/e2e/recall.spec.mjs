@@ -230,8 +230,25 @@ function readJsonl(file) {
 async function openRecall(page, url) {
   await page.goto(url, { waitUntil: 'load' });
   await delay(800);
-  await page.getByTestId('rail-recall').click();
   await page.locator('.card-title', { hasText: 'Warm-up Recall' }).waitFor({ state: 'visible', timeout: 20000 });
+}
+
+async function recallQuestions(page) {
+  const response = await page.request.get(new URL('api/state', page.url()).href);
+  assert.equal(response.status(), 200, 'GET /api/state must return 200');
+  const payload = await response.json();
+  return (payload.derived && payload.derived.recall && payload.derived.recall.questions) || [];
+}
+
+async function answerCurrentRecall(page, answer) {
+  const card = page.locator('.warmup-card');
+  await card.locator('textarea').first().fill(answer);
+  await card.getByRole('button', { name: 'Check answer', exact: true }).click();
+  await page.getByTestId('grade-result').waitFor({ state: 'visible', timeout: 60000 });
+}
+
+async function advanceRecall(page) {
+  await page.getByTestId('recall-advance').click();
 }
 
 async function missingButtonIndex(block, name) {
@@ -266,10 +283,23 @@ async function checkAutoQuestionRenders(browser, root, env) {
     try {
       const page = await context.newPage();
       await openRecall(page, url);
-      await page.getByText('Explain alpha in your own words.').first().waitFor({ state: 'visible', timeout: 10000 });
-      await page.getByText('Explain beta in your own words.').first().waitFor({ state: 'visible', timeout: 10000 });
-      const areas = await page.locator('[data-testid="rail-recall"]').count();
-      assert.equal(areas, 1, 'the Warm-up Recall tab must stay selected');
+      const questions = await recallQuestions(page);
+      assert.equal(questions.length, 2, 'expected two due auto questions, got ' + JSON.stringify(questions));
+      const progress = page.getByTestId('recall-progress');
+      await waitUntil(
+        async () => ((await progress.textContent()) || '').replace(/\s+/g, ' ').trim() === 'question 1 of 2',
+        10000,
+        100,
+        'question 1 of 2',
+      );
+      await page.getByText(questions[0].q).first().waitFor({ state: 'visible', timeout: 10000 });
+      assert.equal(await page.getByText(questions[1].q).count(), 0, 'question 2 must wait until question 1 is graded');
+      await answerCurrentRecall(page, 'An answer from memory');
+      assert.equal(await page.locator('.warmup-card textarea').count(), 1, 'only one question shows at a time');
+      await advanceRecall(page);
+      await page.getByText(questions[1].q).first().waitFor({ state: 'visible', timeout: 10000 });
+      const label = ((await progress.textContent()) || '').replace(/\s+/g, ' ').trim();
+      assert.equal(label, 'question 2 of 2');
     } finally {
       await context.close().catch(() => {});
     }
@@ -282,28 +312,28 @@ async function checkMultiTopicSubmit(browser, root, env) {
     try {
       const page = await context.newPage();
       await openRecall(page, url);
-      const areas = page.locator('textarea');
-      const count = await areas.count();
-      assert.ok(count >= 2, 'expected the two due auto questions as answer fields, found ' + count);
-      for (let index = 0; index < count; index += 1) {
-        await areas.nth(index).fill('An answer from memory ' + index);
+      const questions = await recallQuestions(page);
+      assert.ok(questions.length >= 2, 'expected at least two due questions, found ' + questions.length);
+      for (let index = 0; index < questions.length; index += 1) {
+        await page.getByText(questions[index].q).first().waitFor({ state: 'visible', timeout: 15000 });
+        assert.equal(await page.locator('.warmup-card textarea').count(), 1, 'one question item at a time');
+        await answerCurrentRecall(page, 'An answer from memory ' + index);
+        await advanceRecall(page);
       }
-      await page.getByRole('button', { name: /check answers/i }).click();
-      await waitUntil(async () => (await page.getByTestId('grade-result').count()) >= 2, 60000, 250,
-        'one grade result per topic');
+      await page.locator('.card-title', { hasText: 'Warm-up Recall' }).waitFor({ state: 'hidden', timeout: 15000 });
       const entries = readJsonl(path.join(vault, '_system', 'inbox.jsonl'))
         .filter((entry) => entry.kind === 'recall');
-      assert.equal(entries.length, 2, 'one recall submission per topic, got ' + JSON.stringify(entries.map((e) => e.topic)));
-      const topics = new Set(entries.map((entry) => entry.topic));
-      assert.deepEqual([...topics].sort(), ['alpha', 'beta']);
+      assert.equal(entries.length, questions.length, 'one recall submission per question, got ' + entries.length);
       for (const entry of entries) {
         assert.equal(entry.task, 'recall');
-        assert.equal(entry.recall.length, 1, 'each topic submits only its own question');
+        assert.equal(entry.recall.length, 1, 'each recall submission holds one question');
         assert.match(entry.recall[0], /^auto:/);
       }
+      const topics = new Set(entries.map((entry) => entry.topic));
+      assert.deepEqual([...topics].sort(), ['alpha', 'beta']);
       const grades = readJsonl(path.join(vault, '_system', 'grades.jsonl'))
         .filter((grade) => grade.type === 'grade' && grade.kind === 'recall');
-      assert.ok(grades.length >= 2, 'each grouped recall attempt must be graded');
+      assert.ok(grades.length >= questions.length, 'each recall attempt must be graded');
     } finally {
       await context.close().catch(() => {});
     }

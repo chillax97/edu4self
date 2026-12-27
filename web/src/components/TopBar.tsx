@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { getAuthor } from "../api";
 import type { ConfigData, FocusBlock, KeepsakeShelf, NavTab } from "../types";
 import { weekDays } from "../today";
+import { useElapsed } from "../hooks/useElapsed";
 import { FocusTimer } from "./FocusTimer";
 
 export interface TopBarProps {
@@ -16,6 +17,7 @@ export interface TopBarProps {
   hasTopics: boolean;
   today: string;
   authorBusy: boolean;
+  authorDrawerOpen?: boolean;
   onOpenAuthor: () => void;
   onOpenSettings: () => void;
   onBlockSaved: () => void;
@@ -38,16 +40,36 @@ export function TopBar({
   hasTopics,
   today,
   authorBusy,
+  authorDrawerOpen = false,
   onOpenAuthor,
   onOpenSettings,
   onBlockSaved,
 }: TopBarProps): ReactElement {
   const [authorRunning, setAuthorRunning] = useState(authorBusy);
+  const [authorStarted, setAuthorStarted] = useState<number | null>(null);
+  const [localStart, setLocalStart] = useState<number | null>(null);
   const sinceRef = useRef(0);
+  const elapsed = useElapsed(
+    authorRunning
+      ? authorStarted !== null
+        ? authorStarted * 1000
+        : localStart
+      : null,
+  );
 
   useEffect(() => {
-    if (authorBusy) setAuthorRunning(true);
+    if (authorBusy) {
+      setAuthorRunning(true);
+      setLocalStart((current) => current ?? Date.now());
+    } else {
+      setLocalStart(null);
+    }
   }, [authorBusy]);
+
+  useEffect(() => {
+    if (!authorRunning) return;
+    setLocalStart((current) => (authorStarted === null ? current ?? Date.now() : current));
+  }, [authorRunning, authorStarted]);
 
   useEffect(() => {
     let live = true;
@@ -57,6 +79,12 @@ export function TopBar({
         if (!live) return;
         sinceRef.current = state.next;
         setAuthorRunning(state.busy);
+        if (state.busy && typeof state.started === "number" && state.started > 0) {
+          setAuthorStarted(state.started);
+        } else if (!state.busy) {
+          setAuthorStarted(null);
+          setLocalStart(null);
+        }
       } catch {
         return;
       }
@@ -109,6 +137,11 @@ export function TopBar({
         {hasTopics && (
           <span className="pill" data-testid="week-cadence">
             {weekDays(blocks, today).filter(Boolean).length} of {config.goals.week_days} days
+          </span>
+        )}
+        {!authorDrawerOpen && authorRunning && elapsed >= 10 && (
+          <span className="muted author-wait" data-testid="author-elapsed">
+            Working on your lesson<span aria-hidden="true"> ({elapsed}s)</span>
           </span>
         )}
         <button

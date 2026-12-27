@@ -191,52 +191,83 @@ async function waitForTestId(page, id) {
 
 async function openSession(page) {
   await waitForTestId(page, 'session-topic');
-  await waitForTestId(page, 'rail-recall');
-}
-
-async function tabSelected(page, id) {
-  return (await page.getByTestId(id).getAttribute('aria-selected')) === 'true';
 }
 
 async function checkTodayLine(browser, root, env) {
   await withVault(browser, root, env, 'vault-s2a-today', seedDue, async ({ page }) => {
     await openSession(page);
-    const line = await waitForTestId(page, 'today-line');
-    const expected = '2 to review · ' + UNIT_TITLE + ' · 35 of 60 focus minutes today';
-    const read = async () => ((await line.textContent()) || '').replace(/\s+/g, ' ').trim();
-    await waitUntil(async () => (await read()) === expected, 20000, 100, 'the today line "' + expected + '"');
-    assert.equal(await read(), expected);
+    const strip = await waitForTestId(page, 'today-status-strip');
+    const read = async () => ((await strip.textContent()) || '').replace(/\s+/g, ' ').trim();
+    await waitUntil(
+      async () => {
+        const text = await read();
+        return (
+          text.includes('How learning works') &&
+          text.includes('0 of 3 skills you can do now') &&
+          text.includes('2 due for a check') &&
+          text.includes('35 of 60 focus minutes today')
+        );
+      },
+      20000,
+      100,
+      'the today status strip',
+    );
+    const text = await read();
+    assert.ok(text.includes('How learning works'), 'status strip must show the topic title');
+    assert.ok(text.includes('0 of 3 skills you can do now'), 'status strip must show skills you can do now');
+    assert.ok(text.includes('2 due for a check'), 'status strip must show the due count');
+    assert.ok(text.includes('35 of 60 focus minutes today'), 'status strip must show focus minutes');
+    assert.equal(await strip.getByRole('button', { name: 'This week' }).count(), 1, 'status strip must offer This week');
   });
 }
 
 async function checkOpeningTabDue(browser, root, env) {
   await withVault(browser, root, env, 'vault-s2a-open-due', seedDue, async ({ page }) => {
     await openSession(page);
-    await waitUntil(() => tabSelected(page, 'rail-recall'), 20000, 100, 'Warm-up Recall to be the open tab');
-    assert.equal(await tabSelected(page, 'rail-unit'), false);
+    const progress = await waitForTestId(page, 'recall-progress');
+    await waitUntil(
+      async () => ((await progress.textContent()) || '').replace(/\s+/g, ' ').trim() === 'question 1 of 2',
+      20000,
+      100,
+      'warm-up to open at question 1 of 2',
+    );
+    const text = ((await page.locator('.warmup-card').textContent()) || '').replace(/\s+/g, ' ');
+    assert.ok(
+      text.includes('How does retrieval strength differ from storage strength?'),
+      'the first due question must show; got ' + text.slice(0, 300),
+    );
+    assert.equal(
+      await page.getByText('Why does rereading feel like learning?').count(),
+      0,
+      'question 2 must not show before question 1 is done',
+    );
   });
 }
 
 async function checkOpeningTabQuiet(browser, root, env) {
   await withVault(browser, root, env, 'vault-s2a-open-quiet', seedPlain, async ({ page }) => {
     await openSession(page);
-    await waitUntil(() => tabSelected(page, 'rail-unit'), 20000, 100, 'Active Unit to be the open tab');
-    assert.equal(await tabSelected(page, 'rail-recall'), false);
-    assert.equal(await page.locator('[data-testid="rail-recall"] .badge').count(), 0);
+    const stage = await waitForTestId(page, 'stage-lesson');
+    assert.equal(await stage.getAttribute('aria-selected'), 'true');
+    await waitForTestId(page, 'legacy-ready-btn');
+    assert.equal(await page.getByTestId('recall-progress').count(), 0, 'no warm-up opens when nothing is due');
   });
 }
 
 async function checkManualTabWins(browser, root, env) {
   await withVault(browser, root, env, 'vault-s2a-manual', seedDue, async ({ vault, page }) => {
     await openSession(page);
-    await waitUntil(() => tabSelected(page, 'rail-recall'), 20000, 100, 'Warm-up Recall to be the open tab');
+    await waitForTestId(page, 'recall-progress');
+    await page.getByTestId('nav-topics').click();
+    await page.getByTestId('topics-view').waitFor({ state: 'visible', timeout: 20000 });
+    const row = page.locator('.queue-item').filter({ hasText: 'Retrieval beats rereading' }).first();
+    await row.getByRole('button', { name: /^(Start|Open)$/ }).first().click();
+    await page.getByTestId('session-topic').waitFor({ state: 'visible', timeout: 20000 });
+    await waitForTestId(page, 'stage-lesson');
     let refreshes = 0;
     page.on('response', (response) => {
       if (response.url().includes('/api/state')) refreshes += 1;
     });
-    await page.getByTestId('rail-unit').click();
-    await delay(200);
-    assert.equal(await tabSelected(page, 'rail-unit'), true);
     const before = refreshes;
     appendInbox(vault, {
       id: 'seed-note-1',
@@ -251,20 +282,18 @@ async function checkManualTabWins(browser, root, env) {
     });
     await waitUntil(() => refreshes > before, 10000, 100, 'a state refresh after the vault changed');
     await delay(500);
-    assert.equal(await tabSelected(page, 'rail-unit'), true);
-    assert.equal(await tabSelected(page, 'rail-recall'), false);
+    await waitForTestId(page, 'stage-lesson');
+    assert.equal(await page.getByTestId('recall-progress').count(), 0, 'an opened lesson must stay open over warm-up');
   });
 }
 
 async function checkRecallDone(browser, root, env) {
   await withVault(browser, root, env, 'vault-s2a-done', seedAnswered, async ({ page }) => {
     await openSession(page);
-    const done = await waitForTestId(page, 'recall-done');
-    assert.equal(((await done.textContent()) || '').trim(), 'Done for today');
-    assert.equal(await page.locator('[data-testid="rail-recall"] [data-testid="recall-done"]').count(), 1);
-    assert.equal(await page.locator('[data-testid="rail-recall"] .badge').count(), 0);
-    const label = ((await page.getByTestId('rail-recall').textContent()) || '').replace(/\s+/g, ' ').trim();
-    assert.ok(label.includes('Warm-up Recall'), 'the tab must keep its name, saw ' + label);
+    await waitForTestId(page, 'stage-lesson');
+    assert.equal(await page.getByTestId('recall-progress').count(), 0, 'no warm-up shows once today is done');
+    const strip = ((await page.getByTestId('today-status-strip').textContent()) || '').replace(/\s+/g, ' ');
+    assert.equal(strip.includes('due for a check'), false, 'no due count shows when nothing is due');
   });
 }
 

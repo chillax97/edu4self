@@ -187,37 +187,57 @@ export async function openAnswerForm(page) {
   const form = page.getByTestId('step-produce');
   const isVisible = async () => (await form.count()) > 0 && form.first().isVisible().catch(() => false);
   if (await isVisible()) return form;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const rail = page.getByTestId('rail-unit');
-    if ((await rail.count()) > 0 && (await rail.getAttribute('aria-selected').catch(() => null)) !== 'true') {
-      await rail.click().catch(() => {});
-    }
+  const ready = page.getByTestId('legacy-ready-btn');
+  const tryReady = async (timeout) => {
     try {
-      const ready = page.getByTestId('legacy-ready-btn');
-      await ready.waitFor({ state: 'visible', timeout: 6000 });
-      await ready.click();
+      await ready.first().waitFor({ state: 'visible', timeout });
+      await ready.first().click();
+      await form.first().waitFor({ state: 'visible', timeout: 8000 });
+      return true;
     } catch {
-      void 0;
+      return false;
     }
-    try {
-      await form.waitFor({ state: 'visible', timeout: 6000 });
-      return form;
-    } catch {
-      void 0;
+  };
+  if (await tryReady(3000)) return form;
+  let targetTitle = null;
+  try {
+    const response = await page.request.get(new URL('api/state', page.url()).href);
+    if (response.ok()) {
+      const payload = await response.json();
+      const progress = (payload.derived && payload.derived.progress && payload.derived.progress.topics) || {};
+      const topics = (payload.state && payload.state.topics) || [];
+      for (const topic of topics) {
+        for (const task of topic.queue || []) {
+          if (task.status !== 'todo' || task.held !== undefined) continue;
+          const readiness = (progress[topic.id] && progress[topic.id].tasks && progress[topic.id].tasks[task.id]) || null;
+          if (readiness === null || readiness.ready) {
+            targetTitle = task.title;
+            break;
+          }
+        }
+        if (targetTitle !== null) break;
+      }
     }
+  } catch {
+    targetTitle = null;
   }
   await page.getByTestId('nav-topics').click();
   await page.getByTestId('topics-view').waitFor({ state: 'visible', timeout: 20000 });
-  const start = page.locator('[data-testid="topics-view"] button').filter({ hasText: /start|open|begin|continue/i }).first();
-  if ((await start.count()) > 0) await start.click().catch(() => {});
+  if (targetTitle !== null) {
+    const row = page.locator('.queue-item').filter({ hasText: targetTitle }).first();
+    if ((await row.count()) > 0) {
+      const button = row.getByRole('button', { name: /^(Start|Open)$/ }).first();
+      if ((await button.count()) > 0) await button.click().catch(() => {});
+    }
+  } else {
+    const start = page.locator('.queue-item button:not([disabled])').filter({ hasText: /^(Start|Open)$/ }).first();
+    if ((await start.count()) > 0) await start.click().catch(() => {});
+  }
   const session = page.getByTestId('nav-today');
   if ((await session.count()) > 0) await session.click().catch(() => {});
-  const rail = page.getByTestId('rail-unit');
-  if ((await rail.count()) > 0) await rail.click().catch(() => {});
-  const ready = page.getByTestId('legacy-ready-btn');
-  await ready.waitFor({ state: 'visible', timeout: 20000 });
-  await ready.click();
-  await form.waitFor({ state: 'visible', timeout: 20000 });
+  await ready.first().waitFor({ state: 'visible', timeout: 20000 });
+  await ready.first().click();
+  await form.first().waitFor({ state: 'visible', timeout: 20000 });
   return form;
 }
 

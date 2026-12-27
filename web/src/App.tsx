@@ -11,7 +11,7 @@ import { TopicsView } from "./views/TopicsView";
 import { bestStreak, computeStreak } from "./streak";
 import { parseReadHash } from "./reader";
 import { pickNextTask } from "./readiness";
-import type { AuthorStart, NavTab, StatePayload, TutorResponse } from "./types";
+import type { AuthorStart, NavTab, RecallQuestion, StatePayload, TutorResponse } from "./types";
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong.";
@@ -25,6 +25,7 @@ export function App() {
   const [taskId, setTaskId] = useState<string | null>(null);
   const [submitTarget, setSubmitTarget] = useState<string | null>(null);
   const [answerTaskId, setAnswerTaskId] = useState<string | null>(null);
+  const [recallQuestionId, setRecallQuestionId] = useState<string | null>(null);
   const [readTaskId, setReadTaskId] = useState<string | null>(() => parseReadHash(window.location.hash));
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
@@ -32,7 +33,7 @@ export function App() {
   const [authorKind, setAuthorKind] = useState<AuthorStart["kind"]>("chat");
   const [authorText, setAuthorText] = useState("");
   const [authorBusy, setAuthorBusy] = useState(false);
-  const [providerReady, setProviderReady] = useState(false);
+  const [providerReady, setProviderReady] = useState<boolean | null>(null);
   const [tutor, setTutor] = useState<TutorResponse | null>(null);
   const [tutorError, setTutorError] = useState<string | null>(null);
   const stampRef = useRef<string | null>(null);
@@ -112,11 +113,17 @@ export function App() {
     const owner = data.state.topics.find((topic) => topic.queue.some((task) => task.id === submitTarget));
     if (owner === undefined) return;
     if (owner.queue.some((task) => task.id === submitTarget && task.held !== undefined)) return;
+    resetSessionMode("lesson");
+    setRecallQuestionId(null);
     setTopicId(owner.id);
     setTaskId(submitTarget);
     setAnswerTaskId(submitTarget);
     setTab("session");
   }, [submitTarget, data]);
+
+  useEffect(() => {
+    if (tab !== "session") setRecallQuestionId(null);
+  }, [tab]);
 
   useEffect(() => {
     let live = true;
@@ -171,12 +178,19 @@ export function App() {
       if (current !== null && topics.some((topic) => topic.queue.some((task) => task.id === current))) {
         return current;
       }
+      const ordered =
+        topicId !== null
+          ? [
+              ...topics.filter((topic) => topic.id === topicId),
+              ...topics.filter((topic) => topic.id !== topicId),
+            ]
+          : topics;
+      for (const item of ordered) {
+        const held = item.queue.find((task) => task.held !== undefined && task.status !== "done");
+        if (held !== undefined) return held.id;
+      }
       const pick = pickNextTask(topics, data.derived.progress.topics, topicId);
-      if (pick !== null) return pick.task.id;
-      const preferred = topicId !== null ? topics.find((topic) => topic.id === topicId) : undefined;
-      const fallback = preferred?.queue.find((task) => task.held === undefined);
-      const first = topics[0]?.queue.find((task) => task.held === undefined);
-      return fallback?.id ?? first?.id ?? null;
+      return pick !== null ? pick.task.id : null;
     });
   }, [data, topicId]);
 
@@ -195,7 +209,8 @@ export function App() {
 
   const openTask = useCallback(
     (id: string) => {
-      resetSessionMode("unit");
+      resetSessionMode("lesson");
+      setRecallQuestionId(null);
       setTaskId(id);
       const owner = data?.state.topics.find((topic) => topic.queue.some((task) => task.id === id));
       if (owner !== undefined) setTopicId(owner.id);
@@ -215,8 +230,9 @@ export function App() {
     setSettingsOpen(true);
   }, []);
 
-  const handleCheckNow = useCallback(() => {
+  const handleCheckNow = useCallback((question?: RecallQuestion) => {
     resetSessionMode("recall");
+    setRecallQuestionId(question?.id ?? null);
     setTab("session");
   }, []);
 
@@ -264,6 +280,7 @@ export function App() {
         hasTopics={data.state.topics.length > 0}
         today={today}
         authorBusy={authorBusy}
+        authorDrawerOpen={authorOpen}
         onOpenAuthor={handleAuthor}
         onOpenSettings={() => openSettings("general")}
         onBlockSaved={handleRefresh}
@@ -289,11 +306,16 @@ export function App() {
             activeTopicId={topicId}
             activeTaskId={taskId}
             answerTaskId={answerTaskId}
+            recallQuestionId={recallQuestionId}
             providerReady={providerReady}
             tutor={tutor}
             onSelectTask={openTask}
             onRefresh={handleRefresh}
             onOpenTutor={() => openSettings("tutor")}
+            onCheckProviders={refreshProviders}
+            onOpenProgress={() => setTab("history")}
+            onOpenTopics={() => setTab("topics")}
+            onOpenAuthor={openAuthor}
           />
         )}
         {tab === "topics" && (

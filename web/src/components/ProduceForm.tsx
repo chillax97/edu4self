@@ -16,6 +16,7 @@ import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
 import { gradeFailure, plainFailure } from "../grading";
 import type { Failure } from "../grading";
 import { hintFallbackText, hintMode, hintResponseText } from "../hint";
+import { useElapsed } from "../hooks/useElapsed";
 import { unlockedLine, unprovenPrompt, waitingLine } from "../readiness";
 import type { NextAction } from "../readiness";
 import type {
@@ -250,12 +251,15 @@ export function FollowUpCard({
 }) {
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
+  const [startedAtMs, setStartedAtMs] = useState<number | null>(null);
+  const elapsed = useElapsed(startedAtMs);
   const [error, setError] = useState<Failure | null>(null);
   const savedFollowUp = useRef<{ id: string; reply: string } | null>(null);
 
   async function submit() {
     if (attemptId === null || reply.trim().length === 0) return;
     setBusy(true);
+    setStartedAtMs(Date.now());
     setError(null);
     let saved = savedFollowUp.current !== null && savedFollowUp.current.reply === reply;
     try {
@@ -320,6 +324,7 @@ export function FollowUpCard({
       setError(gradeFailure(err, saved));
     } finally {
       setBusy(false);
+      setStartedAtMs(null);
     }
   }
 
@@ -348,6 +353,11 @@ export function FollowUpCard({
             {busy ? "Sending…" : "Submit follow-up"}
           </button>
         </div>
+        {busy && elapsed >= 10 && (
+          <p className="muted wait-line" data-testid="grade-elapsed">
+            Still working<span aria-hidden="true"> ({elapsed}s)</span>
+          </p>
+        )}
         {error !== null && <FailureNotice failure={error} testId="followup-failure" />}
       </div>
     </div>
@@ -659,6 +669,8 @@ export function ProduceForm({
   const [calcExpr, setCalcExpr] = useState("");
   const [calc, setCalc] = useState<CalcEntry[]>([]);
   const [grading, setGrading] = useState(false);
+  const [gradingStartedAt, setGradingStartedAt] = useState<number | null>(null);
+  const elapsed = useElapsed(gradingStartedAt);
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [grade, setGrade] = useState<GradeRecord | null>(null);
   const [pending, setPending] = useState(false);
@@ -760,6 +772,7 @@ export function ProduceForm({
       openedHints: [...openedHints].sort((a, b) => a - b),
     });
     setGrading(true);
+    setGradingStartedAt(Date.now());
     setError(null);
     setGrade(null);
     setPending(false);
@@ -817,6 +830,7 @@ export function ProduceForm({
       setError(gradeFailure(err, saved));
     } finally {
       setGrading(false);
+      setGradingStartedAt(null);
     }
   }
 
@@ -985,6 +999,11 @@ export function ProduceForm({
               {grading ? "Checking against answer key…" : "Check answer"}
             </button>
           </div>
+          {grading && elapsed >= 10 && (
+            <p className="muted wait-line" data-testid="grade-elapsed">
+              Still working<span aria-hidden="true"> ({elapsed}s)</span>
+            </p>
+          )}
           {phaseView[phase]}
         </div>
       </div>

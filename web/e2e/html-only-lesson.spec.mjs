@@ -152,7 +152,7 @@ async function runScenario(page) {
     0,
     'an HTML-only lesson must not render a step-faded control',
   );
-  const ready = page.getByRole('button', { name: /Ready to answer closed-book/ }).first();
+  const ready = page.getByRole('button', { name: /Close lesson and answer from memory/ }).first();
   await ready.waitFor({ state: 'visible', timeout: 15000 });
   await ready.click();
   await page.getByTestId('step-produce').waitFor({ state: 'visible', timeout: 20000 });

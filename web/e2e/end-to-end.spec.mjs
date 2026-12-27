@@ -157,14 +157,16 @@ async function waitForText(locator, regex, timeout, label) {
 async function openFirstTask(page) {
   await page.getByTestId('nav-topics').click();
   await page.getByTestId('topics-view').waitFor({ state: 'visible', timeout: 20000 });
-  const start = page.locator('[data-testid="topics-view"] button').filter({ hasText: /start|open|begin|continue/i }).first();
-  if (await start.count()) {
-    await start.click().catch(() => {});
+  const row = page.locator('.queue-item').filter({ hasText: 'Retrieval beats rereading' }).first();
+  if ((await row.count()) > 0) {
+    const button = row.getByRole('button', { name: /^(Start|Open)$/ }).first();
+    if ((await button.count()) > 0) await button.click().catch(() => {});
+  } else {
+    const start = page.locator('.queue-item button:not([disabled])').filter({ hasText: /^(Start|Open)$/ }).first();
+    if ((await start.count()) > 0) await start.click().catch(() => {});
   }
   const session = page.getByTestId('nav-today');
-  if (await session.count()) {
-    await session.click().catch(() => {});
-  }
+  if ((await session.count()) > 0) await session.click().catch(() => {});
 }
 
 async function walkToProduce(page) {
@@ -340,10 +342,6 @@ async function ensureLegacy(page) {
   } catch {
     void 0;
   }
-  const rail = page.getByTestId('rail-unit');
-  if (await rail.count()) {
-    await rail.click().catch(() => {});
-  }
   try {
     await frame.waitFor({ state: 'visible', timeout: 6000 });
     return;
@@ -382,7 +380,11 @@ async function test4LegacyVaultAndMobile(browser, root, env) {
     assertNoErrors(watch, 'legacy load');
 
     await page.getByTestId('legacy-ready-btn').click();
-    await waitUntil(async () => (await page.getByTestId('legacy-iframe').count()) === 0, 15000, 100, 'legacy iframe to unmount');
+    await waitUntil(async () => {
+      const frames = page.getByTestId('legacy-iframe');
+      if ((await frames.count()) === 0) return true;
+      return !(await frames.first().isVisible());
+    }, 15000, 100, 'the lesson panel to hide');
     await page.getByTestId('closed-book-banner').waitFor({ state: 'visible', timeout: 15000 });
 
     await page.getByTestId('nav-topics').click();

@@ -499,7 +499,7 @@ function seedRecallVault(vault) {
 }
 
 async function findEnabledRetryButton(page) {
-  const buttons = page.getByRole('button', { name: /check answers|retry/i });
+  const buttons = page.getByRole('button', { name: /check answers?|retry/i });
   const count = await buttons.count();
   for (let index = 0; index < count; index += 1) {
     const button = buttons.nth(index);
@@ -519,25 +519,20 @@ async function recallProviderFailure(browser, root) {
     await withPage(browser, server, async (page) => {
       await page.goto(server.url, { waitUntil: 'load' });
       await delay(800);
-      await page.getByTestId('rail-recall').click();
       await page.locator('.card-title', { hasText: 'Warm-up Recall' }).waitFor({ state: 'visible', timeout: 20000 });
-      const areas = page.locator('textarea');
-      const count = await areas.count();
-      assert.ok(count >= 2, 'expected two recall answer fields, found ' + count);
-      for (let index = 0; index < count; index += 1) {
-        await areas.nth(index).fill('An answer from memory ' + index);
-      }
+      const areas = page.locator('.warmup-card textarea');
+      assert.equal(await areas.count(), 1, 'expected one recall answer field at a time');
+      await areas.first().fill('An answer from memory 0');
       const first = await findEnabledRetryButton(page);
-      assert.ok(first, 'Check answers must be enabled');
+      assert.ok(first, 'Check answer must be enabled');
       await first.click();
       await assertSavedFailure(page, 'recall-failure', RAW_REASON);
 
       await waitUntil(
-        async () => (await anyVisible(page.getByText('Explain alpha in your own words.', { exact: false })))
-          && (await anyVisible(page.getByText('Explain beta in your own words.', { exact: false }))),
+        async () => await anyVisible(page.getByText('Explain alpha in your own words.', { exact: false })),
         15000,
         200,
-        'the submitted recall questions to stay on screen after the failure',
+        'the submitted recall question to stay on screen after the failure',
       );
       let retry = null;
       await waitUntil(async () => {
@@ -545,19 +540,25 @@ async function recallProviderFailure(browser, root) {
         return retry !== null;
       }, 15000, 200, 'the recall check or retry button to enable');
       await retry.click();
-      await waitUntil(
-        async () => (await page.getByTestId('grade-result').count()) >= 2,
-        60000,
-        250,
-        'two recall grade results after retry',
-      );
+      await page.getByTestId('grade-result').waitFor({ state: 'visible', timeout: 60000 });
+      assert.equal(await page.getByTestId('grade-result').count(), 1, 'one recall grade result at a time');
+
+      await page.getByTestId('recall-advance').click();
+      const secondArea = page.locator('.warmup-card textarea');
+      await waitUntil(async () => await anyVisible(page.getByText('Explain beta in your own words.', { exact: false })),
+        15000, 200, 'question 2 to show');
+      await secondArea.first().fill('An answer from memory 1');
+      const second = await findEnabledRetryButton(page);
+      assert.ok(second, 'Check answer must be enabled for question 2');
+      await second.click();
+      await page.getByTestId('grade-result').waitFor({ state: 'visible', timeout: 60000 });
 
       const inbox = readJsonl(path.join(server.vault, '_system', 'inbox.jsonl'));
       const liveRecall = liveOf(inbox, 'recall');
       assert.equal(liveRecall.length, 2, 'retrying recall must not post duplicate entries: ' + JSON.stringify(inbox));
       assert.deepEqual([...new Set(liveRecall.map((entry) => entry.topic))].sort(), ['alpha', 'beta']);
       const recallGrades = gradeLines(server.vault).filter((grade) => grade.kind === 'recall');
-      assert.equal(recallGrades.length, 2, 'each recall group must be graded once');
+      assert.equal(recallGrades.length, 2, 'each recall question must be graded once');
     });
   });
 }

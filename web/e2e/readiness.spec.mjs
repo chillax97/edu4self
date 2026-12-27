@@ -201,8 +201,11 @@ async function withPage(browser, server, fn) {
 }
 
 async function openRepairLesson(page) {
-  const rail = page.getByTestId('rail-unit');
-  await rail.click();
+  await page.getByTestId('nav-topics').click();
+  await page.getByTestId('topics-view').waitFor({ state: 'visible', timeout: 20000 });
+  const row = page.locator('.queue-item').filter({ hasText: 'Retrieval beats rereading' }).first();
+  await row.getByRole('button', { name: /^(Start|Open)$/ }).first().click();
+  await page.getByTestId('session-topic').waitFor({ state: 'visible', timeout: 20000 });
   const frame = page.getByTestId('legacy-iframe');
   await frame.waitFor({ state: 'visible', timeout: 20000 });
   const src = String(await frame.getAttribute('src'));
@@ -249,7 +252,7 @@ async function statusLine(browser, root, env) {
 async function warmupAsksUnproven(browser, root, env) {
   await withServer(root, env, 'vault-readiness-warmup', async (server) => {
     await withPage(browser, server, async (page) => {
-      await page.getByTestId('rail-recall').click();
+      await page.getByTestId('recall-progress').waitFor({ state: 'visible', timeout: 20000 });
       const field = page.locator('label.field').filter({ hasText: RECALL_QUESTION }).first();
       await field.waitFor({ state: 'visible', timeout: 20000 });
       const text = normalize(await field.innerText());

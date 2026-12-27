@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { useDrawer } from "./useDrawer";
 import { getAuthor, postAuthor, resetAuthor, stopAuthor } from "../api";
+import { useElapsed } from "../hooks/useElapsed";
 import type { AuthorEvent, AuthorStart, AuthorState } from "../types";
 export interface AuthorDrawerProps {
   open: boolean;
@@ -53,6 +54,8 @@ export function AuthorDrawer({
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [localStartedAt, setLocalStartedAt] = useState<number | null>(null);
+  const [wasOpen, setWasOpen] = useState(open);
   const sinceRef = useRef(0);
   const busyRef = useRef<boolean | null>(null);
   const inFlightRef = useRef(false);
@@ -72,6 +75,13 @@ export function AuthorDrawer({
       setEvents((previous) => (full ? state.events : mergeEvents(previous, state.events)));
       setAuthor(state);
       setPollError(null);
+      if (state.busy) {
+        if (typeof state.started !== "number" || state.started <= 0) {
+          setLocalStartedAt((current) => current ?? Date.now());
+        }
+      } else {
+        setLocalStartedAt(null);
+      }
       const previous = busyRef.current;
       busyRef.current = state.busy;
       if (previous !== state.busy) onBusyChangeRef.current?.(state.busy);
@@ -82,18 +92,24 @@ export function AuthorDrawer({
       inFlightRef.current = false;
     }
   }, []);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      sinceRef.current = 0;
+      busyRef.current = null;
+      setEvents([]);
+      setAuthor(null);
+      setError(null);
+      setPollError(null);
+      setLocalStartedAt(null);
+      setKind(initialKind ?? "chat");
+      setText(initialText ?? "");
+    }
+  }
   useEffect(() => {
     if (!open) return;
-    sinceRef.current = 0;
-    busyRef.current = null;
-    setEvents([]);
-    setAuthor(null);
-    setError(null);
-    setPollError(null);
-    setKind(initialKind ?? "chat");
-    setText(initialText ?? "");
     void refresh(true);
-  }, [initialKind, initialText, open, refresh]);
+  }, [open, refresh]);
   const polling = (author?.busy ?? false) || sending;
   useEffect(() => {
     if (!open || !polling) return;
@@ -103,8 +119,14 @@ export function AuthorDrawer({
   useEffect(() => {
     if (logRef.current !== null) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [events]);
-  if (!drawer.mounted) return null;
   const busy = author?.busy ?? false;
+  const startedAtMs = busy
+    ? author !== null && typeof author.started === "number" && author.started > 0
+      ? author.started * 1000
+      : localStartedAt
+    : null;
+  const elapsed = useElapsed(startedAtMs);
+  if (!drawer.mounted) return null;
   const unavailable = author !== null && (!author.available || author.problem !== null);
   const run = async (): Promise<void> => {
     const trimmed = text.trim();
@@ -114,6 +136,7 @@ export function AuthorDrawer({
     }
     setSending(true);
     setError(null);
+    setLocalStartedAt(Date.now());
     try {
       await postAuthor({ kind, text: trimmed.length > 0 ? trimmed : undefined });
       busyRef.current = true;
@@ -122,6 +145,7 @@ export function AuthorDrawer({
       setText("");
       await refresh(false);
     } catch (caught) {
+      setLocalStartedAt(null);
       setError(messageFrom(caught));
     } finally {
       setSending(false);
@@ -150,6 +174,7 @@ export function AuthorDrawer({
       busyRef.current = false;
       setEvents([]);
       setText("");
+      setLocalStartedAt(null);
       onBusyChangeRef.current?.(false);
       await refresh(true);
     } catch (caught) {
@@ -243,6 +268,11 @@ export function AuthorDrawer({
           </div>
         </div>
         <footer className="drawer-footer">
+          {busy && elapsed >= 10 && (
+            <span className="muted author-wait" data-testid="author-elapsed">
+              Working on your lesson<span aria-hidden="true"> ({elapsed}s)</span>
+            </span>
+          )}
           <button
             type="button"
             className="btn"

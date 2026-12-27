@@ -124,9 +124,9 @@ function watchPage(page) {
 }
 
 async function waitForSession(page) {
-  const rail = page.getByTestId('rail-unit');
-  await rail.waitFor({ state: 'visible', timeout: 30000 });
-  return rail;
+  const strip = page.getByTestId('today-status-strip');
+  await strip.waitFor({ state: 'visible', timeout: 30000 });
+  return strip;
 }
 
 async function coachCard(page) {
@@ -207,15 +207,15 @@ async function coachNoteToday(browser, root, env) {
   await withServer(root, env, 'vault-s4-today', (vault) => setCoach(vault, COACH), async (server) => {
     await withPage(browser, server, { viewport: VIEWPORT }, async (page) => {
       watchPage(page);
-      const rail = await waitForSession(page);
+      const strip = await waitForSession(page);
       await waitUntil(async () => (await coachCard(page)) !== null, 20000, 100, 'coach-note');
       const card = await coachCard(page);
       assert.ok(card.visible, 'the coach note must be visible');
-      const railBox = await rail.boundingBox();
-      assert.ok(railBox, 'the phase pills must have a box');
+      const stripBox = await strip.boundingBox();
+      assert.ok(stripBox, 'the status strip must have a box');
       assert.ok(
-        card.rect.bottom <= railBox.y + 1,
-        'the coach note must sit above the phase pills; note bottom ' + card.rect.bottom + ' px, pills top ' + railBox.y + ' px',
+        card.rect.bottom <= stripBox.y + 1,
+        'the coach note must sit above the status strip; note bottom ' + card.rect.bottom + ' px, strip top ' + stripBox.y + ' px',
       );
       const headline = leafFor(card, COACH.headline);
       assert.ok(headline, 'the headline must be shown verbatim inside coach-note');
