@@ -616,7 +616,7 @@ async function heldWithReady(browser, root) {
       const queue = await visibleLocator(page.getByTestId('task-queue'), 10000, 'task-queue');
       const heldItem = queue.locator('.queue-item[data-held="true"]').first();
       await heldItem.waitFor({ state: 'visible', timeout: 10000 });
-      await heldItem.locator('button').first().click();
+      await heldItem.getByTestId('task-held-open').click();
       const card = await visibleLocator(page.getByTestId('held-lesson-card'), 15000, 'held-lesson-card');
       assert.ok(
         await anyVisible(card.getByRole('button', { name: 'Ask tutor to fix this lesson', exact: true })),
