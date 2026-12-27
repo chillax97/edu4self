@@ -22,7 +22,7 @@ edu4self is a local web dashboard around one folder of plain files (the **vault*
 | state view | `app/state_view.py` | one `state_envelope`, `api_state`, change and progress stamps, task lookup, graph projection |
 | traces | `app/traces.py` | exercise folders, hints, attempt timelines, stuck detection, work-record deletion |
 | vault pages | `app/vault_pages.py` | markdown → HTML, back bar, height report, quiz shuffle, the Explain relay script for embed-mode lesson pages, topic facts from disk |
-| frontend | `web/` → `app/static/` | React 19 + TypeScript + Vite light-themed Session Runner, Topics (milestones, task queue, and Skill Map DAG), History, Focus Timer, and Settings/Author drawers (compiled to static assets; zero Node at runtime) |
+| frontend | `web/` → `app/static/` | React 19 + TypeScript + Vite light-themed Today, Topics (milestones, task queue, and Skill Map DAG), Progress, Focus Timer, and Settings and Ask tutor drawers (compiled to static assets; zero Node at runtime) |
 | LLM runtime | `app/llm.py`, `app/claude_cli.py` | two-speed provider layer (`claude`, `codex`, `gemini`, optional direct HTTP `api`): fast zero-tool JSON (`complete_json`) and deep vault-fenced authoring (`start_author`) |
 | live grader | `app/grader.py` | builds strict per-section JSON schemas from answer keys, runs fast grading (`grade_attempt`) and 1–2 turn ungraded Socratic coaching (`socratic_turn`), writes only via `evidence.record_grade` |
 | live help | `app/live_help.py` | writes a personal hint for one question behind a word-overlap and giveaway check, and explains a selected passage in a lesson; appends `_system/hints.jsonl` and `_system/explains.jsonl` |

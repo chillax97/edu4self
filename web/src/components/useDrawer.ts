@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
-const EXIT_MS = 120;
+const EXIT_MS = 180;
 
 export interface DrawerPresence {
   ref: RefObject<HTMLElement | null>;

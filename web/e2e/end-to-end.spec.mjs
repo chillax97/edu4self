@@ -203,7 +203,7 @@ async function waitForSkillsLeveled(page) {
       if ((await node.count()) === 0) return false;
       levels.push((await node.textContent()) || '');
     }
-    return levels.every((text) => /L2\b|Level\s*2\b/i.test(text));
+    return levels.every((text) => /You can do this now/i.test(text));
   }, 30000, 300, 'the three unit skills to reach level 2');
 }
 

@@ -19,7 +19,7 @@ interface QuickAction {
 }
 const QUICK_ACTIONS: readonly QuickAction[] = [
   { label: "New topic", kind: "topic", text: "Start a new topic. Ask me what I need to know first." },
-  { label: "Write next unit", kind: "chat", text: "Write the next unit for my active task." },
+  { label: "Write next unit", kind: "chat", text: "Write the next lesson for my current topic." },
   { label: "Build skill map", kind: "chat", text: "Build a skill map for my current topic." },
   { label: "Chat", kind: "chat", text: "" },
 ];
@@ -131,7 +131,7 @@ export function AuthorDrawer({
   const run = async (): Promise<void> => {
     const trimmed = text.trim();
     if (trimmed.length === 0 && kind !== "grade" && kind !== "first") {
-      setError("Write what you would like the author to do first.");
+      setError("Write what you would like your tutor to do first.");
       return;
     }
     setSending(true);
@@ -187,9 +187,9 @@ export function AuthorDrawer({
   return (
     <>
       <button type="button" className="drawer-backdrop" data-state={drawer.state} aria-label="Close" onClick={onClose} />
-      <aside ref={drawer.ref} tabIndex={-1} className="drawer" data-state={drawer.state} data-testid="author-drawer" aria-label="Author">
+      <aside ref={drawer.ref} tabIndex={-1} className="drawer" data-state={drawer.state} data-testid="author-drawer" aria-label="Ask tutor">
         <header className="drawer-header">
-          <h2 className="card-title">Author</h2>
+          <h2 className="card-title">Ask tutor</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
             Close
           </button>
@@ -212,7 +212,7 @@ export function AuthorDrawer({
             ))}
           </div>
           {author === null ? (
-            <p className="muted">Checking the author…</p>
+            <p className="muted">Checking your tutor…</p>
           ) : (
             <div className="row">
               <span
@@ -221,7 +221,7 @@ export function AuthorDrawer({
                 }`}
               >
                 {author.busy
-                  ? `Running ${author.kind ?? ""}`.trim()
+                  ? "Working…"
                   : unavailable
                     ? `Not available${author.problem !== null ? ` · ${author.problem}` : ""}`
                     : "Ready"}
@@ -231,12 +231,12 @@ export function AuthorDrawer({
             </div>
           )}
           <label className="field">
-            <span className="field-label">What should the author do?</span>
+            <span className="field-label">What should your tutor do?</span>
             <textarea
               className="textarea"
               data-testid="author-text"
               value={text}
-              placeholder="Describe the topic, unit, or question…"
+              placeholder="Describe the topic, lesson, or question…"
               onChange={(event) => setText(event.target.value)}
             />
           </label>

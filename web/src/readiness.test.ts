@@ -217,19 +217,19 @@ describe("status text", () => {
 
   it("names one skill and when it comes back", () => {
     expect(unprovenStatus(["Retrieval strength"])).toBe(
-      "Not proven yet: Retrieval strength. It comes back in your next warm-up.",
+      "Not checked from memory yet: Retrieval strength. It comes back in your next warm-up.",
     );
   });
 
   it("lists the first three names and counts the rest", () => {
     expect(unprovenStatus(["Retrieval strength", "Spacing", "Interleaving", "Feedback"])).toBe(
-      "Not proven yet: Retrieval strength, Spacing, Interleaving and 1 more. It comes back in your next warm-up.",
+      "Not checked from memory yet: Retrieval strength, Spacing, Interleaving and 1 more. It comes back in your next warm-up.",
     );
   });
 
   it("names every lesson skill in the failed panel", () => {
     expect(unprovenPrompt(["Retrieval strength", "Spacing"])).toBe(
-      "Not proven yet: Retrieval strength, Spacing.",
+      "Not checked from memory yet: Retrieval strength, Spacing.",
     );
   });
 });

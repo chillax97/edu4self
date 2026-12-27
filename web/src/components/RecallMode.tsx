@@ -217,11 +217,11 @@ export function RecallMode({ data, topic, questions, missing, onRefresh, onDone 
                   <strong>{item.name}</strong>
                   <span className="muted">
                     {" "}
-                    · {itemTopic?.title ?? item.topic} · due {item.due}
+                    · {itemTopic?.title ?? "Your topic"} · due {item.due}
                   </span>
                 </p>
                 <p className="muted">
-                  This skill is due for recall but has no recall question with an answer key yet.
+                  This skill is fading soon, but there is no recall question with an answer key yet.
                 </p>
                 <div className="row">
                   <button
@@ -250,19 +250,19 @@ export function RecallMode({ data, topic, questions, missing, onRefresh, onDone 
             question {Math.min(index + 1, questions.length)} of {questions.length}
           </span>
         ) : (
-          <span className="pill pill-due">{missing.length} due</span>
+          <span className="pill pill-due">{missing.length} fading soon</span>
         )}
       </div>
       <div className="card-body answer-form">
         {questions.length === 0 && missing.length === 0 ? (
-          <p className="muted">Nothing is due for recall right now.</p>
+          <p className="muted">Nothing needs a check right now.</p>
         ) : null}
         {current !== null && (
           <div className="stack">
             <label className="field">
               <span className="field-label">{current.q}</span>
               <span className="muted">
-                From {taskTitles.get(current.from) ?? current.from}
+                From {taskTitles.get(current.from) ?? "your lesson"}
                 {current.calculator === true ? " · calculator allowed" : ""}
               </span>
               <textarea

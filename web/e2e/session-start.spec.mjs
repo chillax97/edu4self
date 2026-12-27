@@ -204,7 +204,7 @@ async function checkTodayLine(browser, root, env) {
         return (
           text.includes('How learning works') &&
           text.includes('0 of 3 skills you can do now') &&
-          text.includes('2 due for a check') &&
+          text.includes('2 fading soon') &&
           text.includes('35 of 60 focus minutes today')
         );
       },
@@ -215,7 +215,7 @@ async function checkTodayLine(browser, root, env) {
     const text = await read();
     assert.ok(text.includes('How learning works'), 'status strip must show the topic title');
     assert.ok(text.includes('0 of 3 skills you can do now'), 'status strip must show skills you can do now');
-    assert.ok(text.includes('2 due for a check'), 'status strip must show the due count');
+    assert.ok(text.includes('2 fading soon'), 'status strip must show the fading count');
     assert.ok(text.includes('35 of 60 focus minutes today'), 'status strip must show focus minutes');
     assert.equal(await strip.getByRole('button', { name: 'This week' }).count(), 1, 'status strip must offer This week');
   });
@@ -293,7 +293,7 @@ async function checkRecallDone(browser, root, env) {
     await waitForTestId(page, 'stage-lesson');
     assert.equal(await page.getByTestId('recall-progress').count(), 0, 'no warm-up shows once today is done');
     const strip = ((await page.getByTestId('today-status-strip').textContent()) || '').replace(/\s+/g, ' ');
-    assert.equal(strip.includes('due for a check'), false, 'no due count shows when nothing is due');
+    assert.equal(strip.includes('fading soon'), false, 'no fading count shows when nothing is fading');
   });
 }
 
@@ -309,7 +309,7 @@ async function checkComeback(browser, root, env) {
 const CHECKS = [
   ['S2a item 1 today line', checkTodayLine],
   ['S2a item 2 opens Warm-up Recall when due', checkOpeningTabDue],
-  ['S2a item 2 opens Active Unit when nothing is due', checkOpeningTabQuiet],
+  ['S2a item 2 opens the lesson when nothing is due', checkOpeningTabQuiet],
   ['S2a item 2 manual tab wins after a refresh', checkManualTabWins],
   ['S2a item 3 recall done for today', checkRecallDone],
   ['S2a item 4 comeback sentence', checkComeback],

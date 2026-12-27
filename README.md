@@ -4,7 +4,7 @@
 
 A local web dashboard and a folder of plain files where you learn a technical topic by doing short lessons and answering questions from memory. A coding agent you already pay for writes the lessons and the answer keys.
 
-![The dashboard: a lesson's first step, with the top bar for Session, Topics, History, Focus, Author and Settings](docs/images/session.png)
+![The dashboard: a lesson's first step, with the top bar for Today, Topics, Progress, Focus, Ask tutor and Settings](docs/images/session.png)
 
 ## Quick start
 
@@ -19,18 +19,18 @@ It needs Python 3.9 or newer, a browser and one coding agent (see [What you need
 
 ## How it works
 
-1. Tell the tutor what you want to learn, with `/edu4self:new-topic` in Claude Code inside the vault or with the Author button on the dashboard. It builds a skill map for the topic: skills, and which skill needs which.
+1. Tell the tutor what you want to learn, with `/edu4self:new-topic` in Claude Code inside the vault or with the Ask tutor button on the dashboard. It builds a skill map for the topic: skills, and which skill needs which.
 2. The tutor writes a lesson as one short HTML page with in-page quizzes and closed-book exercises you answer from the dashboard. Some lessons have a coding exercise with a `check.py` you run.
 3. You submit answers on the dashboard. A fast model grades them against the answer key the tutor wrote before you answered. The fast model is sonnet for Claude Code and the provider's default for the others, unless you set one in Settings. If one point is unclear, it asks one follow-up question. If you missed something, a short back-and-forth asks you about it without giving the answer away.
 4. Each graded answer is evidence for one skill. The dashboard computes each skill's level from that evidence. A level drops when you have not shown it for a while. When a skill's computed recall date comes due, the dashboard asks a short recall question. Nobody sets a level by hand.
-5. Before a lesson reaches you, it is checked. The exercise's starter must fail its checker and the tutor's solution must pass, and a model flags answer-key points the question never asks for. Lessons written from the Author panel are checked automatically after the tutor finishes; problems show there, and the tutor gets one try to fix them. When you write lessons with an agent in a terminal, the agent runs `./edu4self gate` itself.
+5. Before a lesson reaches you, it is checked. The exercise's starter must fail its checker and the tutor's solution must pass, and a model flags answer-key points the question never asks for. Lessons written from the Ask tutor panel are checked automatically after the tutor finishes; problems show there, and the tutor gets one try to fix them. When you write lessons with an agent in a terminal, the agent runs `./edu4self gate` itself.
 
 ## What you need
 
 - Python 3.9 or newer. On a fresh Mac, the first `git` or `python3` command asks to install the Command Line Tools; say yes.
 - A browser.
 - One coding agent:
-  - Claude Code grades answers and writes lessons from the dashboard's Author panel.
+  - Claude Code grades answers and writes lessons from the dashboard's Ask tutor panel.
   - Codex CLI grades answers. Run it in the vault folder to write lessons; it reads the vault's `AGENTS.md`.
   - Gemini CLI grades answers. Run it in the vault folder to write lessons.
   - An API key in `~/.config/edu4self/llm.json` grades answers only, so lessons still need one of the agents. The file names `provider` (`anthropic` or `openai`), `api_key`, and an optional `base_url`:
@@ -60,8 +60,8 @@ Other commands: `status`, `check`, `doctor`, `gate`, `serve`, `restart`. Run `./
 
 ## Your first lesson
 
-1. The example topic is ready to try first. Open Session, answer from memory, and press Check answer.
-2. To start your own topic in Claude Code, click Author, pick New topic, edit the text, then click Run. In a terminal you can instead run `cd ~/learn && claude` and then `/edu4self:new-topic`.
+1. The example topic is ready to try first. Open Today, answer from memory, and press Check answer.
+2. To start your own topic in Claude Code, click Ask tutor, pick New topic, edit the text, then click Run. In a terminal you can instead run `cd ~/learn && claude` and then `/edu4self:new-topic`.
 3. With Codex or Gemini, run `cd ~/learn && codex` (or `gemini`) and type "I want to learn <topic>". Both read the vault's `AGENTS.md`.
 4. Open Topics and pick a topic to see its skills and their levels.
 

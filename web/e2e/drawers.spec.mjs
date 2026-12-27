@@ -230,7 +230,7 @@ async function authorButtonStates(browser, root, env) {
     await withPage(browser, server, { viewport: VIEWPORT }, async (page) => {
       const drawer = await openDrawer(page, 'author-btn', 'author-drawer');
       await waitUntil(
-        async () => !((await drawer.textContent()) || '').includes('Checking the author'),
+        async () => !((await drawer.textContent()) || '').includes('Checking your tutor'),
         15000,
         100,
         'the author status to load',

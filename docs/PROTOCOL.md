@@ -703,7 +703,7 @@ Not required (never fail an answer for leaving these out):
 The engine reviews the tutor's own mistakes. It looks at graded lessons, disputes the learner won,
 answers that say a required point in other words, and hints the check caught giving the answer away.
 When the same mistake shows up in three separate cases and a replay on the learner's past answers shows
-a new rule fixes it, the learner is offered the rule on the Tutor tab. Accepted rules live in
+a new rule fixes it, the learner is offered the rule in Settings under How your tutor grades. Accepted rules live in
 `_system/overseer/rules.json`; every review is one line in `_system/overseer/reviews.jsonl`. The engine
 is the only writer of those files.
 
@@ -724,4 +724,4 @@ or `failed`), `error` and `proposed` (a rule id or null).
   writing a lesson, probe, checkpoint or exam, and follow every rule for what you write.
 
 Never write these files yourself, and never edit a rule's text. If the learner asks to change or remove
-one, the Tutor tab does it.
+one, Settings does it.

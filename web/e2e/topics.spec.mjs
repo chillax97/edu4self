@@ -9,7 +9,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const VIEWPORT = { width: 1440, height: 900 };
 const STUB_DELAY = 50;
 
-const COVERED_TOOLTIP = 'Done in a lesson, not yet checked from memory.';
+const COVERED_TOOLTIP = 'Done in a lesson, not checked yet.';
 const GATE_LABEL = 'Interview in ~5 days';
 const UNLOCK_TEXT = 'Opens a few days after lesson 01 is graded. Ask Claude then.';
 const TAGLINE = 'The example topic: why recall beats rereading, and how this dashboard uses that.';
@@ -1139,7 +1139,7 @@ async function checkDagLabels(browser, root, env) {
             const texts = Array.from(el.querySelectorAll('text'));
             const titleEl = el.querySelector('.dag-node-title') || texts[0];
             const badgeEl =
-              texts.find((text) => /^(Covered|Due|Ready|Locked|Skipped|L[0-4])$/.test((text.textContent || '').trim())) ||
+              texts.find((text) => /^(You can do this now|Done in a lesson, not checked yet|Fading soon|Ready to learn|In progress|Locked|Skipped)$/.test((text.textContent || '').trim())) ||
               texts.find((text) => text.getAttribute('text-anchor') === 'end') ||
               texts[texts.length - 1];
             const titleRect = titleEl.getBoundingClientRect();
@@ -1222,7 +1222,7 @@ async function checkCoveredTooltip(browser, root, env) {
           const label = await chip.getAttribute('data-testid');
           assert.equal(
             tooltip,
-            'Done in a lesson, not yet checked from memory.',
+            'Done in a lesson, not checked yet.',
             'covered chip ' + label + ' must carry the covered tooltip',
           );
         }

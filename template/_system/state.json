@@ -8,7 +8,7 @@
  "coach": {
   "date": "2026-01-01",
   "headline": "Welcome. Try the loop once with the example lesson.",
-  "body": "Open the lesson on the Session page, read the lesson, then answer the questions from memory and press Check answer. When you want a real topic, open Author and choose New topic."
+  "body": "Open the lesson on the Today page, read the lesson, then answer the questions from memory and press Check answer. When you want a real topic, press Ask tutor and choose New topic."
  },
  "topics": [
   {

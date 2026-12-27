@@ -60,7 +60,7 @@ function AttemptRow({
 
   const checklist: Array<{ label: string; outcome: "met" | "missed" }> = [
     {
-      label: entry.title ?? entry.task ?? "Attempt",
+      label: entry.title ?? "Attempt",
       outcome: entry.evidence ? "met" : "missed",
     },
   ];
@@ -101,7 +101,7 @@ function AttemptRow({
       <div className="attempt-body stack">
         <div className="row">
           <div>
-            <div className="attempt-title">{entry.title ?? entry.task ?? "Attempt"}</div>
+            <div className="attempt-title">{entry.title ?? "Attempt"}</div>
             <div className="attempt-date">
               <span>{formatDate(entry.date)}</span> · {entry.kind} · {topic.title}
               {legacy && (

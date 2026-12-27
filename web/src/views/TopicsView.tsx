@@ -48,13 +48,24 @@ function statusPill(status: TaskStatus | Milestone["status"]): string {
   }
 }
 
+function statusLabel(status: TaskStatus | Milestone["status"]): string {
+  switch (status) {
+    case "done":
+      return "Done";
+    case "active":
+      return "In progress";
+    case "todo":
+      return "Ready";
+    case "locked":
+      return "Locked";
+    default:
+      return status;
+  }
+}
+
 function regionName(graph: GraphData, code: string): string {
   const region = graph.regions.find((item) => item.code === code);
   return region !== undefined ? region.name : code;
-}
-
-function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
 const DAG_TITLE_LEFT = 14;
@@ -84,38 +95,36 @@ function fitDagTitle(name: string, width: number): { text: string; truncated: bo
   return { text: `${kept.join("").trimEnd()}…`, truncated: true, length: available };
 }
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function reviewLabel(due: string | null | undefined): string {
+function reviewLabel(due: string | null | undefined, todayIso: string): string {
   if (due === null || due === undefined || due === "") return "No review scheduled";
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(due);
   if (match === null) return "No review scheduled";
-  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  return `Review on ${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
-}
-
-function masteryBadge(node: DagNode): string {
-  if (node.progress !== null && node.progress.skipped) return "Skipped";
-  if (node.state === "covered") return "Covered";
-  if (node.state === "due") return "Due";
-  if (node.progress !== null) return `L${Math.max(0, Math.min(4, node.progress.level))}`;
-  if (node.state === "ready") return "Ready";
-  return "L0";
+  const date = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const todayMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(todayIso);
+  const today =
+    todayMatch === null
+      ? Date.now()
+      : Date.UTC(Number(todayMatch[1]), Number(todayMatch[2]) - 1, Number(todayMatch[3]));
+  const days = Math.round((date - today) / 86400000);
+  if (days <= 0) return "Fading soon";
+  if (days === 1) return "Check again tomorrow";
+  return `Check again in ${days} days`;
 }
 
 function skillStateLabel(node: DagNode): string {
+  const progress = node.progress;
+  if (progress !== null && progress.skipped) return "Skipped";
   switch (node.state) {
-    case "done": {
-      if (node.progress !== null && node.progress.skipped) return "Proven";
-      return `Level ${Math.max(0, Math.min(4, node.progress?.level ?? 0))}`;
-    }
+    case "done":
+      return "You can do this now";
     case "covered":
-      return "Covered";
+      return "Done in a lesson, not checked yet";
     case "due":
-      return "Due";
+      return "Fading soon";
     case "ready":
-      return "Ready";
+      return progress !== null && progress.met + progress.missed > 0
+        ? "In progress"
+        : "Ready to learn";
     case "locked":
       return "Locked";
     default:
@@ -123,12 +132,29 @@ function skillStateLabel(node: DagNode): string {
   }
 }
 
+function statePillClass(state: SkillVisualState): string {
+  switch (state) {
+    case "done":
+      return "pill-done";
+    case "covered":
+      return "pill-covered";
+    case "due":
+      return "pill-due";
+    case "ready":
+      return "pill-active";
+    case "locked":
+      return "pill-locked";
+    default:
+      return "";
+  }
+}
+
 const LEGEND_STATES: { state: SkillVisualState; label: string }[] = [
-  { state: "done", label: "proven" },
-  { state: "covered", label: "covered" },
-  { state: "due", label: "due" },
-  { state: "ready", label: "ready" },
-  { state: "locked", label: "locked" },
+  { state: "done", label: "You can do this now" },
+  { state: "covered", label: "Done in a lesson, not checked yet" },
+  { state: "due", label: "Fading soon" },
+  { state: "ready", label: "Ready to learn" },
+  { state: "locked", label: "Locked" },
 ];
 
 function Legend() {
@@ -308,7 +334,7 @@ function MilestoneLane({
         <div className="milestone-lane-main">
           <div className="milestone-lane-title">
             <h3 className="milestone-title">{milestone.title}</h3>
-            <span className={`pill ${statusPill(milestone.status)}`}>{milestone.status}</span>
+            <span className={`pill ${statusPill(milestone.status)}`}>{statusLabel(milestone.status)}</span>
             {milestone.estimate !== undefined && (
               <span className="pill milestone-estimate">{milestone.estimate}</span>
             )}
@@ -471,7 +497,7 @@ function TaskQueue({
               data-status={task.status}
               data-held={task.held !== undefined ? "true" : undefined}
             >
-              <span className={`pill ${statusPill(task.status)}`}>{task.status}</span>
+              <span className={`pill ${statusPill(task.status)}`}>{statusLabel(task.status)}</span>
               <div className="queue-item-body stack">
                 <div className="queue-item-title">{task.title}</div>
                 {task.status === "locked" && task.unlock !== undefined && (
@@ -650,16 +676,41 @@ function SkillSection({
     null;
   const focusId = selectedNode?.id ?? null;
 
-  const counts = useMemo(
-    () => ({
-      done: nodes.filter((node) => node.state === "done").length,
-      covered: nodes.filter((node) => node.state === "covered").length,
-      ready: nodes.filter((node) => node.state === "ready").length,
-      due: nodes.filter((node) => node.state === "due").length,
-      total: nodes.length,
-    }),
-    [nodes],
-  );
+  const counts = useMemo(() => {
+    let canDo = 0;
+    let covered = 0;
+    let ready = 0;
+    let inProgress = 0;
+    let due = 0;
+    let skipped = 0;
+    let locked = 0;
+    for (const node of nodes) {
+      const progress = node.progress;
+      if (progress !== null && progress.skipped) {
+        skipped += 1;
+        continue;
+      }
+      switch (node.state) {
+        case "done":
+          canDo += 1;
+          break;
+        case "covered":
+          covered += 1;
+          break;
+        case "due":
+          due += 1;
+          break;
+        case "ready":
+          if (progress !== null && progress.met + progress.missed > 0) inProgress += 1;
+          else ready += 1;
+          break;
+        case "locked":
+          locked += 1;
+          break;
+      }
+    }
+    return { canDo, covered, ready, inProgress, due, skipped, locked, total: nodes.length };
+  }, [nodes]);
 
   const groups = useMemo(() => {
     const grouped = new Map<string, DagNode[]>();
@@ -734,10 +785,17 @@ function SkillSection({
         <div className="card">
           <div className="card-body stack">
             <div className="row">
-              <span className="pill pill-done">{counts.done} proven</span>
-              <span className="pill pill-covered">{counts.covered} covered</span>
-              <span className="pill pill-ready">{counts.ready} ready</span>
-              <span className="pill pill-due">{counts.due} due</span>
+              <span className="pill pill-done">{counts.canDo} you can do this now</span>
+              <span className="pill pill-covered">{counts.covered} done in a lesson</span>
+              <span className="pill pill-ready">{counts.ready} ready to learn</span>
+              {counts.inProgress > 0 && (
+                <span className="pill pill-ready">{counts.inProgress} in progress</span>
+              )}
+              <span className="pill pill-due">{counts.due} fading soon</span>
+              {counts.skipped > 0 && <span className="pill">{counts.skipped} skipped</span>}
+              {counts.locked > 0 && (
+                <span className="pill pill-locked">{counts.locked} locked</span>
+              )}
               <span className="pill">{counts.total} total</span>
             </div>
             <Legend />
@@ -759,7 +817,7 @@ function SkillSection({
                     data-level-rose={risen.has(node.id) ? "true" : undefined}
                     title={
                       node.state === "covered"
-                        ? "Done in a lesson, not yet checked from memory."
+                        ? "Done in a lesson, not checked yet."
                         : undefined
                     }
                     onClick={() => setSelectedId(node.id)}
@@ -784,15 +842,16 @@ function SkillSection({
             <p className="muted">{selectedNode.skill.can}</p>
             <div className="inspector-section">
               {selectedNode.state === "covered" && (
-                <span className="covered-badge">
-                  Covered: done in a lesson, not yet checked from memory
-                </span>
+                <span className="covered-badge">Done in a lesson, not checked yet</span>
               )}
               <div className="row">
+                <span className={`pill ${statePillClass(selectedNode.state)}`}>
+                  {skillStateLabel(selectedNode)}
+                </span>
                 <span className="pill">
                   Level {Math.max(0, Math.min(4, progress?.level ?? 0))} of 4
                 </span>
-                <span className="muted">{reviewLabel(progress?.due)}</span>
+                <span className="muted">{reviewLabel(progress?.due, todayIso)}</span>
               </div>
               <details className="skill-details" data-testid="skill-details">
                 <summary>Details</summary>
@@ -963,7 +1022,7 @@ function SkillSection({
                       setSelectedId(node.id);
                       inspectorRef.current?.scrollIntoView({
                         block: "nearest",
-                        behavior: "smooth",
+                        behavior: "auto",
                       });
                     }}
                     onKeyDown={(event) => {
@@ -972,7 +1031,7 @@ function SkillSection({
                         setSelectedId(node.id);
                         inspectorRef.current?.scrollIntoView({
                           block: "nearest",
-                          behavior: "smooth",
+                          behavior: "auto",
                         });
                       }
                     }}
@@ -987,15 +1046,7 @@ function SkillSection({
                       {label.text}
                     </text>
                     <text className="dag-node-meta" x={node.x + 14} y={node.y + 50}>
-                      {truncate(regionName(graph, node.skill.region), 24)}
-                    </text>
-                    <text
-                      className="dag-node-meta"
-                      x={node.x + node.width - 14}
-                      y={node.y + 28}
-                      textAnchor="end"
-                    >
-                      {masteryBadge(node)}
+                      {skillStateLabel(node)}
                     </text>
                   </g>
                 );

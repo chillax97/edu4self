@@ -56,8 +56,8 @@ export interface ProduceFormProps {
 
 const CONFIDENCE_OPTIONS: Array<{ value: Confidence; label: string }> = [
   { value: "guessed", label: "Guessed" },
-  { value: "shaky", label: "Shaky" },
-  { value: "solid", label: "Solid" },
+  { value: "shaky", label: "Unsure" },
+  { value: "solid", label: "Sure" },
 ];
 
 const HONOR_KINDS: ReadonlySet<TaskKind> = new Set(["probe", "checkpoint"]);

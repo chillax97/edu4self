@@ -12,7 +12,7 @@ const STUB_DELAY = 1500;
 
 const EXPECTED_HEADLINE = 'Welcome. Try the loop once with the example lesson.';
 const EXPECTED_BODY =
-  'Open the lesson on the Session page, read the lesson, then answer the questions from memory and press Check answer. When you want a real topic, open Author and choose New topic.';
+  'Open the lesson on the Today page, read the lesson, then answer the questions from memory and press Check answer. When you want a real topic, press Ask tutor and choose New topic.';
 const OLD_CONTROLS = [/Submit answers/i, /✦/, /\+ New topic/i, /Lesson 01/i];
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -365,7 +365,7 @@ const CHECKS = [
   { name: 'S4 1 coach note above the phase pills', needsBrowser: true, run: coachNoteToday },
   { name: 'S4 2 Hide keeps the note away until its date changes', needsBrowser: true, run: hiddenUntilDateChanges },
   { name: 'S4 3 a note older than yesterday is not shown', needsBrowser: true, run: oldNoteHidden },
-  { name: 'S4 4 template coach note uses the new lesson and Author wording', needsBrowser: false, run: templateCoachText },
+  { name: 'S4 4 template coach note uses the new lesson and tutor wording', needsBrowser: false, run: templateCoachText },
 ];
 
 async function main() {

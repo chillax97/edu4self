@@ -12,7 +12,7 @@ const NEXT_READY = 'hlw-probe-01';
 const SKILL_NAME = 'Storage and retrieval strength';
 const RECALL_QUESTION =
   "In your own words: what's the difference between retrieval strength and storage strength?";
-const STATUS_LINE = 'Not proven yet: ' + SKILL_NAME + '. It comes back in your next warm-up.';
+const STATUS_LINE = 'Not checked from memory yet: ' + SKILL_NAME + '. It comes back in your next warm-up.';
 const MISS_ANSWER = 'TRIGGER_MISS. Familiarity is the same thing as learning.';
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -270,7 +270,7 @@ async function moveOnOpensNextReady(browser, root, env) {
       await prompt.waitFor({ state: 'visible', timeout: 30000 });
       assert.equal(
         normalize(await prompt.innerText()),
-        'Not proven yet: ' + SKILL_NAME + '.',
+        'Not checked from memory yet: ' + SKILL_NAME + '.',
         'the failed panel must name the skill this lesson left unproven',
       );
       const moveOn = page.getByTestId('move-on');
@@ -289,7 +289,7 @@ async function moveOnOpensNextReady(browser, root, env) {
 
 const TEST_NAMES = [
   'R1.1 opens on the ready repair lesson, not the blocked one',
-  'R1.2 Session names the skills not proven yet',
+  'R1.2 Session names the skills not checked from memory yet',
   'R1.3 the warm-up asks the unproven skill',
   'R1.4 a failed grade offers Move on, which opens the next ready task',
 ];

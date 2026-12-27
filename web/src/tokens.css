@@ -50,7 +50,8 @@
   --page-width: 1180px;
   --inspector-width: 340px;
   --topbar-height: 64px;
-  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --speed: 160ms;
   --speed-exit: 120ms;
   --kind-lesson: #5b5bd6;
@@ -209,7 +210,6 @@ textarea {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -372,8 +372,8 @@ textarea {
   font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
-  transition: background var(--speed) var(--ease), border-color var(--speed) var(--ease),
-    transform var(--speed) var(--ease);
+  transition: background-color var(--speed) var(--ease-out), border-color var(--speed) var(--ease-out),
+    transform 140ms var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -382,8 +382,11 @@ textarea {
   }
 }
 
-.btn:active,
-.choice:active {
+.btn:active:not(:disabled),
+.choice:active,
+.timer-pill:active:not(:disabled),
+.skill-chip:active:not(:disabled),
+.seg-btn:active:not(:disabled) {
   transform: scale(0.97);
 }
 
@@ -621,7 +624,7 @@ textarea {
   background: var(--surface);
   color: var(--ink);
   font-size: var(--text-sm);
-  transition: border-color var(--speed) var(--ease), box-shadow var(--speed) var(--ease);
+  transition: border-color var(--speed) var(--ease-out);
 }
 
 .text-input:focus,
@@ -654,7 +657,7 @@ textarea {
   background: var(--surface);
   font-size: var(--text-sm);
   cursor: pointer;
-  transition: transform var(--speed) var(--ease);
+  transition: transform var(--speed) var(--ease-out);
 }
 
 .choice[data-selected="true"] {
@@ -829,13 +832,6 @@ textarea {
   display: block;
   margin: 0 auto;
   max-width: none;
-  transition: opacity 150ms var(--ease);
-}
-
-@starting-style {
-  .skill-dag {
-    opacity: 0;
-  }
 }
 
 .dag-edge {
@@ -857,7 +853,7 @@ textarea {
   fill: var(--surface);
   stroke: var(--border-strong);
   stroke-width: 1.5;
-  transition: stroke var(--speed) var(--ease), fill var(--speed) var(--ease);
+  transition: stroke var(--speed) var(--ease-out), fill var(--speed) var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1339,7 +1335,8 @@ textarea {
   color: var(--ink);
   font-size: var(--text-sm);
   cursor: pointer;
-  transition: border-color var(--speed) var(--ease), background var(--speed) var(--ease);
+  transition: border-color var(--speed) var(--ease-out), background-color var(--speed) var(--ease-out),
+    transform 140ms var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1662,14 +1659,13 @@ textarea {
   inset: 0;
   z-index: 90;
   background: rgba(28, 25, 23, 0.28);
-  backdrop-filter: blur(2px);
-  transition: opacity var(--speed) var(--ease);
+  transition: opacity 260ms var(--ease-drawer);
 }
 
 .drawer-backdrop[data-state="closed"] {
   opacity: 0;
   pointer-events: none;
-  transition-duration: var(--speed-exit);
+  transition: opacity 180ms var(--ease-out);
 }
 
 .drawer {
@@ -1684,14 +1680,14 @@ textarea {
   background: var(--surface);
   border-left: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
-  transition: transform var(--speed) var(--ease), opacity var(--speed) var(--ease);
+  transition: transform 260ms var(--ease-drawer), opacity 260ms var(--ease-drawer);
 }
 
 .drawer[data-state="closed"] {
   transform: translateX(24px);
   opacity: 0;
   pointer-events: none;
-  transition-duration: var(--speed-exit);
+  transition: transform 180ms var(--ease-out), opacity 180ms var(--ease-out);
 }
 
 @starting-style {
@@ -1783,6 +1779,7 @@ textarea {
   font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
+  transition: transform 140ms var(--ease-out);
 }
 
 .timer-pill[data-running="true"] {
@@ -1803,6 +1800,17 @@ textarea {
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: var(--shadow);
+  transform: scale(1);
+  opacity: 1;
+  transform-origin: top right;
+  transition: transform 150ms var(--ease-out), opacity 150ms var(--ease-out);
+}
+
+@starting-style {
+  .timer-popover {
+    transform: scale(0.96);
+    opacity: 0;
+  }
 }
 
 .timer-display {
@@ -2029,8 +2037,28 @@ textarea {
       transform: none;
     }
   }
-  .btn:active,
-  .choice:active {
+  .drawer,
+  .drawer[data-state="closed"],
+  .drawer-backdrop,
+  .drawer-backdrop[data-state="closed"],
+  .btn,
+  .choice,
+  .skill-chip,
+  .dag-node rect,
+  .text-input,
+  .textarea,
+  .select,
+  .timer-pill,
+  .timer-popover,
+  .seg-btn,
+  .progress-bar-fill {
+    transition: none;
+  }
+  .btn:active:not(:disabled),
+  .choice:active,
+  .timer-pill:active:not(:disabled),
+  .skill-chip:active:not(:disabled),
+  .seg-btn:active:not(:disabled) {
     transform: none;
   }
 }
@@ -2050,7 +2078,7 @@ textarea {
   transform-origin: left center;
   opacity: 0;
   pointer-events: none;
-  animation: level-rise 300ms var(--ease) both;
+  animation: level-rise 300ms var(--ease-out) both;
 }
 
 @keyframes level-rise {
@@ -2522,6 +2550,7 @@ button.drawer-backdrop {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition: transform 140ms var(--ease-out);
 }
 
 .seg-btn[aria-selected="true"] {

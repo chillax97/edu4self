@@ -215,7 +215,7 @@ def ui_facts(root):
             if name == "TopBar.tsx":
                 for m in re.finditer(r'label:\s*"([^"]+)"', text):
                     topbar.add(m.group(1))
-    topbar |= {"Focus", "Author", "Settings"} & labels
+    topbar |= {"Focus", "Ask tutor", "Settings"} & labels
     return {"labels": sorted(labels), "topbar": sorted(topbar)}
 
 

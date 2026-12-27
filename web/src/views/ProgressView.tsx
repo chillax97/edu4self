@@ -211,7 +211,7 @@ export function ProgressView({
               <NextCheckRow
                 key={`${item.topic}-${item.skill}`}
                 item={item}
-                topicTitle={data.state.topics.find((topic) => topic.id === item.topic)?.title ?? item.topic}
+                topicTitle={data.state.topics.find((topic) => topic.id === item.topic)?.title ?? "Your topic"}
                 question={findRecallForSkill(data, item.topic, item.skill)}
                 onCheckNow={onCheckNow}
               />

@@ -131,12 +131,12 @@ export function unlockedLine(names: string[]): string {
 }
 
 export function unprovenPrompt(names: string[]): string {
-  return names.length === 0 ? "" : `Not proven yet: ${names.join(", ")}.`;
+  return names.length === 0 ? "" : `Not checked from memory yet: ${names.join(", ")}.`;
 }
 
 export function unprovenStatus(names: string[]): string {
   if (names.length === 0) return "";
-  return `Not proven yet: ${nameList(names)}. It comes back in your next warm-up.`;
+  return `Not checked from memory yet: ${nameList(names)}. It comes back in your next warm-up.`;
 }
 
 export function waitingLine(title: string, skillName: string): string {
@@ -144,5 +144,5 @@ export function waitingLine(title: string, skillName: string): string {
 }
 
 export function notReadyLine(skillName: string): string {
-  return `This lesson builds on ${skillName}, which you haven't proven yet.`;
+  return `This lesson builds on ${skillName}, which isn't checked from memory yet.`;
 }

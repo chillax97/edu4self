@@ -487,9 +487,9 @@ export function SessionView({
   const needNames = needs.map((id) => ownerGraph?.skills[id]?.name ?? id);
   const notReadyText =
     needNames.length === 1
-      ? `This lesson builds on ${needNames[0]}, which you haven't proven yet.`
+      ? `This lesson builds on ${needNames[0]}, which isn't checked from memory yet.`
       : needNames.length > 1
-        ? `This lesson builds on ${needNames.join(", ")}, which you haven't proven yet.`
+        ? `This lesson builds on ${needNames.join(", ")}, which isn't checked from memory yet.`
         : "";
   const repairTask =
     needs.length > 0 && effectiveTask !== null
@@ -689,7 +689,7 @@ export function SessionView({
                 <span className="today-strip-sep" aria-hidden="true">
                   ·
                 </span>
-                <span className="today-strip-item">{dueCount} due for a check</span>
+                <span className="today-strip-item">{dueCount} fading soon</span>
               </>
             )}
             <span className="today-strip-sep" aria-hidden="true">
