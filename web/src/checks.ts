@@ -1,5 +1,3 @@
-import type { FadedCheck } from "./types";
-
 const MAX_EXPRESSION_LENGTH = 4096;
 
 function isDigit(ch: string): boolean {
@@ -275,70 +273,8 @@ export function safeEvalFormula(expr: string, vars: Record<string, number>): num
   return evalFormulaDetail(expr, vars).value;
 }
 
-function parseNumeric(raw: string): number | null {
-  const text = raw.trim();
-  if (text.length === 0) return null;
-  const value = Number(text);
-  return Number.isFinite(value) ? value : null;
-}
-
-function normalizeText(value: string): string {
-  return value.toLowerCase().replace(/\s+/g, " ").trim();
-}
-
 function formatNumber(value: number): string {
   return String(Number(value.toPrecision(12)));
-}
-
-export function checkFaded(
-  check: FadedCheck,
-  rawInput: string | number,
-): { ok: boolean; detail: string } {
-  switch (check.type) {
-    case "mcq": {
-      const index = typeof rawInput === "number" ? rawInput : parseNumeric(rawInput);
-      if (index === null || !Number.isInteger(index) || index < 0 || index >= check.options.length) {
-        return { ok: false, detail: "Choose one of the options." };
-      }
-      const ok = index === check.answer;
-      return {
-        ok,
-        detail: ok
-          ? `Correct — option ${check.answer + 1}.`
-          : `Not yet — the answer is option ${check.answer + 1}.`,
-      };
-    }
-    case "number": {
-      const got = typeof rawInput === "number" ? rawInput : parseNumeric(rawInput);
-      if (got === null || !Number.isFinite(got)) {
-        return { ok: false, detail: "Enter a number." };
-      }
-      const tolerance = Math.abs(check.tolerance ?? 0);
-      const ok = Math.abs(got - check.value) <= tolerance;
-      const expected =
-        tolerance > 0
-          ? `${formatNumber(check.value)} ± ${formatNumber(tolerance)}`
-          : formatNumber(check.value);
-      return {
-        ok,
-        detail: ok
-          ? `Correct — ${formatNumber(got)}.`
-          : `Not yet — expected ${expected}, got ${formatNumber(got)}.`,
-      };
-    }
-    case "short-text": {
-      const answer = normalizeText(String(rawInput));
-      const ok = answer.length > 0 && check.accept.some((item) => normalizeText(item) === answer);
-      return {
-        ok,
-        detail: ok ? "Correct." : `Not yet — try: ${check.accept[0] ?? ""}`,
-      };
-    }
-    default: {
-      const exhaustive: never = check;
-      return { ok: false, detail: `Unknown check: ${String(exhaustive)}` };
-    }
-  }
 }
 
 export function evalCalcExpr(expr: string): string | null {

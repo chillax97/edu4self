@@ -103,7 +103,6 @@ class TaughtAuditTest(unittest.TestCase):
         self.task_id = "t1"
         self.topic_path = "topic"
         self.write_state()
-        self.write_unit()
         self.write_key()
         self.write_lesson_page()
         self.write_glossary()
@@ -117,7 +116,11 @@ class TaughtAuditTest(unittest.TestCase):
             "label": self.task_id,
             "title": self.task_id,
             "href": "/vault/%s/lessons/0002-current.html" % self.topic_path,
-            "unit": "%s/units/%s.json" % (self.topic_path, self.task_id),
+            "submit": {
+                "type": "answers",
+                "fields": ["Warm-up question", "What is a tick in a trading pair?"],
+                "hints": [None, None],
+            },
         }
         write_json(os.path.join(self.vault, "_system", "state.json"), {
             "schema": 2,
@@ -126,20 +129,6 @@ class TaughtAuditTest(unittest.TestCase):
 
     def task(self):
         return read_json(os.path.join(self.vault, "_system", "state.json"))["topics"][0]["queue"][0]
-
-    def write_unit(self):
-        unit = {
-            "schema": 1,
-            "id": self.task_id,
-            "topic": "topic",
-            "title": "Task one",
-            "steps": [{
-                "kind": "produce",
-                "closed_book": True,
-                "questions": [{"n": 2, "prompt": "What is a tick in a trading pair?"}],
-            }],
-        }
-        write_json(os.path.join(self.vault, self.topic_path, "units", self.task_id + ".json"), unit)
 
     def write_key(self):
         text = (
@@ -243,16 +232,16 @@ class TaughtAuditTest(unittest.TestCase):
         write_text(os.path.join(self.vault, self.topic_path, "lessons", "0002-current.html"), text)
 
     def set_question(self, prompt):
-        path = os.path.join(self.vault, self.topic_path, "units", self.task_id + ".json")
-        unit = read_json(path)
-        unit["steps"][0]["questions"][0]["prompt"] = prompt
-        write_json(path, unit)
+        path = os.path.join(self.vault, "_system", "state.json")
+        state = read_json(path)
+        state["topics"][0]["queue"][0]["submit"]["fields"][1] = prompt
+        write_json(path, state)
 
     def set_hint(self, hint):
-        path = os.path.join(self.vault, self.topic_path, "units", self.task_id + ".json")
-        unit = read_json(path)
-        unit["steps"][0]["questions"][0]["hint"] = hint
-        write_json(path, unit)
+        path = os.path.join(self.vault, "_system", "state.json")
+        state = read_json(path)
+        state["topics"][0]["queue"][0]["submit"]["hints"][1] = hint
+        write_json(path, state)
 
     def set_href(self, href):
         path = os.path.join(self.vault, "_system", "state.json")

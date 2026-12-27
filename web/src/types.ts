@@ -25,83 +25,6 @@ export type LlmProvider = "claude" | "codex" | "gemini" | "api";
 
 export type ProviderName = "auto" | LlmProvider;
 
-export interface FormulaParam {
-  name: string;
-  label: string;
-  min: number;
-  max: number;
-  step: number;
-  value: number;
-}
-
-export interface CodeTraceStep {
-  line: number;
-  note: string;
-  state?: Record<string, unknown>;
-}
-
-export type ExplainVisual =
-  | {
-      kind: "formula-explorer";
-      formula: string;
-      params: FormulaParam[];
-      unit?: string;
-      caption?: string;
-    }
-  | { kind: "diagram-svg"; svg: string; caption?: string }
-  | {
-      kind: "code-trace";
-      code: string;
-      steps: CodeTraceStep[];
-      language?: string;
-      caption?: string;
-    };
-
-export type FadedCheck =
-  | { type: "mcq"; options: string[]; answer: number }
-  | { type: "number"; value: number; tolerance?: number }
-  | { type: "short-text"; accept: string[] };
-
-export interface ProduceQuestion {
-  n: number;
-  prompt: string;
-  hint?: string;
-}
-
-export type UnitStep =
-  | { kind: "predict"; prompt: string; reveal: string; title?: string }
-  | { kind: "explain"; heading: string; body: string; visual?: ExplainVisual }
-  | { kind: "worked"; prompt: string; steps: string[]; title?: string }
-  | {
-      kind: "faded";
-      prompt: string;
-      ask: string;
-      check: FadedCheck;
-      explain: string;
-      given?: string[];
-      title?: string;
-    }
-  | {
-      kind: "produce";
-      closed_book: boolean;
-      calculator?: boolean;
-      intro?: string;
-      questions?: ProduceQuestion[];
-      exercise?: string;
-    };
-
-export interface UnitPayload {
-  schema: 1;
-  id: string;
-  topic: string;
-  title: string;
-  skills?: string[];
-  skill?: string;
-  minutes?: number;
-  sources?: string[];
-  steps: UnitStep[];
-}
-
 export interface SubmitSpec {
   type: "answers" | "done";
   intro?: string;
@@ -109,34 +32,22 @@ export interface SubmitSpec {
   hints?: Array<string | null>;
 }
 
-export type UnitResponse =
-  | {
-      mode: "unit";
-      topic: string;
-      task: string;
-      unit: UnitPayload;
-      submit: SubmitSpec | null;
-      exercise: string | null;
-      calculator: boolean;
-      kind: TaskKind;
-    }
-  | {
-      mode: "legacy";
-      topic: string;
-      task: string;
-      kind: TaskKind;
-      title: string;
-      label: string;
-      why: string;
-      effort: string;
-      rules: string;
-      href: string | null;
-      embed_href: string | null;
-      content_type: ContentType;
-      submit: SubmitSpec | null;
-      exercise: string | null;
-      calculator: boolean;
-    };
+export interface UnitResponse {
+  topic: string;
+  task: string;
+  kind: TaskKind;
+  title: string;
+  label: string;
+  why: string;
+  effort: string;
+  rules: string;
+  href: string | null;
+  embed_href: string | null;
+  content_type: ContentType;
+  submit: SubmitSpec | null;
+  exercise: string | null;
+  calculator: boolean;
+}
 
 export interface Gate {
   level: "RED" | "AMBER" | "GREEN";
@@ -168,7 +79,7 @@ export interface QueueTask {
   title: string;
   why?: string;
   href?: string;
-  unit?: string;
+  skills?: string[];
   effort?: string;
   rules?: string;
   unlock?: string;

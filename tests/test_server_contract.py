@@ -262,9 +262,11 @@ class ServerContractTest(VaultServerTest):
     def test_get_unit(self):
         code, d, _ = self.req("GET", "/api/unit?task=hlw-lesson-01")
         self.assertEqual(code, 200)
-        self.assertEqual(set(d), {"mode", "topic", "task", "unit", "submit", "exercise",
-                                  "calculator", "kind"})
-        self.assertEqual(d["mode"], "unit")
+        self.assertEqual(set(d), {"topic", "task", "kind", "title", "label", "why", "effort",
+                                  "rules", "href", "embed_href", "content_type", "submit",
+                                  "exercise", "calculator"})
+        self.assertEqual(d["title"], "Retrieval beats rereading")
+        self.assertEqual(d["content_type"], "html")
         code, bad, _ = self.req("GET", "/api/unit")
         self.assertEqual(code, 400)
         self.assertEqual(set(bad), {"error"})

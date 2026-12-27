@@ -102,22 +102,6 @@ def _task_and_state(vault, task_id):
     return state, grader._find_task(state, task_id)
 
 
-def _unit_question(vault, task, n):
-    if not isinstance(task, dict) or not isinstance(task.get("unit"), str):
-        return None
-    try:
-        unit = content.load_unit(vault, task["unit"])
-    except (content.ContentError, OSError):
-        return None
-    for step in unit.get("steps") or []:
-        if not isinstance(step, dict) or step.get("kind") != "produce":
-            continue
-        for question in step.get("questions") or []:
-            if isinstance(question, dict) and question.get("n") == n:
-                return question
-    return None
-
-
 def _submit_list(task, name):
     submit = task.get("submit") if isinstance(task, dict) else None
     values = submit.get(name) if isinstance(submit, dict) else None
@@ -125,9 +109,6 @@ def _submit_list(task, name):
 
 
 def _question_label(vault, task, n):
-    question = _unit_question(vault, task, n)
-    if question is not None and isinstance(question.get("prompt"), str) and question["prompt"].strip():
-        return question["prompt"].strip()
     fields = _submit_list(task, "fields")
     if 0 < n <= len(fields) and isinstance(fields[n - 1], str) and fields[n - 1].strip():
         return fields[n - 1].strip()
@@ -137,26 +118,10 @@ def _question_label(vault, task, n):
 def question_numbers(vault, task):
     if not isinstance(task, dict):
         return set()
-    if isinstance(task.get("unit"), str):
-        try:
-            unit = content.load_unit(vault, task["unit"])
-        except (content.ContentError, OSError):
-            return set()
-        numbers = set()
-        for step in unit.get("steps") or []:
-            if not isinstance(step, dict) or step.get("kind") != "produce":
-                continue
-            for question in step.get("questions") or []:
-                if isinstance(question, dict) and type(question.get("n")) is int:
-                    numbers.add(question["n"])
-        return numbers
     return set(range(1, len(_submit_list(task, "fields")) + 1))
 
 
 def _static_hint(vault, task, n):
-    question = _unit_question(vault, task, n)
-    if question is not None and isinstance(question.get("hint"), str) and question["hint"].strip():
-        return question["hint"].strip()
     hints = _submit_list(task, "hints")
     if 0 < n <= len(hints) and isinstance(hints[n - 1], str) and hints[n - 1].strip():
         return hints[n - 1].strip()

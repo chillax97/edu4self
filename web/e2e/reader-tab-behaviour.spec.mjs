@@ -76,17 +76,6 @@ function lessonFrom(vault) {
   throw new Error('the example vault must hold the lesson at ' + LESSON_HREF);
 }
 
-function dropUnit(vault) {
-  const statePath = path.join(vault, '_system', 'state.json');
-  const state = readState(vault);
-  for (const topic of state.topics || []) {
-    for (const task of topic.queue || []) {
-      if (task.href === LESSON_HREF) delete task.unit;
-    }
-  }
-  fs.writeFileSync(statePath, JSON.stringify(state, null, 1));
-}
-
 function expectedEmbed(lesson) {
   return lesson.href + (lesson.href.includes('?') ? '&' : '?') + 'embed=1';
 }
@@ -283,8 +272,7 @@ async function main() {
     const vault = path.join(root, 'vault');
     const port = await freePort();
     initVault(vault, port, env, { name: 'Kim' });
-    dropUnit(vault);
-    lesson = lessonFrom(vault);
+      lesson = lessonFrom(vault);
     server = await startServer(vault, port, env);
     browser = await launchBrowser();
   } catch (error) {

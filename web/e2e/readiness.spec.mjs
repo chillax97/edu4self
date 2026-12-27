@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { freePort, initVault, launchBrowser, run, startServer, stopServer } from './harness.mjs';
+import { freePort, initVault, launchBrowser, openAnswerForm, run, startServer, stopServer } from './harness.mjs';
 
 const VIEWPORT = { width: 1440, height: 900 };
 const TOPIC = 'how-learning-works';
@@ -11,7 +11,7 @@ const BLOCKED = 'hlw-lesson-02';
 const NEXT_READY = 'hlw-probe-01';
 const SKILL_NAME = 'Storage and retrieval strength';
 const RECALL_QUESTION =
-  'In your own words, what is the difference between retrieval strength and storage strength?';
+  "In your own words: what's the difference between retrieval strength and storage strength?";
 const STATUS_LINE = 'Not proven yet: ' + SKILL_NAME + '. It comes back in your next warm-up.';
 const MISS_ANSWER = 'TRIGGER_MISS. Familiarity is the same thing as learning.';
 
@@ -131,32 +131,16 @@ function seedReadiness(vault) {
     label: 'Lesson 02',
     title: 'Spacing that sticks',
     why: 'Builds on what lesson 01 taught.',
-    unit: TOPIC + '/units/' + BLOCKED + '.json',
+    href: '/vault/' + TOPIC + '/lessons/0002-spacing.html',
+    skills: ['rereading-familiarity'],
     effort: '10 min',
     submit: { type: 'answers', intro: 'Answer from memory.', fields: ['1. Why does spacing beat cramming?'] },
   });
   fs.writeFileSync(statePath, JSON.stringify(state, null, 1) + '\n');
 
   writeFile(
-    path.join(vault, TOPIC, 'units', BLOCKED + '.json'),
-    JSON.stringify(
-      {
-        schema: 1,
-        id: BLOCKED,
-        topic: TOPIC,
-        title: 'Spacing that sticks',
-        skills: ['rereading-familiarity'],
-        steps: [
-          {
-            kind: 'produce',
-            closed_book: true,
-            questions: [{ n: 1, prompt: 'Why does spacing beat cramming?' }],
-          },
-        ],
-      },
-      null,
-      1,
-    ) + '\n',
+    path.join(vault, TOPIC, 'lessons', '0002-spacing.html'),
+    '<!doctype html><html><body><p>Spacing beats cramming.</p></body></html>\n',
   );
   writeFile(
     path.join(system, 'keys', TOPIC, BLOCKED + '.md'),
@@ -219,53 +203,17 @@ async function withPage(browser, server, fn) {
 async function openRepairLesson(page) {
   const rail = page.getByTestId('rail-unit');
   await rail.click();
-  const predict = page.getByTestId('step-predict');
-  await predict.waitFor({ state: 'visible', timeout: 20000 });
-  const text = normalize(await predict.textContent());
+  const frame = page.getByTestId('legacy-iframe');
+  await frame.waitFor({ state: 'visible', timeout: 20000 });
+  const src = String(await frame.getAttribute('src'));
   assert.ok(
-    text.includes('You read a chapter twice'),
-    'the repair lesson (lesson 01) must open, not the blocked one; got ' + text.slice(0, 300),
+    src.includes('0001-retrieval-beats-rereading.html'),
+    'the repair lesson (lesson 01) must open, not the blocked one; got ' + src,
   );
 }
 
-async function next(page) {
-  const button = page.getByTestId('step-next');
-  await button.waitFor({ state: 'visible', timeout: 15000 });
-  const worked = page.getByTestId('worked-next');
-  while (await worked.count()) await worked.click();
-  await waitUntil(() => button.isEnabled(), 5000, 100, 'next button to enable');
-  await button.click();
-}
-
 async function walkToProduce(page) {
-  await openRepairLesson(page);
-  const reveal = page.getByTestId('predict-reveal');
-  await reveal.waitFor({ state: 'visible', timeout: 15000 });
-  await page.getByTestId('predict-input').fill('I expect the second reading to help only a little.');
-  await waitUntil(() => reveal.isEnabled(), 10000, 100, 'predict reveal to enable');
-  await reveal.click();
-  await next(page);
-  await page.getByTestId('step-explain').waitFor({ state: 'visible', timeout: 15000 });
-  await next(page);
-  await page.getByTestId('step-worked').waitFor({ state: 'visible', timeout: 15000 });
-  await next(page);
-  await page.getByTestId('step-faded').waitFor({ state: 'visible', timeout: 15000 });
-  const radios = page.locator('[data-testid="step-faded"] input[type="radio"]');
-  if (await radios.count()) {
-    await radios.first().check({ timeout: 3000 }).catch(() => {});
-  } else {
-    const numbers = page.locator('[data-testid="step-faded"] input[type="number"]');
-    if (await numbers.count()) {
-      await numbers.first().fill('0');
-    } else {
-      const texts = page.locator('[data-testid="step-faded"] input[type="text"], [data-testid="step-faded"] textarea');
-      if (await texts.count()) await texts.first().fill('Retrieval strength fell.');
-    }
-  }
-  await page.getByTestId('faded-check-btn').click();
-  await delay(300);
-  await next(page);
-  await page.getByTestId('step-produce').waitFor({ state: 'visible', timeout: 15000 });
+  await openAnswerForm(page);
 }
 
 async function submitMiss(page) {

@@ -39,15 +39,6 @@ def unit_payload(vault, state, task_id):
     if task_id in held:
         return 409, {"error": "This lesson didn't pass its checks. Ask your tutor to fix it.",
                      "problems": held[task_id]}
-    rel = task.get("unit")
-    if "unit" in task and rel is not None:
-        try:
-            unit = content.load_unit(vault.root, rel)
-        except content.ContentError as exc:
-            return 422, {"error": "invalid unit", "reasons": exc.problems}
-        return 200, {"mode": "unit", "topic": topic.get("id"), "task": task_id, "unit": unit,
-                     "submit": task.get("submit"), "exercise": task.get("exercise"),
-                     "calculator": task.get("calculator") is True, "kind": task.get("kind")}
     href = task.get("href") if isinstance(task.get("href"), str) else None
     if href and href.endswith((".html", ".htm")):
         content_type = "html"
@@ -57,7 +48,7 @@ def unit_payload(vault, state, task_id):
         content_type = "none"
     embed_href = href + ("&" if "?" in href else "?") + "embed=1" \
         if content_type in ("html", "markdown") else None
-    return 200, {"mode": "legacy", "topic": topic.get("id"), "task": task_id, "kind": task.get("kind"),
+    return 200, {"topic": topic.get("id"), "task": task_id, "kind": task.get("kind"),
                  "title": task.get("title"), "label": task.get("label") or "", "why": task.get("why") or "",
                  "effort": task.get("effort") or "", "rules": task.get("rules") or "", "href": href,
                  "embed_href": embed_href, "content_type": content_type, "submit": task.get("submit"),
@@ -125,17 +116,6 @@ def keys_and_graphs(vault):
     return paths
 
 
-def unit_paths(vault):
-    paths = []
-    for topic in read_state_safe(vault).get("topics") or []:
-        if not isinstance(topic, dict):
-            continue
-        for task in topic.get("queue") or []:
-            if isinstance(task, dict) and isinstance(task.get("unit"), str):
-                paths.append(os.path.join(vault.root, task["unit"]))
-    return paths
-
-
 def change_stamp_paths(vault):
     paths = [vault.state, vault.inbox, vault.blocks, vault.config, vault.grades, vault.grading,
              os.path.join(vault.system, "disputes.json"),
@@ -151,7 +131,7 @@ def change_stamp_paths(vault):
         paths += [os.path.join(gate, name) for name in sorted(os.listdir(gate))]
     except OSError:
         pass
-    return paths + keys_and_graphs(vault) + unit_paths(vault)
+    return paths + keys_and_graphs(vault)
 
 
 def progress_stamp(vault):
@@ -253,25 +233,9 @@ def build_graphs(vault, state, loaded):
                 continue
             task_id = task["id"]
             task_skill_ids = []
-            for skill_id in content.task_skills(tc, task_id):
+            for skill_id in content.task_skills(tc, task_id, task):
                 if skill_id in active and skill_id not in task_skill_ids:
                     task_skill_ids.append(skill_id)
-            unit_rel = task.get("unit")
-            if isinstance(unit_rel, str):
-                try:
-                    unit = content.load_unit(vault.root, unit_rel)
-                except (content.ContentError, OSError):
-                    unit = {}
-                unit_skills = unit.get("skills")
-                if isinstance(unit_skills, list):
-                    for skill_id in unit_skills:
-                        if isinstance(skill_id, str) and skill_id in active \
-                                and skill_id not in task_skill_ids:
-                            task_skill_ids.append(skill_id)
-                single_skill = unit.get("skill")
-                if isinstance(single_skill, str) and single_skill in active \
-                        and single_skill not in task_skill_ids:
-                    task_skill_ids.append(single_skill)
             for skill_id in task_skill_ids:
                 ids = skill_tasks.setdefault(skill_id, [])
                 if task_id not in ids:

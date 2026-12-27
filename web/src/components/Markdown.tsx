@@ -1,10 +1,8 @@
 import { renderToString } from "katex";
-import { Fragment } from "react";
 import type { ReactElement, ReactNode } from "react";
 export interface MarkdownProps {
   text: string;
   className?: string;
-  blockExtras?: (index: number) => ReactNode;
 }
 function renderMath(expression: string, display: boolean, key: string): ReactElement | null {
   const trimmed = expression.trim();
@@ -257,18 +255,7 @@ function renderBlocks(text: string): ReactElement[] {
   return blocks;
 }
 
-export function Markdown({ text, className, blockExtras }: MarkdownProps): ReactElement {
+export function Markdown({ text, className }: MarkdownProps): ReactElement {
   const blocks = renderBlocks(text);
-  return (
-    <div className={className ?? "step-body"}>
-      {blockExtras === undefined
-        ? blocks
-        : blocks.map((block, index) => (
-            <Fragment key={block.key ?? `block-${index}`}>
-              {block}
-              {blockExtras(index)}
-            </Fragment>
-          ))}
-    </div>
-  );
+  return <div className={className ?? "step-body"}>{blocks}</div>;
 }

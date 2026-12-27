@@ -183,6 +183,44 @@ export function initVault(vault, port, env, options = {}) {
   }
 }
 
+export async function openAnswerForm(page) {
+  const form = page.getByTestId('step-produce');
+  const isVisible = async () => (await form.count()) > 0 && form.first().isVisible().catch(() => false);
+  if (await isVisible()) return form;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const rail = page.getByTestId('rail-unit');
+    if ((await rail.count()) > 0 && (await rail.getAttribute('aria-selected').catch(() => null)) !== 'true') {
+      await rail.click().catch(() => {});
+    }
+    try {
+      const ready = page.getByTestId('legacy-ready-btn');
+      await ready.waitFor({ state: 'visible', timeout: 6000 });
+      await ready.click();
+    } catch {
+      void 0;
+    }
+    try {
+      await form.waitFor({ state: 'visible', timeout: 6000 });
+      return form;
+    } catch {
+      void 0;
+    }
+  }
+  await page.getByTestId('nav-topics').click();
+  await page.getByTestId('topics-view').waitFor({ state: 'visible', timeout: 20000 });
+  const start = page.locator('[data-testid="topics-view"] button').filter({ hasText: /start|open|begin|continue/i }).first();
+  if ((await start.count()) > 0) await start.click().catch(() => {});
+  const session = page.getByTestId('nav-session');
+  if ((await session.count()) > 0) await session.click().catch(() => {});
+  const rail = page.getByTestId('rail-unit');
+  if ((await rail.count()) > 0) await rail.click().catch(() => {});
+  const ready = page.getByTestId('legacy-ready-btn');
+  await ready.waitFor({ state: 'visible', timeout: 20000 });
+  await ready.click();
+  await form.waitFor({ state: 'visible', timeout: 20000 });
+  return form;
+}
+
 export async function startServer(vault, port, env) {
   const child = spawn(PYTHON, ['edu4self', 'serve', '--vault', vault, '--port', String(port)], {
     cwd: REPO,

@@ -82,29 +82,24 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    it both ways.
 8. **Put it on the dashboard.** Add the task to the topic's `queue` in `_system/state.json`
    (PROTOCOL.md section 3): `id` like `<topic>-lesson-05`, `kind: "lesson"`, `label`, `title`, a
-   one-line `why`, `href: "/vault/<topic>/lessons/<file>"`, `effort` (minutes and exercises) and
-   `submit: {type: "answers", intro: "Close the lesson first and answer from memory. Short is fine.",
-   fields: [...], hints: [...]}` with one field per exercise: its number, then the page's question word
-   for word (`"2. <the whole item>"`). Never shorten or reword it. The page is closed while the learner
-   answers, so the form is the only place they can read the question. `hints` has one "What this asks"
-   hint per field, at most 600 characters: it defines the terms the question uses, says in plain words
-   what is being asked, and names the lesson section it builds on. It never states a required point or
-   the answer, and never lists the kinds of answer the key lists. Give each produce question in the
-   unit the same text as `hint`. Add `exercise` for a checker
-   folder, `calculator: true` only when the rules allow one.
-   Also write the typed unit at `<topic>/units/<task-id>.json` and point the task at it with `unit`.
-   It has `schema: 1`, `id` (the task id), `topic`, `title`, `skills`, optional `minutes`/`sources`,
-   and `steps` of five kinds: `predict` (`prompt`, `reveal`), `explain` (`heading`, `body`, optional
-   `visual` of kind `formula-explorer`, `diagram-svg` or `code-trace`), `worked` (`prompt`, `steps`),
-   `faded` (`prompt`, `ask`, `explain`, and a `check` of type `mcq`, `number` or `short-text` for
-   instant local feedback), and `produce` with `closed_book: true` and `questions` numbered to match
-   the answer key's sections (or an `exercise`). It is `todo` if it's the learner's next
-   unit, otherwise `locked` with an `unlock` line. Never `done`: the engine marks it done when a grade
-   passes. Choose `skills` from what the lesson teaches, before you write the exercises, never from
-   the key: every skill there gets a key section, and every section names one of them or `none`.
+   one-line `why`, `href: "/vault/<topic>/lessons/<file>"`, `effort` (minutes and exercises),
+   `skills` (the skill ids from `graph.json` the lesson teaches) and `submit: {type: "answers", intro:
+   "Close the lesson first and answer from memory. Short is fine.", fields: [...], hints: [...]}`
+   with one field per exercise: its number, then the page's question word for word (`"2. <the whole
+   item>"`). Never shorten or reword it. The page is closed while the learner answers, so the form is
+   the only place they can read the question. `hints` has one "What this asks" hint per field, at most
+   600 characters: it defines the terms the question uses, says in plain words what is being asked,
+   and names the lesson section it builds on. It never states a required point or the answer, and never
+   lists the kinds of answer the key lists. Add `exercise` for a checker folder, `calculator: true`
+   only when the rules allow one. The HTML page is the only lesson format; a `step-trace` figure is the
+   only optional interactive part. It is `todo` if it's the
+   learner's next unit, otherwise `locked` with an `unlock` line. Never `done`: the engine marks it
+   done when a grade passes. Choose `skills` from what the lesson teaches, before you write the
+   exercises, never from the key: every skill there gets a key section, and every section names one of
+   them or `none`.
 9. **Check that the exam measures the lesson.** Start a separate checker agent: in Claude Code use the
    Agent tool. When no separate agent tool exists, play the checker from the lesson and key only, in a
-   fresh pass. Give it the lesson page, the unit's `skills`, the exercises and the key, never your
+   fresh pass. Give it the lesson page, the task's `skills`, the exercises and the key, never your
    reasoning for them. It answers `{approved,
    coverage per skill, out_of_lesson: [question numbers with the quoted untaught thing], requests}`.
    Tell the writer and the checker the loop has at most 6 rounds. Revise the questions and the key

@@ -570,22 +570,15 @@ class GateTest(VaultCase):
 
 
 class GraderTextTest(VaultCase):
-    def test_a_unit_task_also_reads_its_page_traces(self):
+    def test_an_html_task_reads_its_page_text_and_traces(self):
         import grader
         self.write_page(kv_trace())
         task = self.write_task()
-        unit = os.path.join(self.vault, self.page_rel.replace("lessons/0002-traces.html",
-                                                              "units/trace-task-01.json"))
-        os.makedirs(os.path.dirname(unit), exist_ok=True)
-        with open(unit, "w", encoding="utf-8") as fh:
-            json.dump({"schema": 1, "id": task["id"], "topic": self.topic["id"],
-                       "title": "Traces", "skills": ["trace-skill"],
-                       "steps": [{"kind": "explain", "heading": "H", "body": "Unit words."}]}, fh)
-        task["unit"] = os.path.relpath(unit, self.vault)
         text = grader._lesson_text(self.vault, task)
-        self.assertIn("Unit words.", text)
+        self.assertIn("Before the figure.", text)
         self.assertIn("Word 4 arrives.", text)
-
+        predict = next(step["predict"] for step in kv_trace()["steps"] if step.get("predict"))
+        self.assertIn(predict["ask"], text)
 
 if __name__ == "__main__":
     unittest.main()

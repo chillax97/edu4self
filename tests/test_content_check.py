@@ -171,14 +171,9 @@ class ContentCheckTest(unittest.TestCase):
             }
             write_text(key_path, set_section_skills(text, skill_map))
         for task in state["topics"][0].get("queue") or []:
-            rel = task.get("unit")
-            if isinstance(rel, str):
-                upath = os.path.join(vault, rel)
-                if os.path.isfile(upath):
-                    unit = read_json(upath)
-                    unit["skills"] = ["skill-alpha"]
-                    unit.pop("skill", None)
-                    write_json(upath, unit)
+            if "skills" in task:
+                task["skills"] = ["skill-alpha"]
+        write_json(state_path, state)
         return vault, state_path, state, topic_id, topic_path, graph_path, graph, key_files
 
     def test_fresh_init_vault_passes(self):

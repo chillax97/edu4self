@@ -1,9 +1,5 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { checkFaded, evalCalcExpr, evalFormulaDetail, safeEvalFormula } from "./checks";
-import { FormulaExplorer } from "./components/FormulaExplorer";
-import type { FadedCheck } from "./types";
+import { evalCalcExpr, evalFormulaDetail, safeEvalFormula } from "./checks";
 
 describe("safeEvalFormula", () => {
   it("respects operator precedence", () => {
@@ -218,87 +214,6 @@ describe("evalCalcExpr", () => {
   });
 });
 
-describe("checkFaded", () => {
-  const mcq: FadedCheck = {
-    type: "mcq",
-    options: ["Rereading", "Retrieval practice", "Highlighting"],
-    answer: 1,
-  };
-
-  it("accepts the right mcq index as string or number", () => {
-    expect(checkFaded(mcq, "1").ok).toBe(true);
-    expect(checkFaded(mcq, 1).ok).toBe(true);
-    expect(checkFaded(mcq, " 1 ").ok).toBe(true);
-  });
-
-  it("rejects wrong, out-of-range and malformed mcq input", () => {
-    expect(checkFaded(mcq, "0").ok).toBe(false);
-    expect(checkFaded(mcq, "2").ok).toBe(false);
-    expect(checkFaded(mcq, "3").ok).toBe(false);
-    expect(checkFaded(mcq, "-1").ok).toBe(false);
-    expect(checkFaded(mcq, "1.5").ok).toBe(false);
-    expect(checkFaded(mcq, "retrieval").ok).toBe(false);
-    expect(checkFaded(mcq, "").ok).toBe(false);
-  });
-
-  it("explains the mcq answer", () => {
-    expect(checkFaded(mcq, "1").detail).toContain("option 2");
-    expect(checkFaded(mcq, "0").detail).toContain("option 2");
-  });
-
-  it("matches an exact number", () => {
-    const exact: FadedCheck = { type: "number", value: 42 };
-    expect(checkFaded(exact, "42").ok).toBe(true);
-    expect(checkFaded(exact, 42).ok).toBe(true);
-    expect(checkFaded(exact, "42.0001").ok).toBe(false);
-    expect(checkFaded(exact, "-42").ok).toBe(false);
-  });
-
-  it("matches a number within tolerance", () => {
-    const close: FadedCheck = { type: "number", value: 9.81, tolerance: 0.05 };
-    expect(checkFaded(close, "9.81").ok).toBe(true);
-    expect(checkFaded(close, "9.85").ok).toBe(true);
-    expect(checkFaded(close, "9.77").ok).toBe(true);
-    expect(checkFaded(close, "9.9").ok).toBe(false);
-    expect(checkFaded(close, "9.7").ok).toBe(false);
-  });
-
-  it("rejects empty and non-numeric number input", () => {
-    const exact: FadedCheck = { type: "number", value: 5 };
-    expect(checkFaded(exact, "").ok).toBe(false);
-    expect(checkFaded(exact, "   ").ok).toBe(false);
-    expect(checkFaded(exact, "five").ok).toBe(false);
-    expect(checkFaded(exact, "5 apples").ok).toBe(false);
-    expect(checkFaded(exact, Number.NaN).ok).toBe(false);
-    expect(checkFaded(exact, "").detail).toContain("number");
-  });
-
-  it("normalizes short text before matching", () => {
-    const text: FadedCheck = {
-      type: "short-text",
-      accept: ["Retrieval practice", "Active recall"],
-    };
-    expect(checkFaded(text, "retrieval practice").ok).toBe(true);
-    expect(checkFaded(text, "  RETRIEVAL   PRACTICE  ").ok).toBe(true);
-    expect(checkFaded(text, "Active\nrecall").ok).toBe(true);
-    expect(checkFaded(text, "rereading").ok).toBe(false);
-    expect(checkFaded(text, "retrieval").ok).toBe(false);
-    expect(checkFaded(text, "").ok).toBe(false);
-    expect(checkFaded(text, "   ").ok).toBe(false);
-  });
-
-  it("always returns a detail message", () => {
-    const checks: FadedCheck[] = [
-      mcq,
-      { type: "number", value: 1 },
-      { type: "short-text", accept: ["yes"] },
-    ];
-    for (const check of checks) {
-      expect(checkFaded(check, "nope").detail.length).toBeGreaterThan(0);
-    }
-  });
-});
-
 describe("a formula written as an equation", () => {
   it("evaluates the right-hand side and still evaluates a bare expression", () => {
     expect(safeEvalFormula("2 + 3 * 4", {})).toBe(14);
@@ -306,14 +221,5 @@ describe("a formula written as an equation", () => {
     expect(safeEvalFormula("R(t) = 7", {})).toBe(7);
     expect(safeEvalFormula("y = x * 2", { x: 3 })).toBe(6);
     expect(safeEvalFormula("x = 5", { x: 99 })).toBe(5);
-  });
-});
-
-describe("FormulaExplorer", () => {
-  it("shows an em dash and a short reason when the formula cannot be evaluated", () => {
-    const html = renderToStaticMarkup(createElement(FormulaExplorer, { formula: "foo + 1", params: [] }));
-    expect(html).toContain("—");
-    expect(html).toContain('data-testid="formula-error"');
-    expect(html).toContain("Unknown name: foo");
   });
 });

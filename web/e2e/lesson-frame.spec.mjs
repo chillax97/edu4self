@@ -89,7 +89,6 @@ function prepareVault(vault) {
   assert.ok(topic, 'the example vault must hold one topic');
   const lesson = (topic.queue || []).find((task) => task.id === 'hlw-lesson-01');
   assert.ok(lesson, 'the example vault must hold hlw-lesson-01');
-  delete lesson.unit;
   fs.writeFileSync(statePath, JSON.stringify(state, null, 1));
 
   const graphPath = path.join(vault, 'how-learning-works', 'graph.json');

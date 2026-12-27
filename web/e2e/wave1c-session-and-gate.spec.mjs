@@ -122,7 +122,7 @@ async function wrapupThenLessonFromTopics(browser, root, env) {
       await page.getByTestId('session-topic').waitFor({ state: 'visible', timeout: 20000 });
       await waitFor(() => tabSelected(page, 'rail-unit'), 'Active Unit to be the open tab');
       assert.equal(await tabSelected(page, 'rail-wrapup'), false, 'opening a lesson must leave Wrap-up behind');
-      await page.getByTestId('step-predict').waitFor({ state: 'visible', timeout: 20000 });
+      await page.getByTestId('legacy-ready-btn').waitFor({ state: 'visible', timeout: 20000 });
     });
   });
 }
@@ -142,7 +142,7 @@ async function errorGateUncheckedAndStartable(browser, root, env) {
       assert.equal(response.status, 200, 'an unchecked lesson unit must answer 200, not 409');
       await start.click();
       await page.getByTestId('session-topic').waitFor({ state: 'visible', timeout: 20000 });
-      await page.getByTestId('step-predict').waitFor({ state: 'visible', timeout: 20000 });
+      await page.getByTestId('legacy-ready-btn').waitFor({ state: 'visible', timeout: 20000 });
     });
   });
 }

@@ -60,19 +60,6 @@ function reasonOf(error) {
   return message.replace(/\s+/g, ' ').slice(0, 2000);
 }
 
-function dropUnit(vault) {
-  const statePath = path.join(vault, '_system', 'state.json');
-  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-  for (const topic of state.topics || []) {
-    for (const task of topic.queue || []) {
-      if (task.href === '/vault/how-learning-works/lessons/0001-retrieval-beats-rereading.html') {
-        delete task.unit;
-      }
-    }
-  }
-  fs.writeFileSync(statePath, JSON.stringify(state, null, 1));
-}
-
 async function withPage(browser, server, fn) {
   const context = await browser.newContext({ viewport: VIEWPORT });
   try {
@@ -217,8 +204,7 @@ async function main() {
     const vault = path.join(root, 'vault');
     const port = await freePort();
     initVault(vault, port, env, { name: 'Kim' });
-    dropUnit(vault);
-    server = await startServer(vault, port, env);
+      server = await startServer(vault, port, env);
     browser = await launchBrowser();
   } catch (error) {
     setupError = error;

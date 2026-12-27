@@ -8,7 +8,7 @@
  "coach": {
   "date": "2026-01-01",
   "headline": "Welcome. Try the loop once with the example lesson.",
-  "body": "Open the lesson on the Session page, work through its steps, then answer the questions from memory and press Check answer. When you want a real topic, open Author and choose New topic."
+  "body": "Open the lesson on the Session page, read the lesson, then answer the questions from memory and press Check answer. When you want a real topic, open Author and choose New topic."
  },
  "topics": [
   {
@@ -52,17 +52,21 @@
      "title": "Retrieval beats rereading",
      "why": "The idea every later lesson is built on, and a 15-minute way to try the whole loop: read, answer from memory, submit, get graded.",
      "href": "/vault/how-learning-works/lessons/0001-retrieval-beats-rereading.html",
-     "unit": "how-learning-works/units/hlw-lesson-01.json",
      "effort": "15 min · 3 exercises",
      "submit": {
       "type": "answers",
       "intro": "Close the lesson first and answer from memory. Short is fine.",
       "fields": [
-       "1. Retrieval strength vs storage strength, in your own words",
-       "2. Why can rereading feel better while working worse?",
-       "3. One way you'll practise retrieval this week, on something you're learning"
+       "In your own words: what's the difference between retrieval strength and storage strength?",
+       "Why might rereading make you feel more confident while helping you remember less?",
+       "Pick something you're learning (or want to). Describe one concrete way you could practise retrieval on it this week, instead of rereading."
       ]
-     }
+     },
+     "skills": [
+      "storage-vs-retrieval-strength",
+      "rereading-familiarity",
+      "plan-retrieval-practice"
+     ]
     },
     {
      "id": "hlw-probe-01",

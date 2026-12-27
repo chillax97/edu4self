@@ -38,8 +38,7 @@ export function ReaderView({ data, taskId }: ReaderViewProps) {
     };
   }, [taskId, known]);
 
-  const title =
-    unit === null ? (task?.title ?? "") : unit.mode === "legacy" ? unit.title : unit.unit.title;
+  const title = unit === null ? (task?.title ?? "") : unit.title;
 
   useEffect(() => {
     document.title = title.length > 0 ? title : "edu4self";
@@ -47,7 +46,6 @@ export function ReaderView({ data, taskId }: ReaderViewProps) {
 
   const embeddable =
     unit !== null &&
-    unit.mode === "legacy" &&
     (unit.content_type === "html" || unit.content_type === "markdown") &&
     unit.embed_href !== null;
 
@@ -75,7 +73,7 @@ export function ReaderView({ data, taskId }: ReaderViewProps) {
           <p className="reader-note muted" data-testid="reader-loading">
             Loading the lesson…
           </p>
-        ) : embeddable && unit.mode === "legacy" && unit.embed_href !== null ? (
+        ) : embeddable && unit.embed_href !== null ? (
           <LessonFrame
             key={unit.task}
             topic={unit.topic}

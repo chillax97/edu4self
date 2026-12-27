@@ -164,7 +164,7 @@ def _topic_projection(tid, item, tc, graph, grades, skips, now_day, tz, held=Non
         task_id = task["id"]
         if task_id not in tc.keys:
             continue
-        own = content.task_skills(tc, task_id)
+        own = content.task_skills(tc, task_id, task)
         needs = set()
         for skill_id in own:
             skill = by_id.get(skill_id)
@@ -292,21 +292,8 @@ def _vault_file(root, rel):
     return os.path.isfile(target)
 
 
-def _task_skill_ids(tc, task, root):
-    skills = list(content.task_skills(tc, task["id"])) if tc is not None else []
-    rel = task.get("unit")
-    if isinstance(rel, str) and rel:
-        try:
-            unit = content.load_unit(root, rel)
-        except (content.ContentError, OSError):
-            unit = {}
-        values = unit.get("skills")
-        if isinstance(values, list):
-            skills.extend(skill for skill in values if isinstance(skill, str))
-        single = unit.get("skill")
-        if isinstance(single, str):
-            skills.append(single)
-    return skills
+def _task_skill_ids(tc, task):
+    return content.task_skills(tc, task["id"], task)
 
 
 def _unlock_names(task, tc, root, topic_path, active, levels):
@@ -314,7 +301,7 @@ def _unlock_names(task, tc, root, topic_path, active, levels):
             or not isinstance(topic_path, str):
         return None
     own = []
-    for skill_id in _task_skill_ids(tc, task, root):
+    for skill_id in _task_skill_ids(tc, task):
         if skill_id in active and skill_id not in own:
             own.append(skill_id)
     requires = []
@@ -332,9 +319,7 @@ def _unlock_names(task, tc, root, topic_path, active, levels):
     if not os.path.isfile(os.path.join(root, "_system", "keys", *parts, task["id"] + ".md")):
         return None
     href = task.get("href")
-    unit = task.get("unit")
-    if not ((isinstance(href, str) and _vault_file(root, href))
-            or (isinstance(unit, str) and _vault_file(root, unit))):
+    if not (isinstance(href, str) and _vault_file(root, href)):
         return None
     names = []
     for required in requires:
@@ -651,29 +636,10 @@ def _manual_source_ready(q, topic_id, done, grades):
     return False
 
 
-def _auto_question_text(vault, task, section_n):
+def _auto_question_text(task, section_n):
     text = None
     calculator = False
-    if vault is not None and isinstance(task, dict):
-        unit_rel = task.get("unit")
-        if isinstance(unit_rel, str) and unit_rel:
-            try:
-                unit = content.load_unit(vault, unit_rel)
-            except content.ContentError:
-                unit = None
-            if isinstance(unit, dict):
-                for step in unit.get("steps") or []:
-                    if isinstance(step, dict) and step.get("kind") == "produce":
-                        for q in step.get("questions") or []:
-                            if isinstance(q, dict) and q.get("n") == section_n:
-                                prompt = q.get("prompt")
-                                if isinstance(prompt, str) and prompt.strip():
-                                    text = prompt.strip()
-                                    calculator = step.get("calculator") is True or task.get("calculator") is True
-                                break
-                        if text is not None:
-                            break
-    if text is None and isinstance(task, dict):
+    if isinstance(task, dict):
         submit = task.get("submit")
         fields = submit.get("fields") if isinstance(submit, dict) else None
         if isinstance(fields, list) and 1 <= section_n <= len(fields):
@@ -837,7 +803,7 @@ def _auto_skill_candidates(ctx, tid, sid, covered, topics_by_id, queue_tasks, re
             auto_key = "%s#%d" % (task_id, section.n)
             if auto_key in covered:
                 continue
-            text, calc = _auto_question_text(ctx.vault, task, section.n)
+            text, calc = _auto_question_text(task, section.n)
             if text is None:
                 continue
             auto_id = "auto:%s" % auto_key

@@ -63,20 +63,6 @@ def graph_of(topic, skills):
     }
 
 
-def unit_of(topic, task, prompts):
-    return {
-        "schema": 1,
-        "id": task,
-        "topic": topic,
-        "title": task,
-        "steps": [{
-            "kind": "produce",
-            "closed_book": True,
-            "questions": [{"n": n, "prompt": prompt} for n, prompt in sorted(prompts.items())],
-        }],
-    }
-
-
 def grade(topic, task, skill, outcome, days_ago, attempt, kind="answers", passed=None):
     ts = iso(days_ago)
     if passed is None:
@@ -109,10 +95,12 @@ class VaultCase(unittest.TestCase):
                 item = {"id": task["id"], "kind": task.get("kind", "lesson"),
                         "status": task.get("status", "done"),
                         "label": task["id"].upper(), "title": task["id"]}
-                if task.get("unit"):
-                    item["unit"] = path + "/units/" + task["id"] + ".json"
-                    write_json(os.path.join(self.vault, path, "units", task["id"] + ".json"),
-                               unit_of(topic_id, task["id"], task["unit"]))
+                if task.get("fields"):
+                    item["submit"] = {
+                        "type": "answers",
+                        "fields": ["%d. %s" % (n, prompt)
+                                   for n, prompt in sorted(task["fields"].items())],
+                    }
                 queue.append(item)
             state["topics"].append({"id": topic_id, "title": spec.get("title", topic_id),
                                     "path": path, "color": "#13a38b", "queue": queue})
@@ -248,7 +236,7 @@ class WarmupTest(VaultCase):
         content_map = self.build([{
             "id": "alpha", "title": "Alpha",
             "skills": [{"id": "sk", "name": "Skill"}],
-            "tasks": [{"id": "t1", "unit": {1: "Prompt from the lesson"}}],
+            "tasks": [{"id": "t1", "fields": {1: "Prompt from the lesson"}}],
             "keys": {"t1": [(1, "sk", ["1a"])]},
         }], grades=grades)
         projection = self.project(content_map, grades=grades)
@@ -267,8 +255,8 @@ class WarmupTest(VaultCase):
             "id": "alpha", "title": "Alpha",
             "skills": [{"id": "due-sk", "name": "Due skill"},
                        {"id": "unproven-sk", "name": "Unproven skill"}],
-            "tasks": [{"id": "t1", "unit": {1: "Due prompt"}},
-                      {"id": "t2", "unit": {1: "Unproven prompt"}}],
+            "tasks": [{"id": "t1", "fields": {1: "Due prompt"}},
+                      {"id": "t2", "fields": {1: "Unproven prompt"}}],
             "keys": {"t1": [(1, "due-sk", ["1a"])],
                      "t2": [(1, "unproven-sk", ["1a"])]},
         }], grades=grades)
@@ -283,7 +271,7 @@ class WarmupTest(VaultCase):
         content_map = self.build([{
             "id": "alpha", "title": "Alpha",
             "skills": [{"id": "sk", "name": "Skill"}],
-            "tasks": [{"id": "t1", "unit": {1: "Prompt"}}],
+            "tasks": [{"id": "t1", "fields": {1: "Prompt"}}],
             "keys": {"t1": [(1, "sk", ["1a"])]},
         }], grades=grades)
         projection = self.project(content_map, grades=grades)

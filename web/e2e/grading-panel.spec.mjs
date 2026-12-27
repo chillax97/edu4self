@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { freePort, initVault, launchBrowser, run, startServer, stopServer } from './harness.mjs';
+import { freePort, initVault, launchBrowser, openAnswerForm, run, startServer, stopServer } from './harness.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const VIEWPORT = { width: 1440, height: 900 };
@@ -17,8 +17,8 @@ const ANSWER_FOLLOWUP = 'TRIGGER_FOLLOWUP. Retrieval strength is ease right now;
 const ANSWER_PARTIAL = 'TRIGGER_PARTIAL. Retrieval strength is ease right now; storage strength is how long it lasts.';
 const ANSWER_MISS = 'TRIGGER_MISS. Familiarity is the same thing as learning, so rereading is enough.';
 
-const Q2_PROMPT = 'Why can rereading feel like learning while doing less for long-term memory?';
-const Q3_PROMPT = 'Name one concrete way you will practise retrieval this week, on something you are learning.';
+const Q2_PROMPT = 'Why might rereading make you feel more confident while helping you remember less?';
+const Q3_PROMPT = "Pick something you're learning (or want to). Describe one concrete way you could practise retrieval on it this week, instead of rereading.";
 const LONG_PROMPT =
   'In your own words, what is the difference between retrieval strength and storage strength, and why does that difference matter for how you study over the next week?';
 
@@ -201,83 +201,8 @@ async function openFirstTask(page) {
   }
 }
 
-async function openUnit(page) {
-  const predict = page.getByTestId('step-predict');
-  try {
-    await predict.waitFor({ state: 'visible', timeout: 6000 });
-    return;
-  } catch {
-    void 0;
-  }
-  const rail = page.getByTestId('rail-unit');
-  if (await rail.count()) {
-    await rail.click().catch(() => {});
-  }
-  try {
-    await predict.waitFor({ state: 'visible', timeout: 6000 });
-    return;
-  } catch {
-    void 0;
-  }
-  await openFirstTask(page);
-  await predict.waitFor({ state: 'visible', timeout: 20000 });
-}
-
-async function next(page) {
-  const button = page.getByTestId('step-next');
-  await button.waitFor({ state: 'visible', timeout: 15000 });
-  const worked = page.getByTestId('worked-next');
-  while (await worked.count()) await worked.click();
-  await waitUntil(() => button.isEnabled(), 5000, 100, 'next button to enable');
-  await button.click();
-}
-
 async function walkToProduce(page) {
-  await openUnit(page);
-  const reveal = page.getByTestId('predict-reveal');
-  await reveal.waitFor({ state: 'visible', timeout: 15000 });
-  if (!(await reveal.isDisabled())) {
-    await reveal.click();
-    assert.equal(
-      await page.getByTestId('step-next').count(),
-      0,
-      'predict must not advance before the learner types a prediction',
-    );
-    await page.reload({ waitUntil: 'load' });
-    await delay(800);
-    await openUnit(page);
-  }
-  await page.getByTestId('predict-input').fill('I expect the second reading to help only a little.');
-  await waitUntil(() => reveal.isEnabled(), 10000, 100, 'predict reveal to enable after typing');
-  await reveal.click();
-  await next(page);
-  await page.getByTestId('step-explain').waitFor({ state: 'visible', timeout: 15000 });
-  await next(page);
-  await page.getByTestId('step-worked').waitFor({ state: 'visible', timeout: 15000 });
-  await next(page);
-  await page.getByTestId('step-faded').waitFor({ state: 'visible', timeout: 15000 });
-  const radios = page.locator('[data-testid="step-faded"] input[type="radio"]');
-  if (await radios.count()) {
-    try {
-      await radios.first().check({ timeout: 3000 });
-    } catch {
-      await radios.first().click({ force: true }).catch(() => {});
-    }
-  } else {
-    const numbers = page.locator('[data-testid="step-faded"] input[type="number"]');
-    if (await numbers.count()) {
-      await numbers.first().fill('0');
-    } else {
-      const texts = page.locator('[data-testid="step-faded"] input[type="text"], [data-testid="step-faded"] textarea');
-      if (await texts.count()) {
-        await texts.first().fill('Retrieval strength fell; storage strength may still have grown');
-      }
-    }
-  }
-  await page.getByTestId('faded-check-btn').click();
-  await delay(300);
-  await next(page);
-  await page.getByTestId('step-produce').waitFor({ state: 'visible', timeout: 15000 });
+  await openAnswerForm(page);
 }
 
 async function fillAnswers(page, answers) {
@@ -320,14 +245,15 @@ function addThirdPoint(vault) {
 }
 
 function setLongPrompt(vault) {
-  const unitPath = path.join(vault, 'how-learning-works', 'units', 'hlw-lesson-01.json');
-  const unit = JSON.parse(fs.readFileSync(unitPath, 'utf8'));
-  const produce = (unit.steps || []).find((step) => step && step.kind === 'produce');
-  if (!produce || !Array.isArray(produce.questions) || produce.questions.length === 0) {
-    throw new Error('produce questions not found in ' + unitPath);
+  const statePath = path.join(vault, '_system', 'state.json');
+  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+  const topic = state.topics.find((item) => item.id === 'how-learning-works');
+  const task = topic && topic.queue.find((item) => item.id === 'hlw-lesson-01');
+  if (!task || !task.submit || !Array.isArray(task.submit.fields) || task.submit.fields.length === 0) {
+    throw new Error('submit fields not found in ' + statePath);
   }
-  produce.questions[0].prompt = LONG_PROMPT;
-  fs.writeFileSync(unitPath, JSON.stringify(unit, null, 1));
+  task.submit.fields[0] = LONG_PROMPT;
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 1));
 }
 
 async function checkFollowupText(page) {
@@ -356,7 +282,8 @@ async function checkQuestionLabels(page) {
   assert.ok(labels[1].includes(Q2_PROMPT), 'second row must use the form prompt: ' + labels[1]);
 
   assert.match(labels[2], /^Q3\b/, 'third row must be prefixed Q3: ' + labels[2]);
-  assert.ok(labels[2].includes(Q3_PROMPT), 'third row must use the form prompt: ' + labels[2]);
+  const q3Cut = Q3_PROMPT.length > 120 ? Q3_PROMPT.slice(0, 120) + '…' : Q3_PROMPT;
+  assert.ok(labels[2].includes(q3Cut), 'third row must use the form prompt: ' + labels[2]);
 
   const all = labels.join(' | ');
   assert.ok(!all.includes('hlw-lesson-01#'), 'rows must not show question ids: ' + all);

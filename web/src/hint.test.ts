@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_HINT_TEXT, hintFallbackText, hintMode, hintResponseText, questionNumbers } from "./hint";
-import type { ProduceQuestion } from "./types";
+import { NO_HINT_TEXT, hintFallbackText, hintMode, hintResponseText } from "./hint";
 
 describe("hintMode", () => {
   it("offers a personal hint whenever a provider is ready", () => {
@@ -42,28 +41,5 @@ describe("hintResponseText", () => {
   it("falls back to the static hint when the server has none", () => {
     expect(hintResponseText({ text: "", source: "none" }, "Static hint")).toBe("Static hint");
     expect(hintResponseText({ text: "", source: "none" }, null)).toBe(NO_HINT_TEXT);
-  });
-});
-
-describe("questionNumbers", () => {
-  it("uses each question's own number", () => {
-    const questions: ProduceQuestion[] = [
-      { n: 3, prompt: "Third" },
-      { n: 7, prompt: "Seventh", hint: "A hint" },
-    ];
-    expect(questionNumbers(questions)).toEqual([3, 7]);
-  });
-
-  it("falls back to the field position when a number is missing", () => {
-    const questions = [
-      { n: 0, prompt: "Unnumbered" },
-      { n: 5, prompt: "Fifth" },
-    ] as ProduceQuestion[];
-    expect(questionNumbers(questions)).toEqual([1, 5]);
-  });
-
-  it("returns nothing when there are no questions", () => {
-    expect(questionNumbers(undefined)).toBeUndefined();
-    expect(questionNumbers([])).toBeUndefined();
   });
 });

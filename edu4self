@@ -252,13 +252,19 @@ def cmd_gate(args):
         for topic in (state.get("topics") if isinstance(state, dict) else None) or []:
             if not isinstance(topic, dict):
                 continue
+            path = topic.get("path") if isinstance(topic.get("path"), str) else ""
             for task in topic.get("queue") or []:
                 if not isinstance(task, dict) or task.get("status") not in ("todo", "locked"):
                     continue
-                if not (task.get("exercise") or task.get("unit")):
+                task_id = task.get("id")
+                if not isinstance(task_id, str):
                     continue
-                if isinstance(task.get("id"), str) and task["id"] not in ids:
-                    ids.append(task["id"])
+                key_path = os.path.join(vault, "_system", "keys", *[p for p in path.split("/") if p],
+                                        task_id + ".md")
+                if not (task.get("exercise") or os.path.isfile(key_path)):
+                    continue
+                if task_id not in ids:
+                    ids.append(task_id)
     failed = False
     for task_id in ids:
         try:

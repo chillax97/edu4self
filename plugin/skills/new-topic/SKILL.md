@@ -22,7 +22,7 @@ Everything the learner reads follows "Writing for the learner" in
 2. Pick a short folder name (kebab-case) and create it in the vault with the topic files in
    [FORMATS.md](./FORMATS.md): `MISSION.md`, `RESOURCES.md` (look sources up, and give every note
    its source, because lessons are built from them), `NOTES.md`, `GLOSSARY.md`, `Dashboard.md`, and
-   the folders `lessons/`, `probes/`, `reference/`, `learning-records/`, `units/`, `assets/`. Copy `lesson.css` and `quiz.js` into `assets/` from
+   the folders `lessons/`, `probes/`, `reference/`, `learning-records/`, `assets/`. Copy `lesson.css` and `quiz.js` into `assets/` from
    the vault's `how-learning-works/assets/` if it exists, otherwise from
    `template/how-learning-works/assets/` in the engine (its folder is named in the vault's `CLAUDE.md`).
 3. **Map the skills** in `<topic>/graph.json` (PROTOCOL.md section 3): the skills the mission needs,

@@ -122,15 +122,13 @@ class VaultCase(unittest.TestCase):
         with open(os.path.join(self.vault, "_system", "state.json"), encoding="utf-8") as fh:
             return json.load(fh)
 
-    def write_state(self, hints=None, href=None, unit=None):
+    def write_state(self, hints=None, href=None):
         state = self.state()
         task = state["topics"][0]["queue"][0]
         if hints is not None:
             task["submit"]["hints"] = list(hints)
         if href is not None:
             task["href"] = href
-        if unit is not None:
-            task["unit"] = unit
         write_json(os.path.join(self.vault, "_system", "state.json"), state)
 
     def give_lesson(self):
@@ -280,49 +278,22 @@ class HintTest(VaultCase):
         self.assertEqual(result, {"text": STATIC_HINT, "source": "static"})
         self.assertEqual(fake.calls, [])
 
-    def test_a_typed_unit_takes_its_hint_and_label_from_the_unit(self):
-        unit = {
-            "schema": 1, "id": "sp-01", "topic": "spanish", "title": "Unit",
-            "steps": [{"kind": "produce", "closed_book": True, "questions": [
-                {"n": 1, "prompt": "What is the first strength?", "hint": "Think of right now."},
-            ]}],
-        }
-        write_json(os.path.join(self.vault, "spanish", "units", "sp-01.json"), unit)
-        self.write_state(hints=[STATIC_HINT], unit="spanish/units/sp-01.json")
+    def test_a_static_hint_comes_from_submit_hints(self):
+        self.write_state(hints=["Think of right now."])
         fake = Fake(error=RuntimeError("no call wanted"))
         result = live_help.hint(self.vault, "spanish", "sp-01", 1, {}, complete=fake)
 
         self.assertEqual(result, {"text": "Think of right now.", "source": "static"})
-        self.assertIn("What is the first strength?", fake.prompts()[0])
 
 
 class LessonTextTest(VaultCase):
-    def test_lesson_text_returns_the_unit_step_text(self):
-        unit = {
-            "schema": 1, "id": "sp-01", "topic": "spanish", "title": "Unit",
-            "steps": [
-                {"kind": "predict", "prompt": "Guess.", "reveal": "The reveal sentence."},
-                {"kind": "explain", "heading": "Heading", "body": "The explain body."},
-                {"kind": "worked", "prompt": "Try it.", "steps": ["First worked line.", "Second worked line."]},
-                {"kind": "faded", "prompt": "Partly done.", "ask": "Finish it.", "explain": "The faded explanation.",
-                 "check": {"type": "mcq", "options": ["A", "B"], "answer": 0}},
-                {"kind": "produce", "closed_book": True, "questions": [{"n": 1, "prompt": "Say it."}]},
-            ],
-        }
-        rel = "spanish/units/sp-01.json"
-        write_json(os.path.join(self.vault, rel), unit)
-        task = {"id": "sp-01", "unit": rel, "href": "/vault/spanish/lessons/one.html"}
+    def test_lesson_text_returns_the_html_page_text(self):
+        self.give_lesson()
+        task = {"id": "sp-01", "href": "/vault/spanish/lessons/one.html"}
 
         text = grader._lesson_text(self.vault, task)
 
-        self.assertIn("The reveal sentence.", text)
-        self.assertIn("The explain body.", text)
-        self.assertIn("First worked line.\nSecond worked line.", text)
-        self.assertIn("The faded explanation.", text)
-        self.assertNotIn("closed_book", text)
-        order = [text.index(part) for part in
-                 ("The reveal sentence.", "The explain body.", "First worked line.", "The faded explanation.")]
-        self.assertEqual(order, sorted(order))
+        self.assertIn(LESSON_SENTENCE, text)
 
 
 class KeySectionTest(unittest.TestCase):

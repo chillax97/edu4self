@@ -411,17 +411,15 @@ def key_text(task_id, skill):
     ])
 
 
-def lesson_task(task_id, status="todo", kind="lesson", with_unit=True):
-    task = {"id": task_id, "kind": kind, "status": status, "label": task_id, "title": task_id,
+def lesson_task(task_id, status="todo", kind="lesson"):
+    return {"id": task_id, "kind": kind, "status": status, "label": task_id, "title": task_id,
+            "href": "/vault/%s/lessons/%s.html" % (TOPIC, task_id),
             "submit": {"type": "answers", "intro": "From memory.", "fields": ["1. Question one"]}}
-    if with_unit:
-        task["unit"] = "%s/%s-unit.json" % (TOPIC, task_id)
-    return task
 
 
-def unit_json(task_id):
-    return {"schema": 1, "id": "%s-unit" % task_id, "topic": TOPIC, "title": task_id,
-            "steps": [{"kind": "explain", "heading": "Heading", "body": "Body"}]}
+def write_lesson_page(root, task_id):
+    write_text(os.path.join(root, TOPIC, "lessons", task_id + ".html"),
+               "<html><body><p>Lesson page for %s.</p></body></html>" % task_id)
 
 
 def skill_graph(skills):
@@ -924,8 +922,7 @@ class UnlockTest(unittest.TestCase):
         write_json(os.path.join(system, "state.json"), state)
         write_json(os.path.join(self.path, TOPIC, "graph.json"), skill_graph(skills))
         for task in tasks:
-            if task.get("unit"):
-                write_json(os.path.join(self.path, task["unit"]), unit_json(task["id"]))
+            write_lesson_page(self.path, task["id"])
         for task_id, skill in keys.items():
             write_text(os.path.join(system, "keys", TOPIC, task_id + ".md"), key_text(task_id, skill))
         write_jsonl(os.path.join(system, "inbox.jsonl"), [])
@@ -986,13 +983,13 @@ class UnlockTest(unittest.TestCase):
         os.remove(os.path.join(self.path, "_system", "keys", TOPIC, "t-nokey.md"))
         self.assertEqual(self.view_task("t-nokey").get("status"), "locked")
 
-    def test_a_locked_lesson_missing_its_unit_stays_locked(self):
-        self.build([lesson_task("t-nounit", status="locked")], self.skills(),
-                   {"t-nounit": "sk-next"}, grades=self.proven())
-        self.assertEqual(self.view_task("t-nounit").get("status"), "todo")
+    def test_a_locked_lesson_missing_its_page_stays_locked(self):
+        self.build([lesson_task("t-nopage", status="locked")], self.skills(),
+                   {"t-nopage": "sk-next"}, grades=self.proven())
+        self.assertEqual(self.view_task("t-nopage").get("status"), "todo")
 
-        os.remove(os.path.join(self.path, TOPIC, "t-nounit-unit.json"))
-        self.assertEqual(self.view_task("t-nounit").get("status"), "locked")
+        os.remove(os.path.join(self.path, TOPIC, "lessons", "t-nopage.html"))
+        self.assertEqual(self.view_task("t-nopage").get("status"), "locked")
 
     def test_a_held_lesson_with_proven_requires_is_not_unlocked(self):
         self.build([lesson_task("t-held", status="locked")], self.skills(),
@@ -1029,7 +1026,7 @@ class BlockedHeldTest(unittest.TestCase):
             {"id": "sk-base", "name": "Basics", "requires": []},
             {"id": "sk-next", "name": "Next step", "requires": ["sk-base"]},
         ]))
-        write_json(os.path.join(self.path, tasks[0]["unit"]), unit_json("t-block"))
+        write_lesson_page(self.path, "t-block")
         write_text(os.path.join(system, "keys", TOPIC, "t-block.md"), key_text("t-block", "sk-next"))
         write_jsonl(os.path.join(system, "inbox.jsonl"), [])
         for task_id in gates:
@@ -1215,7 +1212,7 @@ class HeldUnitApiTest(ApiCase):
                    {"schema": 2, "topics": [{"id": TOPIC, "title": "Spanish", "path": TOPIC, "queue": tasks}]})
         write_json(os.path.join(self.path, TOPIC, "graph.json"),
                    skill_graph([{"id": "skill-alpha", "name": "Alpha", "requires": []}]))
-        write_json(os.path.join(self.path, tasks[0]["unit"]), unit_json("t-held"))
+        write_lesson_page(self.path, "t-held")
         write_text(os.path.join(system, "keys", TOPIC, "t-held.md"), key_text("t-held", "skill-alpha"))
         write_jsonl(os.path.join(system, "inbox.jsonl"), [])
 

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { freePort, initVault, launchBrowser, run, startServer, stopServer } from './harness.mjs';
+import { freePort, initVault, launchBrowser, openAnswerForm, run, startServer, stopServer } from './harness.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR ? path.resolve(process.env.E2E_SCREENSHOT_DIR) : null;
@@ -167,83 +167,8 @@ async function openFirstTask(page) {
   }
 }
 
-async function openUnit(page) {
-  const predict = page.getByTestId('step-predict');
-  try {
-    await predict.waitFor({ state: 'visible', timeout: 6000 });
-    return;
-  } catch {
-    void 0;
-  }
-  const rail = page.getByTestId('rail-unit');
-  if (await rail.count()) {
-    await rail.click().catch(() => {});
-  }
-  try {
-    await predict.waitFor({ state: 'visible', timeout: 6000 });
-    return;
-  } catch {
-    void 0;
-  }
-  await openFirstTask(page);
-  await predict.waitFor({ state: 'visible', timeout: 20000 });
-}
-
-async function next(page) {
-  const button = page.getByTestId('step-next');
-  await button.waitFor({ state: 'visible', timeout: 15000 });
-  const worked = page.getByTestId('worked-next');
-  while (await worked.count()) await worked.click();
-  await waitUntil(() => button.isEnabled(), 5000, 100, 'next button to enable');
-  await button.click();
-}
-
 async function walkToProduce(page) {
-  await openUnit(page);
-  const reveal = page.getByTestId('predict-reveal');
-  await reveal.waitFor({ state: 'visible', timeout: 15000 });
-  if (!(await reveal.isDisabled())) {
-    await reveal.click();
-    assert.equal(
-      await page.getByTestId('step-next').count(),
-      0,
-      'predict must not advance before the learner types a prediction',
-    );
-    await page.reload({ waitUntil: 'load' });
-    await delay(800);
-    await openUnit(page);
-  }
-  await page.getByTestId('predict-input').fill('I expect the second reading to help only a little.');
-  await waitUntil(() => reveal.isEnabled(), 10000, 100, 'predict reveal to enable after typing');
-  await reveal.click();
-  await next(page);
-  await page.getByTestId('step-explain').waitFor({ state: 'visible', timeout: 15000 });
-  await next(page);
-  await page.getByTestId('step-worked').waitFor({ state: 'visible', timeout: 15000 });
-  await next(page);
-  await page.getByTestId('step-faded').waitFor({ state: 'visible', timeout: 15000 });
-  const radios = page.locator('[data-testid="step-faded"] input[type="radio"]');
-  if (await radios.count()) {
-    try {
-      await radios.first().check({ timeout: 3000 });
-    } catch {
-      await radios.first().click({ force: true }).catch(() => {});
-    }
-  } else {
-    const numbers = page.locator('[data-testid="step-faded"] input[type="number"]');
-    if (await numbers.count()) {
-      await numbers.first().fill('0');
-    } else {
-      const texts = page.locator('[data-testid="step-faded"] input[type="text"], [data-testid="step-faded"] textarea');
-      if (await texts.count()) {
-        await texts.first().fill('Retrieval strength fell; storage strength may still have grown');
-      }
-    }
-  }
-  await page.getByTestId('faded-check-btn').click();
-  await delay(300);
-  await next(page);
-  await page.getByTestId('step-produce').waitFor({ state: 'visible', timeout: 15000 });
+  await openAnswerForm(page);
 }
 
 async function assertClosedBook(page) {
@@ -437,9 +362,7 @@ async function test4LegacyVaultAndMobile(browser, root, env) {
   const vaultState = path.join(vault, '_system', 'state.json');
   const legacyState = JSON.parse(fs.readFileSync(vaultState, 'utf8'));
   const legacyTopic = (legacyState.topics || []).find((topic) => topic.id === 'how-learning-works');
-  const legacyLesson = legacyTopic && legacyTopic.queue.find((task) => task.id === 'hlw-lesson-01');
-  if (legacyLesson) {
-    delete legacyLesson.unit;
+  if (legacyTopic) {
     fs.writeFileSync(vaultState, JSON.stringify(legacyState, null, 1));
   }
   const port = await freePort();
@@ -520,7 +443,7 @@ async function main() {
     if (SCREENSHOT_DIR) fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
     browser = await launchBrowser();
     const tests = [
-      ['test 1: structured unit closed-book loop and live grade', () => test1UnitLoop(browser, root, env)],
+      ['test 1: HTML lesson closed-book loop and live grade', () => test1UnitLoop(browser, root, env)],
       ['test 2: unsure follow-up and Socratic coach', () => test2UnsureAndSocratic(browser, root, env)],
       ['test 3: focus block, settings, topics and history', () => test3FocusSettingsViews(browser, root, env)],
       ['test 4: legacy vault compatibility and mobile layout', () => test4LegacyVaultAndMobile(browser, root, env)],

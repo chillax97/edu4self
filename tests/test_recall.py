@@ -92,21 +92,6 @@ def graph_of(topic, skills):
     }
 
 
-def unit_of(topic, task, prompts, calculator=False):
-    return {
-        "schema": 1,
-        "id": task,
-        "topic": topic,
-        "title": task,
-        "steps": [{
-            "kind": "produce",
-            "closed_book": True,
-            "calculator": bool(calculator),
-            "questions": [{"n": n, "prompt": prompt} for n, prompt in sorted(prompts.items())],
-        }],
-    }
-
-
 FAKE_CLAUDE = r'''#!/usr/bin/env python3
 import json
 import os
@@ -214,11 +199,6 @@ class VaultCase(unittest.TestCase):
             for task in spec.get("tasks", []):
                 item = {"id": task["id"], "kind": "lesson", "status": task.get("status", "done"),
                         "label": task["id"].upper(), "title": task["id"]}
-                if task.get("unit"):
-                    item["unit"] = path + "/units/" + task["id"] + ".json"
-                    write_json(os.path.join(self.vault, path, "units", task["id"] + ".json"),
-                               unit_of(topic_id, task["id"], task["unit"],
-                                       task.get("unit_calculator", False)))
                 if task.get("calculator"):
                     item["calculator"] = True
                 if task.get("fields") is not None:
@@ -269,12 +249,12 @@ class ParseAutoRecallIdTest(VaultCase):
 
 
 class QuestionTextTest(VaultCase):
-    def test_item2_unit_produce_prompt_is_used_and_calculator_flag_set(self):
+    def test_item2_submit_field_prompt_is_used_and_calculator_flag_set(self):
         content_map = self.build([{
             "id": "alpha", "title": "Alpha Topic",
             "skills": [{"id": "sk", "name": "Skill"}],
-            "tasks": [{"id": "t1", "unit": {1: "  Unit prompt for one  "},
-                       "unit_calculator": True, "fields": ["1. Field text"]}],
+            "tasks": [{"id": "t1", "fields": ["1.   Unit prompt for one  "],
+                       "calculator": True}],
             "keys": {"t1": [(1, "sk", "Heading", ["1a"])]},
         }], grades=self.due_grades("alpha", "t1", "sk", "t1#1"))
         projection = self.project(content_map, grades=self.due_grades("alpha", "t1", "sk", "t1#1"))
@@ -313,7 +293,7 @@ class QuestionTextTest(VaultCase):
         content_map = self.build([{
             "id": "alpha", "title": "Alpha Topic",
             "skills": [{"id": "sk", "name": "Skill"}],
-            "tasks": [{"id": "t1", "unit": {1: long_prompt}}],
+            "tasks": [{"id": "t1", "fields": ["1. " + long_prompt]}],
             "keys": {"t1": [(1, "sk", "Heading", ["1a"])]},
         }], grades=grades)
         projection = self.project(content_map, grades=grades)
@@ -339,7 +319,7 @@ class QuestionTextTest(VaultCase):
         content_map = self.build([{
             "id": "alpha", "title": "Alpha Topic",
             "skills": [{"id": "sk", "name": "Skill"}],
-            "tasks": [{"id": "t1", "unit": {1: "Unit prompt"}}, {"id": "t2", "unit": {1: "Other unit prompt"}}],
+            "tasks": [{"id": "t1", "fields": ["1. " + "Unit prompt"]}, {"id": "t2", "fields": ["1. " + "Other unit prompt"]}],
             "keys": {"t1": [(1, "sk", "Heading", ["1a"])],
                      "t2": [(1, "sk", "Heading", ["1a"])]},
         }], grades=grades)
@@ -363,7 +343,7 @@ class LeastRecentlySeenTest(VaultCase):
         content_map = self.build([{
             "id": "alpha", "title": "Alpha Topic",
             "skills": [{"id": "sk", "name": "Skill"}],
-            "tasks": [{"id": "t1", "unit": {1: "Prompt one"}}, {"id": "t2", "unit": {1: "Prompt two"}}],
+            "tasks": [{"id": "t1", "fields": ["1. " + "Prompt one"]}, {"id": "t2", "fields": ["1. " + "Prompt two"]}],
             "keys": {"t1": [(1, "sk", "Heading", ["1a"])],
                      "t2": [(1, "sk", "Heading", ["1a"])]},
         }], grades=grades)
@@ -384,7 +364,7 @@ class LeastRecentlySeenTest(VaultCase):
         content_map = self.build([{
             "id": "alpha", "title": "Alpha Topic",
             "skills": [{"id": "sk", "name": "Skill"}],
-            "tasks": [{"id": "t1", "unit": {1: "Unit prompt know"}}, {"id": "t2", "unit": {1: "Unit prompt two"}}],
+            "tasks": [{"id": "t1", "fields": ["1. " + "Unit prompt know"]}, {"id": "t2", "fields": ["1. " + "Unit prompt two"]}],
             "keys": {"t1": [(1, "sk", "Heading", ["1a"])],
                      "t2": [(1, "sk", "Heading", ["1a"])]},
         }], grades=grades)
@@ -403,7 +383,7 @@ class DailyCapAndOrderTest(VaultCase):
         content_map = self.build([{
             "id": "alpha", "title": "Alpha Topic",
             "skills": [{"id": "sk", "name": "Skill"}],
-            "tasks": [{"id": "t1", "unit": {1: "Prompt one"}},
+            "tasks": [{"id": "t1", "fields": ["1. " + "Prompt one"]},
                       {"id": "t2"}, {"id": "t3"}],
             "keys": {"t1": [(1, "sk", "Heading", ["1a"])]},
         }], grades=grades)
@@ -426,7 +406,7 @@ class DailyCapAndOrderTest(VaultCase):
         content_map = self.build([{
             "id": "alpha", "title": "Alpha Topic",
             "skills": [{"id": "sk-a", "name": "Skill A"}, {"id": "sk-b", "name": "Skill B"}],
-            "tasks": [{"id": "t1", "unit": {1: "Prompt A"}}, {"id": "t2", "unit": {1: "Prompt B"}}],
+            "tasks": [{"id": "t1", "fields": ["1. " + "Prompt A"]}, {"id": "t2", "fields": ["1. " + "Prompt B"]}],
             "keys": {"t1": [(1, "sk-a", "Heading", ["1a"])],
                      "t2": [(1, "sk-b", "Heading", ["1a"])]},
         }], grades=grades)
@@ -458,7 +438,7 @@ class DailyCapAndOrderTest(VaultCase):
         content_map = self.build([{
             "id": "alpha", "title": "Alpha Topic",
             "skills": [{"id": "sk-a", "name": "Skill A"}, {"id": "sk-b", "name": "Skill B"}],
-            "tasks": [{"id": "t1", "unit": {1: "Prompt A"}}, {"id": "t2", "unit": {1: "Prompt B"}},
+            "tasks": [{"id": "t1", "fields": ["1. " + "Prompt A"]}, {"id": "t2", "fields": ["1. " + "Prompt B"]},
                       {"id": "t3"}],
             "keys": {"t1": [(1, "sk-a", "Heading", ["1a"])],
                      "t2": [(1, "sk-b", "Heading", ["1a"])]},
@@ -477,7 +457,7 @@ class MissingTest(VaultCase):
             "id": "alpha", "title": "Alpha Topic",
             "skills": [{"id": "sk-real", "name": "Real Skill"},
                        {"id": "ghost", "name": "Ghost Skill"}],
-            "tasks": [{"id": "t1", "unit": {1: "Prompt one"}}],
+            "tasks": [{"id": "t1", "fields": ["1. " + "Prompt one"]}],
             "keys": {"t1": [(1, "sk-real", "Heading", ["1a"])]},
         }], grades=grades)
         projection = {

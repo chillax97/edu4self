@@ -2,31 +2,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { freePort, initVault, launchBrowser, run, startServer, stopServer } from './harness.mjs';
+import { freePort, initVault, launchBrowser, openAnswerForm, run, startServer, stopServer } from './harness.mjs';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
 const VIEWPORT = { width: 1440, height: 900 };
 const STUB_DELAY = 1500;
 
-const HINT = 'Write a prediction to unlock Reveal.';
-const NO_ANSWER = 'Pick or type an answer first.';
-const FADED_EXPLAIN = 'Retrieval strength is what fades quickly.';
-const CLOSED_TITLE = 'Earlier steps are put away while you answer.';
-const PREDICT = 'I expect the second reading to help only a little.';
-const PREDICT_DRAFT = 'DRAFT-PREDICT-TEXT';
 const PRODUCE_DRAFTS = ['DRAFT-PRODUCE-ONE', 'DRAFT-PRODUCE-TWO', 'DRAFT-PRODUCE-THREE'];
 const RECALL_DRAFT = 'DRAFT-RECALL-TEXT';
 const RECALL_QUESTION = 'Explain storage strength in your own words.';
 const RECALL_ID = 'recall-draft-1';
 const RECALL_SOURCE = 'hlw-recall-source';
 const NEXT_TASK_PROMPT = 'SPACING-PROMPT';
-
-const ANSWERS = [
-  'Retrieval strength is how easily an idea comes to mind right now. Storage strength is how deeply it is learned and how well it lasts.',
-  'Rereading raises retrieval strength, so the page feels familiar and easy, but it barely moves storage strength, so the feeling of knowing misleads.',
-  'I will close my notes and write down what I remember before checking, twice this week while studying.',
-];
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -46,11 +32,6 @@ async function waitUntil(fn, timeout, interval, label) {
 
 function base(port) {
   return 'http://127.0.0.1:' + port + '/';
-}
-
-function reasonOf(error) {
-  const message = error && error.message ? error.message : String(error);
-  return message.replace(/\s+/g, ' ').slice(0, 2000);
 }
 
 const FAKE_SOURCE = `
@@ -73,14 +54,7 @@ const all = () => [
   item(2, ["2a", "2b"], true, [], false),
   item(3, ["3a", "3b"], true, [], false)
 ];
-let reply;
-if (prompt.indexOf("Socratic tutor") >= 0) {
-  reply = { type: "result", subtype: "success", is_error: false, session_id: "e2e-soc", structured_output: { probe: "What changes when you close the book?", done: false } };
-} else if (prompt.indexOf("This is a follow-up reply") >= 0) {
-  reply = grade([item(1, ["1a", "1b"], true, [], false)], null);
-} else {
-  reply = grade(all(), null);
-}
+const reply = grade(all(), null);
 setTimeout(() => out(reply), ${STUB_DELAY});
 `;
 
@@ -140,29 +114,13 @@ function prepareRecallSource(vault) {
   writeState(vault, state);
 }
 
-function prepareSecondUnit(vault) {
+function prepareSecondLesson(vault) {
   const topicDir = path.join(vault, 'how-learning-works');
-  const unit = {
-    schema: 1,
-    id: 'hlw-lesson-02',
-    topic: 'how-learning-works',
-    title: 'Spacing beats cramming',
-    minutes: 5,
-    steps: [
-      {
-        kind: 'predict',
-        title: 'Before you read',
-        prompt: NEXT_TASK_PROMPT + ': when should the second study session happen?',
-        reveal: 'Later, after some forgetting, so the second session has to work for its answer.',
-      },
-      {
-        kind: 'explain',
-        heading: 'Space it out',
-        body: 'Spreading practice over days beats cramming it into one sitting.',
-      },
-    ],
-  };
-  fs.writeFileSync(path.join(topicDir, 'units', 'hlw-lesson-02.json'), JSON.stringify(unit, null, 1));
+  fs.writeFileSync(
+    path.join(topicDir, 'lessons', '0002-spacing.html'),
+    '<!doctype html><html><body><h1>Spacing beats cramming</h1><p>' +
+      NEXT_TASK_PROMPT + ': when should the second study session happen?</p></body></html>',
+  );
   const state = readState(vault);
   const topic = topicOf(state);
   topic.queue.splice(1, 0, {
@@ -172,7 +130,7 @@ function prepareSecondUnit(vault) {
     label: 'Lesson 02',
     title: 'Spacing beats cramming',
     why: 'Spacing your practice over days beats cramming it into one sitting.',
-    unit: 'how-learning-works/units/hlw-lesson-02.json',
+    href: '/vault/how-learning-works/lessons/0002-spacing.html',
     effort: '5 min',
     submit: { type: 'answers', intro: 'Answer from memory.', fields: ['What is spacing?'] },
   });
@@ -220,116 +178,9 @@ function watchPage(page) {
   return { consoleErrors, failed };
 }
 
-async function waitForText(locator, regex, timeout, label) {
-  const end = Date.now() + timeout;
-  let last = '';
-  while (Date.now() < end) {
-    try {
-      last = (await locator.textContent({ timeout: 1000 })) || '';
-    } catch {
-      last = last || '';
-    }
-    if (regex.test(last)) return last;
-    await delay(200);
-  }
-  throw new Error('timed out waiting for ' + label + ', last text: ' + last.slice(0, 300));
-}
-
-async function openUnit(page) {
-  const predict = page.getByTestId('step-predict');
-  try {
-    await predict.waitFor({ state: 'visible', timeout: 10000 });
-    return;
-  } catch {
-    void 0;
-  }
-  const rail = page.getByTestId('rail-unit');
-  if (await rail.count()) {
-    await rail.click().catch(() => {});
-  }
-  try {
-    await predict.waitFor({ state: 'visible', timeout: 6000 });
-    return;
-  } catch {
-    void 0;
-  }
-  await page.getByTestId('nav-topics').click();
-  await page.getByTestId('topics-view').waitFor({ state: 'visible', timeout: 20000 });
-  const start = page.locator('[data-testid="topics-view"] button').filter({ hasText: /start|open|begin|continue/i }).first();
-  if (await start.count()) {
-    await start.click().catch(() => {});
-  }
-  const session = page.getByTestId('nav-session');
-  if (await session.count()) {
-    await session.click().catch(() => {});
-  }
-  await predict.waitFor({ state: 'visible', timeout: 20000 });
-}
-
-async function next(page) {
-  const button = page.getByTestId('step-next');
-  await button.waitFor({ state: 'visible', timeout: 15000 });
-  const worked = page.getByTestId('worked-next');
-  while (await worked.count()) await worked.click();
-  await waitUntil(() => button.isEnabled(), 5000, 100, 'next button to enable');
-  await button.click();
-}
-
-async function answerPrediction(page) {
-  await page.getByTestId('predict-input').fill(PREDICT);
-  const reveal = page.getByTestId('predict-reveal');
-  await waitUntil(() => reveal.isEnabled(), 10000, 100, 'predict reveal to enable after typing');
-  await reveal.click();
-  await next(page);
-}
-
-async function advanceToFaded(page) {
-  await openUnit(page);
-  await answerPrediction(page);
-  await page.getByTestId('step-explain').waitFor({ state: 'visible', timeout: 15000 });
-  await next(page);
-  await page.getByTestId('step-worked').waitFor({ state: 'visible', timeout: 15000 });
-  await next(page);
-  await page.getByTestId('step-faded').waitFor({ state: 'visible', timeout: 15000 });
-}
-
-async function answerFaded(page) {
-  const radios = page.locator('[data-testid="step-faded"] input[type="radio"]');
-  if (await radios.count()) {
-    try {
-      await radios.first().check({ timeout: 3000 });
-    } catch {
-      await radios.first().click({ force: true }).catch(() => {});
-    }
-  } else {
-    const texts = page.locator('[data-testid="step-faded"] input[type="text"], [data-testid="step-faded"] textarea, [data-testid="step-faded"] input[type="number"]');
-    assert.ok((await texts.count()) > 0, 'the faded step must offer a way to answer');
-    await texts.first().fill('0');
-  }
-  await page.getByTestId('faded-check-btn').click();
-  await delay(300);
-}
-
-async function advanceToProduce(page) {
-  await advanceToFaded(page);
-  await answerFaded(page);
-  await next(page);
-  await page.getByTestId('step-produce').waitFor({ state: 'visible', timeout: 15000 });
-}
-
-async function submitAnswers(page, answers) {
-  const areas = page.locator('[data-testid="step-produce"] textarea');
-  const count = await areas.count();
-  assert.ok(count >= answers.length, 'expected ' + answers.length + ' answer fields on produce, found ' + count);
-  for (let index = 0; index < answers.length; index += 1) {
-    await areas.nth(index).fill(answers[index]);
-  }
-  const confidence = page.getByTestId('confidence-solid');
-  if (await confidence.count()) await confidence.click({ timeout: 10000 });
-  await page.getByTestId('check-answer-btn').click();
-  const grade = page.getByTestId('grade-result');
-  await grade.waitFor({ state: 'visible', timeout: 60000 });
-  return grade;
+function assertNoErrors(watch, where) {
+  assert.equal(watch.consoleErrors.length, 0, where + ': console errors: ' + watch.consoleErrors.join(' | '));
+  assert.equal(watch.failed.length, 0, where + ': failed requests: ' + watch.failed.join(' | '));
 }
 
 async function storageText(page) {
@@ -348,71 +199,31 @@ function fieldWithQuestion(page, question) {
   return page.locator('label.field').filter({ hasText: question }).first().locator('textarea');
 }
 
-async function predictHint(browser, root, env) {
-  await withServer(root, env, 'vault-predict-hint', null, async (server) => {
-    await withPage(browser, server, { viewport: VIEWPORT }, async (page) => {
-      watchPage(page);
-      await openUnit(page);
-      const input = page.getByTestId('predict-input');
-      const hint = page.getByTestId('predict-hint');
-      await hint.waitFor({ state: 'visible', timeout: 15000 });
-      assert.equal((await hint.textContent() || '').trim(), HINT, 'the predict hint must carry the exact text');
-      const layout = await page.evaluate(() => {
-        const box = document.querySelector('[data-testid="predict-input"]');
-        const line = document.querySelector('[data-testid="predict-hint"]');
-        if (!box || !line) return null;
-        return { boxBottom: box.getBoundingClientRect().bottom, lineTop: line.getBoundingClientRect().top };
-      });
-      assert.ok(layout !== null, 'the predict input and hint must both be in the page');
-      assert.ok(layout.lineTop >= layout.boxBottom - 8, 'the predict hint must sit under the prediction box; box bottom ' + layout.boxBottom + ', hint top ' + layout.lineTop);
-      await input.fill(PREDICT_DRAFT);
-      await waitUntil(async () => (await hint.count()) === 0 || !(await hint.first().isVisible()), 5000, 100, 'the predict hint to disappear once text is typed');
-    });
-  });
+async function submitAnswers(page, answers) {
+  const areas = page.locator('[data-testid="step-produce"] textarea');
+  const count = await areas.count();
+  assert.ok(count >= answers.length, 'expected ' + answers.length + ' answer fields on produce, found ' + count);
+  for (let index = 0; index < answers.length; index += 1) {
+    await areas.nth(index).fill(answers[index]);
+  }
+  const confidence = page.getByTestId('confidence-solid');
+  if (await confidence.count()) await confidence.click({ timeout: 10000 });
+  await page.getByTestId('check-answer-btn').click();
+  const grade = page.getByTestId('grade-result');
+  await grade.waitFor({ state: 'visible', timeout: 60000 });
+  return grade;
 }
 
-async function fadedNoAnswerGate(browser, root, env) {
-  await withServer(root, env, 'vault-faded-gate', null, async (server) => {
-    await withPage(browser, server, { viewport: VIEWPORT }, async (page) => {
-      watchPage(page);
-      await advanceToFaded(page);
-      await page.getByTestId('faded-check-btn').click();
-      const message = page.getByText(NO_ANSWER, { exact: false }).first();
-      await message.waitFor({ state: 'visible', timeout: 8000 });
-      const fadedText = (await page.getByTestId('step-faded').textContent()) || '';
-      assert.ok(!fadedText.includes(FADED_EXPLAIN), 'the explanation must not appear before a real answer is checked');
-      assert.ok(!/Correct|Not yet|the answer is option/i.test(fadedText), 'the right answer must not be revealed before a real answer is checked');
-      await answerFaded(page);
-      await waitForText(page.getByTestId('step-faded'), new RegExp(FADED_EXPLAIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 10000, 'the faded explanation after a real answer');
-    });
-  });
-}
-
-async function closedBookBackButton(browser, root, env) {
-  await withServer(root, env, 'vault-closed-book', null, async (server) => {
-    await withPage(browser, server, { viewport: VIEWPORT }, async (page) => {
-      watchPage(page);
-      await advanceToProduce(page);
-      const prev = page.getByTestId('step-prev');
-      await prev.waitFor({ state: 'visible', timeout: 10000 });
-      assert.equal(await prev.isDisabled(), true, 'Back must be disabled on the closed-book produce step');
-      assert.equal(await prev.getAttribute('title'), CLOSED_TITLE, 'Back must explain why it is disabled');
-      await submitAnswers(page, ANSWERS);
-      await waitUntil(() => prev.isEnabled(), 15000, 200, 'Back to be enabled once the answer is graded');
-    });
-  });
-}
-
-async function draftsSurvive(browser, root, env) {
-  await withServer(root, env, 'vault-drafts', prepareRecallSource, async (server) => {
+async function answerDraftsSurviveBlockedStorage(browser, root, env) {
+  await withServer(root, env, 'vault-drafts-blocked', null, async (server) => {
     await withPage(browser, server, { viewport: VIEWPORT }, async (page) => {
       const errors = [];
       page.on('pageerror', (error) => errors.push(String(error)));
-      await openUnit(page);
-      const input = page.getByTestId('predict-input');
-      await input.fill(PREDICT_DRAFT);
+      await openAnswerForm(page);
+      const area = page.locator('[data-testid="step-produce"] textarea').first();
+      await area.fill(PRODUCE_DRAFTS[0]);
       await delay(500);
-      assert.equal(await input.inputValue(), PREDICT_DRAFT, 'typing must still work when localStorage is blocked');
+      assert.equal(await area.inputValue(), PRODUCE_DRAFTS[0], 'typing must still work when localStorage is blocked');
       assert.equal(errors.length, 0, 'blocked localStorage must not raise a page error: ' + errors.join(' | '));
     }, async (context) => {
       await context.addInitScript(() => {
@@ -424,35 +235,14 @@ async function draftsSurvive(browser, root, env) {
         });
       });
     });
+  });
+}
 
+async function draftsSurvive(browser, root, env) {
+  await withServer(root, env, 'vault-drafts', prepareRecallSource, async (server) => {
     await withPage(browser, server, { viewport: VIEWPORT }, async (page) => {
       watchPage(page);
-      await openUnit(page);
-      await page.getByTestId('predict-input').fill(PREDICT_DRAFT);
-      await page.getByTestId('nav-topics').click();
-      await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
-      await page.getByTestId('nav-session').click();
-      await page.getByTestId('predict-input').waitFor({ state: 'visible', timeout: 20000 });
-      assert.equal(await page.getByTestId('predict-input').inputValue(), PREDICT_DRAFT, 'the prediction draft must survive a Session to Skill Map round trip');
-      await waitUntil(async () => {
-        const saved = await storageText(page);
-        return saved.includes(PREDICT_DRAFT) && saved.includes('hlw-lesson-01');
-      }, 5000, 100, 'the prediction draft to be stored under the task id');
-
-      await answerPrediction(page);
-      await page.getByTestId('step-explain').waitFor({ state: 'visible', timeout: 15000 });
-      await next(page);
-      await page.getByTestId('step-worked').waitFor({ state: 'visible', timeout: 15000 });
-      await next(page);
-      await page.getByTestId('step-faded').waitFor({ state: 'visible', timeout: 15000 });
-      await page.getByTestId('nav-topics').click();
-      await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
-      await page.getByTestId('nav-session').click();
-      await page.getByTestId('step-faded').waitFor({ state: 'visible', timeout: 20000 });
-      await answerFaded(page);
-      await next(page);
-      await page.getByTestId('step-produce').waitFor({ state: 'visible', timeout: 15000 });
-
+      await openAnswerForm(page);
       const areas = page.locator('[data-testid="step-produce"] textarea');
       assert.ok((await areas.count()) >= PRODUCE_DRAFTS.length, 'the produce step must show its answer fields');
       for (let index = 0; index < PRODUCE_DRAFTS.length; index += 1) {
@@ -466,15 +256,14 @@ async function draftsSurvive(browser, root, env) {
       await page.getByTestId('nav-topics').click();
       await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
       await page.getByTestId('nav-session').click();
-      await page.getByTestId('step-produce').waitFor({ state: 'visible', timeout: 20000 });
+      await openAnswerForm(page);
       for (let index = 0; index < PRODUCE_DRAFTS.length; index += 1) {
         assert.equal(await areas.nth(index).inputValue(), PRODUCE_DRAFTS[index], 'produce answer ' + (index + 1) + ' must survive a Session to Skill Map round trip');
       }
 
       await page.reload({ waitUntil: 'load' });
       await delay(1200);
-      await page.getByTestId('rail-unit').click();
-      await page.getByTestId('step-produce').waitFor({ state: 'visible', timeout: 20000 });
+      await openAnswerForm(page);
       for (let index = 0; index < PRODUCE_DRAFTS.length; index += 1) {
         assert.equal(await areas.nth(index).inputValue(), PRODUCE_DRAFTS[index], 'produce answer ' + (index + 1) + ' must survive a reload');
       }
@@ -511,11 +300,15 @@ async function draftsSurvive(browser, root, env) {
 }
 
 async function wrapupNextTask(browser, root, env) {
-  await withServer(root, env, 'vault-wrapup', prepareSecondUnit, async (server) => {
+  await withServer(root, env, 'vault-wrapup', prepareSecondLesson, async (server) => {
     await withPage(browser, server, { viewport: VIEWPORT }, async (page) => {
-      watchPage(page);
-      await advanceToProduce(page);
-      await submitAnswers(page, ANSWERS);
+      const watch = watchPage(page);
+      await openAnswerForm(page);
+      await submitAnswers(page, [
+        'Retrieval strength is how easily an idea comes to mind right now. Storage strength is how deeply it is learned and how well it lasts.',
+        'Rereading raises retrieval strength, so the page feels familiar and easy, but it barely moves storage strength, so the feeling of knowing misleads.',
+        'I will close my notes and write down what I remember before checking, twice this week while studying.',
+      ]);
       await page.getByTestId('rail-wrapup').click();
       const button = page.getByTestId('wrapup-next-task');
       await button.waitFor({ state: 'visible', timeout: 15000 });
@@ -527,20 +320,26 @@ async function wrapupNextTask(browser, root, env) {
       assert.match(label, /Start next task/i, 'the wrap-up button must offer the next task');
       await button.click();
       await waitUntil(async () => (await page.getByTestId('rail-unit').getAttribute('aria-selected')) === 'true', 15000, 100, 'the Active Unit tab to be selected');
-      await page.getByTestId('step-predict').waitFor({ state: 'visible', timeout: 20000 });
-      const firstStep = (await page.getByTestId('step-predict').textContent()) || '';
-      assert.ok(firstStep.includes(NEXT_TASK_PROMPT), 'the Active Unit must show the next task\'s first step; got ' + firstStep.slice(0, 400));
+      const frame = page.getByTestId('legacy-iframe');
+      await frame.waitFor({ state: 'visible', timeout: 20000 });
+      await waitUntil(
+        async () => String((await frame.getAttribute('src')) || '').includes('0002-spacing.html'),
+        15000,
+        100,
+        'the Active Unit to open the next task\'s lesson page',
+      );
+      const src = String(await frame.getAttribute('src'));
+      assert.ok(src.includes('0002-spacing.html'), 'the Active Unit must open the next task\'s lesson page; got ' + src);
       assert.notEqual(await page.getByTestId('rail-wrapup').getAttribute('aria-selected'), 'true', 'the Wrap-up tab must be left behind');
+      assertNoErrors(watch, 'wrap-up next task');
     });
   });
 }
 
 const CHECKS = [
-  ['1. predict hint', predictHint],
-  ['2. faded empty-answer gate', fadedNoAnswerGate],
-  ['3. closed-book back button', closedBookBackButton],
-  ['4. drafts across tabs and reload', draftsSurvive],
-  ['5. wrap-up start next task', wrapupNextTask],
+  ['1. drafts survive blocked localStorage', answerDraftsSurviveBlockedStorage],
+  ['2. drafts across tabs and reload', draftsSurvive],
+  ['3. wrap-up start next task', wrapupNextTask],
 ];
 
 async function main() {
@@ -558,26 +357,21 @@ async function main() {
 
   let passed = 0;
   let failed = 0;
-  if (setupError) {
-    for (const [name] of CHECKS) {
-      console.log('FAIL ' + name + ': harness: ' + reasonOf(setupError));
-    }
-    failed = CHECKS.length;
-  } else {
-    for (const [name, run] of CHECKS) {
-      try {
-        await run(browser, root, env);
-        passed += 1;
-        console.log('PASS ' + name);
-      } catch (error) {
-        failed += 1;
-        console.log('FAIL ' + name + ': ' + reasonOf(error));
-      }
+  for (const [name, check] of CHECKS) {
+    try {
+      if (setupError) throw setupError;
+      await check(browser, root, env);
+      passed += 1;
+      console.log('PASS ' + name);
+    } catch (error) {
+      failed += 1;
+      console.log('FAIL ' + name + ': ' + ((error && error.message) || String(error)));
     }
   }
+  if (browser) await browser.close().catch(() => {});
   fs.rmSync(root, { recursive: true, force: true });
-  console.log(passed + '/' + CHECKS.length + ' PASS');
-  if (failed > 0) process.exitCode = 1;
+  console.log(passed + '/' + (passed + failed) + ' PASS');
+  if (failed !== 0) process.exitCode = 1;
 }
 
 await run(main);

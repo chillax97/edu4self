@@ -315,23 +315,6 @@ def _questions_by_section(vault, task):
     for index, label in enumerate(submit.get("fields") or [], start=1):
         if isinstance(label, str) and label.strip():
             questions[index] = re.sub(r"^\s*\d+\.\s*", "", label)
-    rel = task.get("unit")
-    if not isinstance(rel, str) or not rel:
-        return questions
-    try:
-        unit = content.load_unit(vault, rel)
-    except content.ContentError:
-        return questions
-    for step in unit.get("steps") or []:
-        if not isinstance(step, dict) or step.get("kind") != "produce":
-            continue
-        for question in step.get("questions") or []:
-            if not isinstance(question, dict):
-                continue
-            n = question.get("n")
-            prompt = question.get("prompt")
-            if isinstance(n, int) and not isinstance(n, bool) and isinstance(prompt, str) and prompt.strip():
-                questions[n] = prompt
     return questions
 
 
@@ -343,23 +326,6 @@ def _hints_by_section(vault, task):
         for index, hint in enumerate(fields, start=1):
             if isinstance(hint, str) and hint.strip():
                 hints[index] = hint.strip()
-    rel = task.get("unit")
-    if not isinstance(rel, str) or not rel:
-        return hints
-    try:
-        unit = content.load_unit(vault, rel)
-    except content.ContentError:
-        return hints
-    for step in unit.get("steps") or []:
-        if not isinstance(step, dict) or step.get("kind") != "produce":
-            continue
-        for question in step.get("questions") or []:
-            if not isinstance(question, dict):
-                continue
-            n = question.get("n")
-            hint = question.get("hint")
-            if isinstance(n, int) and not isinstance(n, bool) and isinstance(hint, str) and hint.strip():
-                hints[n] = hint.strip()
     return hints
 
 
@@ -986,9 +952,6 @@ def touched_tasks(vault, since, before_ids):
             found = task_id not in before
             if not found:
                 candidates = [os.path.join(vault, "_system", "keys", path, task_id + ".md")]
-                rel = task.get("unit")
-                if isinstance(rel, str) and rel:
-                    candidates.append(os.path.join(vault, *[p for p in rel.split("/") if p]))
                 page = _lesson_page_path(vault, task.get("href"))
                 if page:
                     candidates.append(page)

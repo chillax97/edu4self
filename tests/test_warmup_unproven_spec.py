@@ -67,23 +67,6 @@ def key_text(task_id, skills):
     return "\n".join(lines) + "\n"
 
 
-def unit_of(topic, task_id, prompts):
-    return {
-        "schema": 1,
-        "id": task_id,
-        "topic": topic,
-        "title": task_id,
-        "steps": [
-            {
-                "kind": "produce",
-                "closed_book": True,
-                "calculator": False,
-                "questions": [{"n": n, "prompt": prompt} for n, prompt in sorted(prompts.items())],
-            }
-        ],
-    }
-
-
 def grade(grade_id, topic, task, skill, outcome, days_ago=0, kind=None):
     ts = when(days_ago)
     entry = {
@@ -140,12 +123,12 @@ class SpecCase(unittest.TestCase):
                     "label": task["id"],
                     "title": task.get("title", task["id"]),
                 }
-                if task.get("unit"):
-                    item["unit"] = path + "/units/" + task["id"] + ".json"
-                    write_json(
-                        os.path.join(self.vault, item["unit"]),
-                        unit_of(tid, task["id"], task["unit"]),
-                    )
+                if task.get("fields"):
+                    item["submit"] = {
+                        "type": "answers",
+                        "fields": ["%d. %s" % (n, prompt)
+                                   for n, prompt in sorted(task["fields"].items())],
+                    }
                 queue.append(item)
             state["topics"].append(
                 {"id": tid, "title": tid, "path": path, "color": "#13a38b", "queue": queue}
@@ -227,7 +210,7 @@ class WarmupUnprovenTest(SpecCase):
                 {
                     "id": "alpha",
                     "skills": [{"id": "sk-a", "name": "Retrieval strength"}],
-                    "tasks": [{"id": "a1", "unit": {1: "What is retrieval strength?"}}],
+                    "tasks": [{"id": "a1", "fields": {1: "What is retrieval strength?"}}],
                     "keys": {"a1": ["sk-a"]},
                 }
             ]
@@ -249,8 +232,8 @@ class WarmupUnprovenTest(SpecCase):
                         {"id": "sk-b", "name": "Skill B"},
                     ],
                     "tasks": [
-                        {"id": "t1", "unit": {1: "Prompt A"}},
-                        {"id": "a1", "unit": {1: "Prompt B"}},
+                        {"id": "t1", "fields": {1: "Prompt A"}},
+                        {"id": "a1", "fields": {1: "Prompt B"}},
                     ],
                     "keys": {"t1": ["sk-a"], "a1": ["sk-b"]},
                 }
@@ -275,8 +258,8 @@ class WarmupUnprovenTest(SpecCase):
                         {"id": "sk-c", "name": "Skill C"},
                     ],
                     "tasks": [
-                        {"id": "b1", "unit": {1: "Prompt B"}},
-                        {"id": "c1", "unit": {1: "Prompt C"}},
+                        {"id": "b1", "fields": {1: "Prompt B"}},
+                        {"id": "c1", "fields": {1: "Prompt C"}},
                     ],
                     "keys": {"b1": ["sk-b"], "c1": ["sk-c"]},
                 }

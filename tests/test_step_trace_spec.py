@@ -583,38 +583,22 @@ class GraderLessonTextTest(unittest.TestCase):
         self.vault, self.env = make_vault(self.tmp)
         self.trace = load_fixture("valid_bfs_chain.json")
         self.page = os.path.join(self.vault, "how-learning-works", "lessons", "trace-text.html")
-        write_bytes(self.page, html_page(figure_scripts(json_script(self.trace))))
-        self.unit_rel = "how-learning-works/units/trace-unit.json"
-        write_text(os.path.join(self.vault, *self.unit_rel.split("/")), json.dumps({
-            "schema": 1,
-            "id": "trace-unit",
-            "topic": "how-learning-works",
-            "title": "Tracing a queue",
-            "steps": [{"kind": "explain", "heading": "Queues",
-                       "body": "A queue serves its front first."}],
-        }))
+        write_bytes(self.page, html_page("<p>A queue serves its front first.</p>" +
+                                         figure_scripts(json_script(self.trace))))
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_a_unit_task_gets_its_unit_text_and_the_trace_text(self):
+    def test_an_html_task_gets_its_page_text_and_the_trace_text(self):
         import grader
-        task = {"id": "trace-unit", "kind": "lesson", "status": "todo",
-                "unit": self.unit_rel, "href": "/vault/how-learning-works/lessons/trace-text.html"}
+        task = {"id": "trace-text", "kind": "lesson", "status": "todo",
+                "href": "/vault/how-learning-works/lessons/trace-text.html"}
         text = grader._lesson_text(self.vault, task)
         self.assertIn("A queue serves its front first.", text)
         for step in self.trace["steps"]:
             self.assertIn(step["note"], text)
         predict = next(step["predict"] for step in self.trace["steps"] if step.get("predict"))
         self.assertIn(predict["ask"], text)
-
-    def test_an_href_only_task_also_gets_the_trace_text(self):
-        import grader
-        task = {"id": "trace-text", "kind": "lesson", "status": "todo",
-                "href": "/vault/how-learning-works/lessons/trace-text.html"}
-        text = grader._lesson_text(self.vault, task)
-        for step in self.trace["steps"]:
-            self.assertIn(step["note"], text)
 
 
 # ---------------------------------------------------------------- gate reruns

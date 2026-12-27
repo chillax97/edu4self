@@ -371,13 +371,12 @@ The old grades stay in the history and count for nothing until the skills are ch
   label is that item word for word, and `edu4self check` fails otherwise), `exercise` (optional: the vault folder holding the task's `check.py`, `HINTS.md`
   and `trace/`, e.g. `"python/exercises/p03b"`; see section 6), `calculator` (optional, `true` puts a
   small calculator in the answer form: set it when the rules allow a calculator, never when the question
-  tests mental arithmetic), `unit` (optional: the typed lesson at `<topic>/units/<task-id>.json`; its
-  `skills`, plus the older single `skill`, are the skills the lesson teaches, and its key covers
-  exactly those, section 7). A `todo` task needs `href` or `submit`. `href` is `/vault/<path>` for vault
-  files; question labels are at most 1000 characters. A task with `submit` is `todo` or `locked`; the
-  engine shows it done once a grade passes. Only a task without `submit` (a reading) may be `done`. Tasks
-  carry no dates: spacing comes from the order in `PLAN.md` (section 5), and a task unlocks when the
-  units before it are done.
+  tests mental arithmetic), `skills` (optional: the ids of the skills the task teaches, from the topic's
+  `graph.json`; a lesson's key covers exactly those, section 7). A `todo` task needs `href` or `submit`.
+  `href` is `/vault/<path>` for vault files; question labels are at most 1000 characters. A task with
+  `submit` is `todo` or `locked`; the engine shows it done once a grade passes. Only a task without
+  `submit` (a reading) may be `done`. Tasks carry no dates: spacing comes from the order in `PLAN.md`
+  (section 5), and a task unlocks when the units before it are done.
 - `recall[]` (optional): questions for the dashboard's "From memory" warm-up, `{id, q, from, key,
   calculator?, added?}`. `id` is unique (`[A-Za-z0-9._-]`), `q` is one line (at most 300 characters)
   answerable from memory in under a minute, `from` is the id of the task it tests, and `key` is
@@ -622,12 +621,12 @@ didn't pass its checks. Ask your tutor to fix it." Fix the task, then gate it ag
 `./edu4self gate --vault <vault> --task <task-id>`; the hold clears when that run writes any other
 status.
 
-**The exam measures the lesson.** A lesson's typed unit lists the skills it teaches in `skills` (plus
-the older single `skill`). Its key covers exactly those. Every section names one of them, or `none` for
-a question that is not skill evidence. Every skill in the unit has a section. `edu4self check` fails
-when a section names a skill the lesson does not teach, when a taught skill has no section, or when a
-unit skill is not in `graph.json` or is retired. Choose the unit's skills from what the lesson teaches,
-before you write its exercises, never from the key.
+**The exam measures the lesson.** A lesson task lists the skills it teaches in `skills` on its queue
+entry (section 3). Its key covers exactly those. Every section names one of them, or `none` for a
+question that is not skill evidence. Every skill in `skills` has a section. `edu4self check` fails when
+a section names a skill the lesson does not teach, when a taught skill has no section, or when a skill
+in `skills` is not in `graph.json` or is retired. Choose the task's `skills` from what the lesson
+teaches, before you write its exercises, never from the key.
 
 The exam writer and a separate checker agree in at most 6 rounds (the `write-lesson` skill says how).
 Questions still in dispute after round 6 are dropped. A skill left without a question goes into
@@ -655,7 +654,8 @@ Not required (never fail an answer for leaving these out):
 - <an example from the page, a detail past what the question asks, another correct route>
 ```
 
-- One section per `submit` field, numbered the same. The section number is the `n` of a grade request.
+- One section per `submit` field, numbered `1..N` matching the `N` fields. The section number is the
+  `n` of a grade request. `edu4self check` fails when a section number is missing or extra.
 - Each section has exactly one `Skill:` line naming a skill of the topic's `graph.json` that is not
   retired, or `Skill: none` for a question that is never skill evidence (a goal, a habit, "how did that
   feel"). A question that tests two skills is two questions. Add the skill to `graph.json` before the key

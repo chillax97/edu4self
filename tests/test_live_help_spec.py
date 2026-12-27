@@ -394,34 +394,14 @@ class KeySectionTest(unittest.TestCase):
         self.assertIsNone(helper(None, 1))
 
 
-class TypedUnitLessonTest(SpecCase):
-    def typed_unit(self):
-        return {
-            "schema": 1,
-            "id": TASK,
-            "topic": TOPIC,
-            "title": "A typed lesson",
-            "steps": [
-                {"kind": "explain", "heading": "First", "body": "BODY-MARKER"},
-                {"kind": "worked", "prompt": "Work it", "steps": ["WORKED-ONE-MARKER", "WORKED-TWO-MARKER"]},
-                {"kind": "predict", "prompt": "Guess", "reveal": "REVEAL-MARKER"},
-                {"kind": "faded", "prompt": "Try", "ask": "Which?", "explain": "FADED-MARKER",
-                 "check": {"type": "number", "value": 2}},
-            ],
-        }
-
-    def test_lesson_text_returns_unit_step_text_for_a_typed_unit(self):
+class LessonTextTest(SpecCase):
+    def test_lesson_text_returns_the_html_page_text(self):
         vault = self.vault()
-        write_json(os.path.join(vault, TOPIC, "units", TASK + ".json"), self.typed_unit())
-        task = {"id": TASK, "unit": "%s/units/%s.json" % (TOPIC, TASK)}
+        task = {"id": TASK, "href": "/vault/%s/lessons/0001-retrieval.html" % TOPIC}
 
         text = grader._lesson_text(vault, task)
-        for marker in ("BODY-MARKER", "WORKED-ONE-MARKER", "WORKED-TWO-MARKER",
-                       "REVEAL-MARKER", "FADED-MARKER"):
-            self.assertIn(marker, text)
-        self.assertLess(text.index("BODY-MARKER"), text.index("WORKED-ONE-MARKER"))
-        self.assertLess(text.index("WORKED-ONE-MARKER"), text.index("REVEAL-MARKER"))
-        self.assertLess(text.index("REVEAL-MARKER"), text.index("FADED-MARKER"))
+        self.assertIn(LESSON_MARKER, text)
+        self.assertIn("Trying to recall an answer strengthens the memory of it.", text)
 
 
 class ExplainTest(SpecCase):

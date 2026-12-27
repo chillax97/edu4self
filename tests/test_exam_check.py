@@ -14,7 +14,6 @@ SECTION_RE = re.compile(r"^##\s+(\d+)\.\s+", re.MULTILINE)
 SKILL_LINE_RE = re.compile(r"^Skill:\s*.*$", re.MULTILINE)
 SKILLS = ["storage-vs-retrieval-strength", "rereading-familiarity", "plan-retrieval-practice"]
 TASK = "hlw-lesson-01"
-UNIT = "how-learning-works/units/hlw-lesson-01.json"
 
 
 def read_text(path):
@@ -100,30 +99,26 @@ class ExamCheckTest(unittest.TestCase):
         res = self.run_cli("check", "--vault", vault)
         return res.returncode, res.stdout + res.stderr
 
-    def unit_path(self, vault):
-        return os.path.join(vault, UNIT)
-
     def lesson_key(self, vault):
         return os.path.join(vault, "_system", "keys", "how-learning-works", TASK + ".md")
 
-    def set_unit_skills(self, vault, skills):
-        path = self.unit_path(vault)
-        unit = read_json(path)
-        if skills is None:
-            unit.pop("skills", None)
-        else:
-            unit["skills"] = skills
-        write_json(path, unit)
-
-    def set_task_unit(self, vault, unit):
+    def set_task_skills(self, vault, skills):
         state_path = os.path.join(vault, "_system", "state.json")
         state = read_json(state_path)
         task = next(t for t in state["topics"][0]["queue"] if t["id"] == TASK)
-        if unit is None:
-            task.pop("unit", None)
+        if skills is None:
+            task.pop("skills", None)
         else:
-            task["unit"] = unit
+            task["skills"] = skills
         write_json(state_path, state)
+
+    def set_graph_retired(self, vault, skill_id):
+        path = os.path.join(vault, "how-learning-works", "graph.json")
+        graph = read_json(path)
+        for skill in graph["skills"]:
+            if skill["id"] == skill_id:
+                skill["retired"] = True
+        write_json(path, graph)
 
     def set_key_skills(self, vault, skill_map):
         path = self.lesson_key(vault)
@@ -132,20 +127,20 @@ class ExamCheckTest(unittest.TestCase):
 
     def test_key_covering_exactly_the_taught_skills_passes(self):
         vault = self.init_vault()
-        self.set_unit_skills(vault, SKILLS)
+        self.set_task_skills(vault, SKILLS)
         rc, out = self.check_vault(vault)
         self.assertEqual(rc, 0, out)
 
     def test_question_on_an_untaught_skill_fails(self):
         vault = self.init_vault()
-        self.set_unit_skills(vault, SKILLS[:2])
+        self.set_task_skills(vault, SKILLS[:2])
         rc, out = self.check_vault(vault)
         self.assertEqual(rc, 1, out)
         self.assertIn("question 3 tests plan-retrieval-practice, which this lesson does not teach", out)
 
     def test_taught_skill_without_a_question_fails(self):
         vault = self.init_vault()
-        self.set_unit_skills(vault, SKILLS)
+        self.set_task_skills(vault, SKILLS)
         self.set_key_skills(vault, {1: SKILLS[0], 2: "none", 3: SKILLS[2]})
         rc, out = self.check_vault(vault)
         self.assertEqual(rc, 1, out)
@@ -153,20 +148,26 @@ class ExamCheckTest(unittest.TestCase):
 
     def test_unknown_skill_id_in_the_unit_fails(self):
         vault = self.init_vault()
-        self.set_unit_skills(vault, SKILLS + ["ghost-skill"])
+        self.set_task_skills(vault, SKILLS + ["ghost-skill"])
         rc, out = self.check_vault(vault)
         self.assertEqual(rc, 1, out)
         self.assertIn("ghost-skill", out)
         self.assertIn("not a skill in graph.json", out)
 
-    def test_lesson_without_unit_or_unit_skills_is_unaffected(self):
+    def test_lesson_without_skills_is_unaffected(self):
         vault = self.init_vault()
-        self.set_unit_skills(vault, None)
+        self.set_task_skills(vault, None)
         rc, out = self.check_vault(vault)
         self.assertEqual(rc, 0, out)
-        self.set_task_unit(vault, None)
+
+    def test_retired_skill_id_in_the_task_fails(self):
+        vault = self.init_vault()
+        self.set_task_skills(vault, SKILLS)
+        self.set_graph_retired(vault, SKILLS[1])
         rc, out = self.check_vault(vault)
-        self.assertEqual(rc, 0, out)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(SKILLS[1], out)
+        self.assertIn("is retired", out)
 
 
 if __name__ == "__main__":

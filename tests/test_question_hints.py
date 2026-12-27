@@ -1,19 +1,24 @@
+import http.client
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.dirname(HERE)
 APP = os.path.join(ENGINE, "app")
+CLI = os.path.join(ENGINE, "edu4self")
+TEMPLATE = os.path.join(ENGINE, "template")
+VALIDATE = os.path.join(APP, "validate_state.py")
 sys.path.insert(0, APP)
 sys.path.insert(0, HERE)
 
-import content
-from test_units import HttpCase, TEMPLATE, VALIDATE, find_step, valid_unit
+import server
 
 
 def write_json(path, data):
@@ -79,37 +84,112 @@ class StateHintsTest(unittest.TestCase):
         self.assertIn("hint", output.lower())
 
 
-class UnitHintTest(unittest.TestCase):
-    def produce_question(self, unit):
-        return find_step(unit, "produce")["questions"][0]
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
 
-    def test_a_non_string_hint_is_rejected(self):
-        for value in (5, ["a"], {"a": 1}):
-            with self.subTest(value=value):
-                unit = valid_unit()
-                self.produce_question(unit)["hint"] = value
-                with self.assertRaises(content.ContentError):
-                    content.parse_unit(unit)
 
-    def test_an_over_600_character_hint_is_rejected(self):
-        unit = valid_unit()
-        self.produce_question(unit)["hint"] = "x" * 601
-        with self.assertRaises(content.ContentError):
-            content.parse_unit(unit)
+def clean_env(tmp):
+    env = dict(os.environ)
+    env["EDU4SELF_CONFIG_HOME"] = os.path.join(tmp, "cfg")
+    env["HOME"] = tmp
+    env["CLAUDE_CONFIG_DIR"] = os.path.join(tmp, "claude")
+    env["EDU4SELF_NO_UPDATE_CHECK"] = "1"
+    env.pop("EDU4SELF_VAULT", None)
+    env.pop("EDU4SELF_PORT", None)
+    return env
 
-    def test_a_valid_hint_and_an_absent_hint_are_accepted(self):
-        unit = valid_unit()
-        self.produce_question(unit)["hint"] = "x" * 600
-        content.parse_unit(unit)
-        unit_absent = valid_unit()
-        content.parse_unit(unit_absent)
 
-    def test_a_whitespace_only_hint_is_rejected(self):
-        unit = valid_unit()
-        self.produce_question(unit)["hint"] = "   "
-        with self.assertRaises(content.ContentError):
-            content.parse_unit(unit)
+def init_vault(tmp, port):
+    env = clean_env(tmp)
+    vault = os.path.join(tmp, "vault")
+    result = subprocess.run(
+        [sys.executable, CLI, "init", vault, "--name", "Tester", "--port", str(port)],
+        env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        encoding="utf-8", timeout=120,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("init failed: " + result.stdout + result.stderr)
+    return vault, env
 
+
+def read_text(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def read_bytes(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def write_bytes(path, data):
+    with open(path, "wb") as fh:
+        fh.write(data)
+
+
+class HttpCase(unittest.TestCase):
+    @classmethod
+    def boot(cls, prefix):
+        cls.tmp = tempfile.mkdtemp(prefix=prefix)
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
+        cls.port = free_port()
+        cls.vault, cls.env = init_vault(cls.tmp, cls.port)
+        cls.httpd = server.make_server(cls.vault, cls.port)
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.addClassCleanup(cls.thread.join, 5)
+        cls.addClassCleanup(cls.httpd.server_close)
+        cls.addClassCleanup(cls.httpd.shutdown)
+
+    def request(self, method, path, body=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        hdrs = {"Host": "127.0.0.1:%d" % self.port}
+        raw = None
+        if body is not None:
+            raw = json.dumps(body).encode("utf-8")
+            hdrs["Content-Type"] = "application/json"
+        if headers:
+            hdrs.update(headers)
+        conn.request(method, path, body=raw, headers=hdrs)
+        resp = conn.getresponse()
+        data = resp.read()
+        status = resp.status
+        conn.close()
+        return status, data, resp
+
+    def json_body(self, data):
+        return json.loads(data.decode("utf-8"))
+
+    def state_file(self):
+        return os.path.join(self.vault, "_system", "state.json")
+
+    def state(self):
+        return read_json(self.state_file())
+
+    def mutate_state(self, mutate):
+        path = self.state_file()
+        original = read_bytes(path)
+        self.addCleanup(write_bytes, path, original)
+        state = json.loads(original.decode("utf-8"))
+        mutate(state)
+        write_json(path, state)
+
+    def replace_file(self, path, data):
+        original = read_bytes(path)
+        self.addCleanup(write_bytes, path, original)
+        write_bytes(path, data)
+
+    def topic(self, state, topic_id="how-learning-works"):
+        return next(item for item in state["topics"] if item.get("id") == topic_id)
+
+    def task(self, task_id):
+        for topic in self.state()["topics"]:
+            for task in topic["queue"]:
+                if task.get("id") == task_id:
+                    return task
+        raise AssertionError("no task %s" % task_id)
 
 class HintsOpenedTest(HttpCase):
     @classmethod

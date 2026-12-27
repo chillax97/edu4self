@@ -227,7 +227,7 @@ function seedUnlocked(vault) {
       label: 'Lesson 02',
       title: 'Spacing that sticks',
       why: 'Builds on what lesson 01 taught.',
-      unit: TOPIC + '/units/' + UNLOCKED + '.json',
+      href: '/vault/' + TOPIC + '/lessons/0002-spacing.html',
       effort: '10 min',
       unlock: 'Opens once you prove ' + PREREQUISITE_NAME + '.',
       submit: {
@@ -237,21 +237,10 @@ function seedUnlocked(vault) {
       },
     });
   });
-  writeJson(path.join(vault, TOPIC, 'units', UNLOCKED + '.json'), {
-    schema: 1,
-    id: UNLOCKED,
-    topic: TOPIC,
-    title: 'Spacing that sticks',
-    skills: [NEXT_SKILL],
-    steps: [
-      {
-        kind: 'predict',
-        title: 'Before you read',
-        prompt: 'Would studying on two days beat one long session?',
-        reveal: 'Spacing wins for the same reason retrieval does: it forces recall after forgetting.',
-      },
-    ],
-  });
+  writeText(
+    path.join(vault, TOPIC, 'lessons', '0002-spacing.html'),
+    '<!doctype html><html><body><p>Spacing beats cramming.</p></body></html>\n',
+  );
   writeText(
     path.join(vault, '_system', 'keys', TOPIC, UNLOCKED + '.md'),
     ['# Answer key: ' + UNLOCKED, '', '## 1. Spacing', '', 'Skill: ' + NEXT_SKILL, '', 'Required:', '- 1a. Spaced practice forces retrieval after forgetting.', ''].join('\n'),

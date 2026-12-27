@@ -25,7 +25,6 @@ import type {
   GradeFollowUp,
   GradeRecord,
   HintsResponse,
-  ProduceQuestion,
   SocraticTurn,
   SubmitSpec,
   TaskKind,
@@ -43,13 +42,11 @@ export interface ProduceFormProps {
   intro?: string;
   labels: string[];
   hints?: Array<string | null>;
-  numbers?: number[];
   providerReady?: boolean;
   calculator: boolean;
   exercise: string | null;
   submissionKind: "answers" | "done";
   onRefresh: () => void;
-  onGraded?: () => void;
   next?: NextAction | null;
   unproven?: string[];
   onStartTask?: (taskId: string) => void;
@@ -68,20 +65,12 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong.";
 }
 
-export function labelsFor(
-  questions: ProduceQuestion[] | undefined,
-  submit: SubmitSpec | null,
-): string[] {
-  if (questions !== undefined && questions.length > 0) return questions.map((question) => question.prompt);
+export function labelsFor(submit: SubmitSpec | null): string[] {
   if (submit !== null && submit.fields !== undefined && submit.fields.length > 0) return submit.fields;
   return ["Answer"];
 }
 
-export function hintsFor(
-  questions: ProduceQuestion[] | undefined,
-  submit: SubmitSpec | null,
-): Array<string | null> {
-  if (questions !== undefined && questions.length > 0) return questions.map((question) => question.hint ?? null);
+export function hintsFor(submit: SubmitSpec | null): Array<string | null> {
   if (submit !== null && submit.hints !== undefined && submit.hints.length > 0) return submit.hints;
   return [];
 }
@@ -638,13 +627,11 @@ export function ProduceForm({
   intro,
   labels,
   hints = [],
-  numbers,
   providerReady = true,
   calculator,
   exercise,
   submissionKind,
   onRefresh,
-  onGraded,
   next = null,
   unproven = [],
   onStartTask,
@@ -751,7 +738,6 @@ export function ProduceForm({
       setGrade(response.grade);
       setPending(false);
       clearDraft(unitDraftKey(task, "produce"));
-      onGraded?.();
     } else {
       setPending(true);
     }
@@ -803,7 +789,6 @@ export function ProduceForm({
               setGrade(response.grade);
               setPending(false);
               clearDraft(unitDraftKey(task, "produce"));
-              onGraded?.();
               onRefresh();
               return;
             }
@@ -896,7 +881,7 @@ export function ProduceForm({
           {labels.map((label, index) => {
             const hint = hints[index] ?? null;
             const staticHint = hint !== null && hint.trim().length > 0 ? hint : null;
-            const number = numbers?.[index] ?? index + 1;
+            const number = index + 1;
             const mode = hintMode(providerReady, staticHint);
             const view = hintViews[index];
             const busy = hintBusy.includes(index);

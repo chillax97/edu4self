@@ -26,7 +26,7 @@ edu4self is a local web dashboard around one folder of plain files (the **vault*
 | LLM runtime | `app/llm.py`, `app/claude_cli.py` | two-speed provider layer (`claude`, `codex`, `gemini`, optional direct HTTP `api`): fast zero-tool JSON (`complete_json`) and deep vault-fenced authoring (`start_author`) |
 | live grader | `app/grader.py` | builds strict per-section JSON schemas from answer keys, runs fast grading (`grade_attempt`) and 1–2 turn ungraded Socratic coaching (`socratic_turn`), writes only via `evidence.record_grade` |
 | live help | `app/live_help.py` | writes a personal hint for one question behind a word-overlap and giveaway check, and explains a selected passage in a lesson; appends `_system/hints.jsonl` and `_system/explains.jsonl` |
-| evidence & mastery | `app/content.py`, `app/evidence.py`, `app/mastery.py`, `app/progress.py` | parses `graph.json`, structured `units/*.json`, and answer keys; computes pass/fail deterministically; appends `grades.jsonl`; projects BKT+decay skill levels, recall due dates, and calibration |
+| evidence & mastery | `app/content.py`, `app/evidence.py`, `app/mastery.py`, `app/progress.py` | parses `graph.json` and answer keys; computes pass/fail deterministically; appends `grades.jsonl`; projects BKT+decay skill levels, recall due dates, and calibration |
 | learner | `app/learner.py` | after each graded lesson, observes the attempt (quotes must be in the answers, one per graded question), appends `observations.jsonl` under a lock, and rebuilds `profile.json` from evidence, resolving a misconception only with a later passing observation or a dispute; `edu4self observe` adds the tutor's `stated` intake observations once their quotes check out against `learning-records/intake.md` |
 | focus & trophies | `app/activity.py`, `app/keepsakes.py` | focus-block rollups, streaks, and lightweight day/week/die keepsakes |
 | work record | `app/edu_trace.py` (copied to `<vault>/_system/` at start) | records checker runs and opened hints under `<exercise>/trace/` for grading context |
@@ -90,8 +90,8 @@ All routes require `Host: 127.0.0.1:<port>` or `localhost:<port>`. POSTs from an
 | method | path | body | result |
 |---|---|---|---|
 | GET | `/api/state` | | state, derived progress/graphs/calibration/recall/stuck/keepsakes, pending inbox, blocks, config, server info |
-| GET | `/api/unit?task=<id>` | | `{mode: "unit", unit, ...}` for structured `units/*.json` tasks or `{mode: "legacy", content_type, embed_href, ...}` for legacy `.html`/`.md`/no-`href` tasks; 400/404/422 |
-| GET | `/api/stamp` | | `{stamp}`, fingerprint of state.json, unit files, inbox, blocks, config, grades, and trace/ runs |
+| GET | `/api/unit?task=<id>` | | flat lesson payload `{topic, task, kind, title, href, embed_href, content_type, submit, exercise, calculator, ...}` for `.html`/`.md`/no-`href` tasks; 400/404/409 |
+| GET | `/api/stamp` | | `{stamp}`, fingerprint of state.json, inbox, blocks, config, grades, and trace/ runs |
 | GET | `/api/config` | | `{config, defaults, error}` |
 | GET | `/api/profile` | | `{profile, evidence: {obs-id: {question, quote}}}`; `profile` is null before the first graded lesson |
 | POST | `/api/config` | `{config}` or `{reset: true}` | 200 `{config}`, 400 `{error}` |
@@ -168,10 +168,10 @@ See [SECURITY.md](../SECURITY.md) to report a problem.
 
 ## Tests
 
-- `python3 -m unittest discover -s tests`: server routes, `unit.json` parsing & validation, config,
+- `python3 -m unittest discover -s tests`: server routes, state and answer-key validation, config,
   mastery/progress, evidence ingestion, LLM provider adapters, live grader & Socratic coaching,
   MCP, CLI, and migration. Zero external dependencies.
 - `cd web && npm run typecheck && npm test`: strict TypeScript check and Vitest pure-TS tests for
-  the recursive-descent formula evaluator, `faded` step checks, and vertical Skill Map DAG layout.
+  the recursive-descent formula evaluator and vertical Skill Map DAG layout.
 - `node web/e2e/end-to-end.spec.mjs`: real Chromium Playwright e2e suite against `python3 edu4self serve`
   (zero Vite dev server) on both fresh vaults and legacy vaults.

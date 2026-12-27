@@ -154,21 +154,6 @@ function keyText(task, skill, points) {
   ].join('\n');
 }
 
-function unitOf(topic, task, prompt) {
-  return {
-    schema: 1,
-    id: task,
-    topic,
-    title: task,
-    steps: [{
-      kind: 'produce',
-      closed_book: true,
-      calculator: false,
-      questions: [{ n: 1, prompt }],
-    }],
-  };
-}
-
 function graphOf(topic, skills) {
   return {
     schema: 1,
@@ -203,15 +188,13 @@ function seedVault(vault, inbox = []) {
       queue: [{
         id: topic.task, kind: 'lesson', status: 'done',
         label: topic.task.toUpperCase(), title: topic.task,
-        unit: topic.id + '/units/' + topic.task + '.json',
+        submit: { type: 'answers', fields: ['1. ' + topic.prompt] },
       }],
     });
     writeJson(path.join(vault, topic.id, 'graph.json'), graphOf(topic.id, [
       { id: topic.skill, name: topic.skillName },
       { id: topic.ghost, name: topic.ghostName },
     ]));
-    writeJson(path.join(vault, topic.id, 'units', topic.task + '.json'),
-      unitOf(topic.id, topic.task, topic.prompt));
     writeText(path.join(vault, '_system', 'keys', topic.id, topic.task + '.md'),
       keyText(topic.task, topic.skill, ['1a']));
     grades.push(

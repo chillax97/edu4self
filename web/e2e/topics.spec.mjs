@@ -1238,7 +1238,6 @@ async function checkTaskRows(browser, root, env) {
         const view = page.getByTestId('topics-view');
         const text = await view.innerText();
         assert.ok(text.includes('Retrieval beats rereading'), 'the lesson task row is on the page');
-        assert.ok(!text.includes('how-learning-works/units/hlw-lesson-01.json'), 'task rows do not show the unit file path');
         assert.ok(!/\b[\w.-]+\/units\/[\w./-]+\.json\b/.test(text), 'task rows show no units file path');
         assert.ok(!/\.json\b/.test(text), 'task rows show no .json path');
         assert.ok(/\blesson\b/.test(text), 'the task row still shows its kind');

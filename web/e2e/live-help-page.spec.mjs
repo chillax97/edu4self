@@ -118,24 +118,10 @@ async function openBox(frame) {
   await waitForText(frame, '[data-edu-explain-box]', EXPLANATION.slice(0, 40));
 }
 
-function dropUnit(vault) {
-  const statePath = path.join(vault, '_system', 'state.json');
-  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-  for (const topic of state.topics || []) {
-    for (const task of topic.queue || []) {
-      if (task.href === '/vault/how-learning-works/lessons/0001-retrieval-beats-rereading.html') {
-        delete task.unit;
-      }
-    }
-  }
-  fs.writeFileSync(statePath, JSON.stringify(state, null, 1));
-}
-
 async function withLesson(browser, root, name, env, fn) {
   const vault = path.join(root, name);
   const port = await freePort();
   initVault(vault, port, env, { name: 'Kim' });
-  dropUnit(vault);
   const server = await startServer(vault, port, env);
   const context = await browser.newContext({ viewport: VIEWPORT });
   try {

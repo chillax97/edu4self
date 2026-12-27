@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { freePort, initVault, launchBrowser, run, startServer, stopServer } from './harness.mjs';
+import { freePort, initVault, launchBrowser, openAnswerForm, run, startServer, stopServer } from './harness.mjs';
 
 const VIEWPORT = { width: 1440, height: 900 };
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -304,6 +304,7 @@ async function noCardWhileUnitFormActive(browser, root, env) {
     async (server) => {
       await withPage(browser, server, async (page) => {
         await openTab(page, 'Session');
+        await openAnswerForm(page);
 
         const field = page.getByRole('textbox').first();
         await field.waitFor({ state: 'visible', timeout: 20000 });

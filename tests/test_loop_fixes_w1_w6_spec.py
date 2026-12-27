@@ -794,24 +794,12 @@ def init_topic(vault):
     return state, topic, topic.get("path") or topic["id"]
 
 
-def add_unit(vault, topic_id, topic_path, task_id, prompts):
-    rel = "%s/units/%s.json" % (topic_path, task_id)
-    unit = {
-        "schema": 1,
-        "id": task_id,
-        "topic": topic_id,
-        "title": "Gate test unit",
-        "skills": [],
-        "minutes": 10,
-        "steps": [{
-            "kind": "produce",
-            "closed_book": True,
-            "questions": [{"n": index, "prompt": text}
-                          for index, text in enumerate(prompts, 1)],
-        }],
-    }
-    write_json(os.path.join(vault, *rel.split("/")), unit)
-    return rel
+def add_lesson(vault, topic_path, task_id, prompts):
+    rel = "%s/lessons/%s.html" % (topic_path, task_id)
+    body = "".join("<p>%s</p>" % text for text in prompts)
+    write_text(os.path.join(vault, *rel.split("/")),
+               "<!doctype html><html><body>%s</body></html>" % body)
+    return "/vault/" + rel
 
 
 def add_key(vault, topic_path, task_id, points=("1a",)):
@@ -825,10 +813,12 @@ def add_key(vault, topic_path, task_id, points=("1a",)):
                "\n".join(lines))
 
 
-def add_task(state, task_id, unit=None):
+def add_task(state, task_id, href=None, fields=None):
     task = {"id": task_id, "kind": "lesson", "status": "todo", "label": task_id, "title": task_id}
-    if unit:
-        task["unit"] = unit
+    if href:
+        task["href"] = href
+    if fields is not None:
+        task["submit"] = {"type": "answers", "fields": list(fields)}
     state["topics"][0]["queue"].append(task)
     return task
 
@@ -840,8 +830,8 @@ class GateErrorExitTest(unittest.TestCase):
         self.env = clean_env(self.tmp)
         self.vault = init_vault(self.tmp, self.env)
         state, topic, topic_path = init_topic(self.vault)
-        rel = add_unit(self.vault, topic["id"], topic_path, "gate-audit-1", ["What is the total?"])
-        add_task(state, "gate-audit-1", unit=rel)
+        href = add_lesson(self.vault, topic_path, "gate-audit-1", ["What is the total?"])
+        add_task(state, "gate-audit-1", href=href, fields=["What is the total?"])
         write_json(os.path.join(self.vault, "_system", "state.json"), state)
         add_key(self.vault, topic_path, "gate-audit-1")
 
@@ -893,17 +883,17 @@ class GradeRunGateTest(unittest.TestCase):
         with llm.RUN_LOCK:
             return list(llm.RUN["events"])
 
-    def test_author_watch_runs_the_gate_after_a_grade_run_for_changed_units(self):
+    def test_author_watch_runs_the_gate_after_a_grade_run_for_changed_lessons(self):
         state, topic, topic_path = init_topic(self.vault)
-        changed = "grade-unit-changed"
-        untouched = "grade-unit-old"
-        changed_rel = add_unit(self.vault, topic["id"], topic_path, changed, ["What is the total?"])
-        old_rel = add_unit(self.vault, topic["id"], topic_path, untouched, ["What is the total?"])
-        add_task(state, changed, unit=changed_rel)
-        add_task(state, untouched, unit=old_rel)
+        changed = "grade-lesson-changed"
+        untouched = "grade-lesson-old"
+        changed_href = add_lesson(self.vault, topic_path, changed, ["What is the total?"])
+        old_href = add_lesson(self.vault, topic_path, untouched, ["What is the total?"])
+        add_task(state, changed, href=changed_href, fields=["What is the total?"])
+        add_task(state, untouched, href=old_href, fields=["What is the total?"])
         write_json(os.path.join(self.vault, "_system", "state.json"), state)
         since = time.time() - 5
-        old_path = os.path.join(self.vault, *old_rel.split("/"))
+        old_path = os.path.join(self.vault, *old_href[len("/vault/"):].split("/"))
         os.utime(old_path, (since - 60, since - 60))
 
         llm.author_watch(FakeProc(), "grade", allow_repair=False, since=since,

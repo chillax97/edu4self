@@ -255,33 +255,17 @@ class GateCase(unittest.TestCase):
         self.add_task(task_id, exercise=rel, href=self.lesson_href())
         return rel
 
-    def add_unit(self, task_id, questions):
-        rel = "%s/units/%s.json" % (self.topic_path, task_id)
-        unit = {
-            "schema": 1,
-            "id": task_id,
-            "topic": self.topic_id,
-            "title": "Gate test unit",
-            "skills": [],
-            "minutes": 10,
-            "steps": [{
-                "kind": "produce",
-                "closed_book": True,
-                "questions": [{"n": i, "prompt": text}
-                              for i, text in enumerate(questions, 1)],
-            }],
-        }
-        write_json(os.path.join(self.vault, *rel.split("/")), unit)
+    def set_questions(self, task_id, questions):
         state = self.read_state()
         for topic in state["topics"]:
             for item in topic.get("queue") or []:
                 if item.get("id") == task_id:
-                    item["unit"] = rel
+                    item["submit"] = {"type": "answers", "intro": "From memory.",
+                                      "fields": list(questions)}
         self.write_state(state)
-        return rel
 
     def add_key(self, task_id, sections):
-        """sections: [(n, [point ids])]; the question text lives in the unit."""
+        """sections: [(n, [point ids])]; the question text lives in submit.fields."""
         lines = ["# Answer key: %s" % task_id, ""]
         for n, points in sections:
             lines += ["## %d. Question %d" % (n, n), "", "Required:"]
@@ -294,7 +278,7 @@ class GateCase(unittest.TestCase):
 
     def add_key_task(self, task_id, points=("1a", "1b")):
         self.add_task(task_id, href=self.lesson_href())
-        self.add_unit(task_id, ["What is the total, in your own words?"])
+        self.set_questions(task_id, ["What is the total, in your own words?"])
         self.add_key(task_id, [(1, list(points))])
 
     # ---- gate and fake complete ----------------------------------------
@@ -462,7 +446,7 @@ class GateCase(unittest.TestCase):
     def test_10_no_provider_is_an_error_with_exercise(self):
         gate = self.gate()
         self.add_exercise_task("gate-nomodel-10", starter="fails", reference="passes")
-        self.add_unit("gate-nomodel-10", ["What is the total?"])
+        self.set_questions("gate-nomodel-10", ["What is the total?"])
         self.add_key("gate-nomodel-10", [(1, ["1a"])])
         record = gate.gate_task(self.vault, "gate-nomodel-10", self.cfg)
         self.assertEqual(record["status"], "error", record)
@@ -473,12 +457,12 @@ class GateCase(unittest.TestCase):
         self.assertEqual(record["exercise"]["starter"], "fails", record["exercise"])
         self.assertEqual(record["exercise"]["reference"], "passes", record["exercise"])
 
-    def test_11_task_without_unit_skips_notes(self):
+    def test_11_task_without_question_text_skips_notes(self):
         gate = self.gate()
-        self.add_task("gate-nounit-11", href=self.lesson_href())
-        self.add_key("gate-nounit-11", [(1, ["1a"])])
+        self.add_task("gate-noq-11", href=self.lesson_href())
+        self.add_key("gate-noq-11", [(1, ["1a"])])
         complete = self.fake_complete(self.audit_data([(1, [("1a", True, "")])]))
-        result = gate.key_audit(self.vault, self.task("gate-nounit-11"), self.cfg,
+        result = gate.key_audit(self.vault, self.task("gate-noq-11"), self.cfg,
                                 complete=complete)
         self.assertEqual(result["status"], "skipped", result)
         self.assertEqual(result["problems"], [])
@@ -536,7 +520,7 @@ class GateCase(unittest.TestCase):
         self.add_exercise_task("gate-cli-ok-14")
         self.add_exercise_task("gate-cli-fail-14", reference="fails")
         self.add_exercise_task("gate-cli-error-14", starter="fails", reference="passes")
-        self.add_unit("gate-cli-error-14", ["What is the total?"])
+        self.set_questions("gate-cli-error-14", ["What is the total?"])
         self.add_key("gate-cli-error-14", [(1, ["1a"])])
 
         ok = run_cli(["gate", "--vault", self.vault, "--task", "gate-cli-ok-14"], self.env)
@@ -583,7 +567,7 @@ class GateTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.vault = self.tmp.name
         self.task = {"id": "task-1", "kind": "lesson", "status": "todo",
-                     "exercise": "topic/exercises/task-1", "unit": "topic/units/task-1.json"}
+                     "exercise": "topic/exercises/task-1"}
         self.write_state()
         self.folder = os.path.join(self.vault, "topic", "exercises", "task-1")
 
@@ -595,12 +579,8 @@ class GateTests(unittest.TestCase):
         write_text(os.path.join(self.vault, "_system", "state.json"),
                    json.dumps(state, indent=1))
 
-    def write_units(self, prompt="Why is it so?"):
-        unit = {"schema": 1, "id": "task-1", "topic": "topic", "title": "Task one",
-                "steps": [{"kind": "produce", "closed_book": True,
-                           "questions": [{"n": 1, "prompt": prompt}]}]}
-        write_text(os.path.join(self.vault, "topic", "units", "task-1.json"),
-                   json.dumps(unit, indent=1))
+    def set_question(self, prompt="Why is it so?"):
+        self.task["submit"] = {"type": "answers", "fields": [prompt]}
 
     def write_key(self, text):
         write_text(os.path.join(self.vault, "_system", "keys", "topic", "task-1.md"), text)
@@ -618,7 +598,7 @@ class GateTests(unittest.TestCase):
 
     def test_key_audit_flags_with_a_majority(self):
         self.write_key(self.key())
-        self.write_units()
+        self.set_question()
         replies = [self.reply(False), self.reply(True), self.reply(False)]
         calls = []
 
@@ -634,7 +614,7 @@ class GateTests(unittest.TestCase):
 
     def test_one_false_reply_does_not_flag(self):
         self.write_key(self.key())
-        self.write_units()
+        self.set_question()
         replies = [self.reply(False), self.reply(True), self.reply(True)]
         calls = []
 
@@ -649,7 +629,7 @@ class GateTests(unittest.TestCase):
 
     def test_wrong_ids_after_retry_are_an_error(self):
         self.write_key(self.key())
-        self.write_units()
+        self.set_question()
 
         def complete(prompt, schema):
             return {"sections": [{"n": 1, "points": [

@@ -3,12 +3,11 @@ import { getUnit } from "../api";
 import { Details } from "../components/Details";
 import { LessonFrame } from "../components/LessonFrame";
 import { TutorRetireCard, TutorSuggestedCard } from "../components/TutorCards";
-import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
+import { readDraft, writeDraft } from "../drafts";
 import { gradingNotices } from "../grading";
 import { minutesOn, openingTab, todayLine } from "../today";
 import { ProduceForm, hintsFor, labelsFor } from "../components/ProduceForm";
 import { RecallMode } from "../components/RecallMode";
-import { UnitRunner } from "../components/UnitRunner";
 import {
   nextAction,
   notReadyLine,
@@ -55,7 +54,7 @@ function localDate(offset = 0): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function LegacyRunner({
+function LessonRunner({
   response,
   onRefresh,
   next,
@@ -65,7 +64,7 @@ function LegacyRunner({
   providerReady,
   startAtAnswer = false,
 }: {
-  response: Extract<UnitResponse, { mode: "legacy" }>;
+  response: UnitResponse;
   onRefresh: () => void;
   next?: NextAction | null;
   unproven?: string[];
@@ -84,8 +83,8 @@ function LegacyRunner({
         kind={response.kind}
         title={response.title}
         intro={response.submit?.intro}
-        labels={labelsFor(undefined, response.submit)}
-        hints={hintsFor(undefined, response.submit)}
+        labels={labelsFor(response.submit)}
+        hints={hintsFor(response.submit)}
         providerReady={providerReady}
         calculator={response.calculator}
         exercise={response.exercise}
@@ -397,7 +396,6 @@ export function SessionView({
 
   const startUnitTask = useCallback(
     (taskId: string) => {
-      clearDraft(unitDraftKey(taskId, "step"));
       onSelectTask(taskId);
       setMode("unit");
     },
@@ -603,31 +601,17 @@ export function SessionView({
             </div>
           </div>
         ) : unit !== null ? (
-          unit.mode === "unit" ? (
-            <UnitRunner
-              key={`unit-${unit.task}`}
-              response={unit}
-              startAtAnswer={unit.task === answerTaskId}
-              onRefresh={onRefresh}
-              next={next}
-              unproven={lessonUnproven}
-              onStartTask={startUnitTask}
-              onMoveOn={moveOn}
-              providerReady={providerReady}
-            />
-          ) : (
-            <LegacyRunner
-              key={`legacy-${unit.task}`}
-              response={unit}
-              startAtAnswer={unit.task === answerTaskId}
-              onRefresh={onRefresh}
-              next={next}
-              unproven={lessonUnproven}
-              onStartTask={startUnitTask}
-              onMoveOn={moveOn}
-              providerReady={providerReady}
-            />
-          )
+          <LessonRunner
+            key={`legacy-${unit.task}`}
+            response={unit}
+            startAtAnswer={unit.task === answerTaskId}
+            onRefresh={onRefresh}
+            next={next}
+            unproven={lessonUnproven}
+            onStartTask={startUnitTask}
+            onMoveOn={moveOn}
+            providerReady={providerReady}
+          />
         ) : null)}
 
       {mode === "wrapup" && tutor !== null && tutor.suggested !== null && (

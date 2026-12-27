@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { freePort, initVault, launchBrowser, run, startServer, stopServer } from './harness.mjs';
+import { freePort, initVault, launchBrowser, openAnswerForm, run, startServer, stopServer } from './harness.mjs';
 
 const VIEWPORT = { width: 1440, height: 900 };
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -394,9 +394,10 @@ async function historyDisputeStates(browser, root, env) {
     'vault-loop-disputes',
     (vault) => {
       seedGrades(vault, grades);
-      seedDisputes(vault, disputes);
     },
     async (server) => {
+      await delay(300);
+      seedDisputes(server.vault, disputes);
       await withPage(browser, server, async (page) => {
         await openTab(page, 'nav-history', 'history-view');
         const rows = page.locator('.attempt');
@@ -543,73 +544,9 @@ async function openFirstTask(page) {
   }
 }
 
-async function openUnit(page) {
-  const predict = page.getByTestId('step-predict');
-  try {
-    await predict.waitFor({ state: 'visible', timeout: 6000 });
-    return;
-  } catch {
-    void 0;
-  }
-  const rail = page.getByTestId('rail-unit');
-  if (await rail.count()) {
-    await rail.click().catch(() => {});
-  }
-  try {
-    await predict.waitFor({ state: 'visible', timeout: 6000 });
-    return;
-  } catch {
-    void 0;
-  }
-  await openFirstTask(page);
-  await predict.waitFor({ state: 'visible', timeout: 20000 });
-}
-
-async function nextStep(page) {
-  const button = page.getByTestId('step-next');
-  await button.waitFor({ state: 'visible', timeout: 15000 });
-  const worked = page.getByTestId('worked-next');
-  while (await worked.count()) await worked.click();
-  await waitUntil(() => button.isEnabled(), 5000, 100, 'next button to enable');
-  await button.click();
-}
-
 // The example lesson's study steps are local content, no model involved.
 async function walkToProduce(page) {
-  await openUnit(page);
-  const reveal = page.getByTestId('predict-reveal');
-  await reveal.waitFor({ state: 'visible', timeout: 15000 });
-  await page.getByTestId('predict-input').fill('I expect the second reading to help only a little.');
-  await waitUntil(() => reveal.isEnabled(), 10000, 100, 'predict reveal to enable after typing');
-  await reveal.click();
-  await nextStep(page);
-  await page.getByTestId('step-explain').waitFor({ state: 'visible', timeout: 15000 });
-  await nextStep(page);
-  await page.getByTestId('step-worked').waitFor({ state: 'visible', timeout: 15000 });
-  await nextStep(page);
-  await page.getByTestId('step-faded').waitFor({ state: 'visible', timeout: 15000 });
-  const radios = page.locator('[data-testid="step-faded"] input[type="radio"]');
-  if (await radios.count()) {
-    try {
-      await radios.first().check({ timeout: 3000 });
-    } catch {
-      await radios.first().click({ force: true }).catch(() => {});
-    }
-  } else {
-    const numbers = page.locator('[data-testid="step-faded"] input[type="number"]');
-    if (await numbers.count()) {
-      await numbers.first().fill('0');
-    } else {
-      const texts = page.locator('[data-testid="step-faded"] input[type="text"], [data-testid="step-faded"] textarea');
-      if (await texts.count()) {
-        await texts.first().fill('Retrieval strength fell; storage strength may still have grown');
-      }
-    }
-  }
-  await page.getByTestId('faded-check-btn').click();
-  await delay(300);
-  await nextStep(page);
-  await page.getByTestId('step-produce').waitFor({ state: 'visible', timeout: 15000 });
+  await openAnswerForm(page);
 }
 
 const FAIL_REASONS = ["the model didn't answer", 'the answer key could not be read'];

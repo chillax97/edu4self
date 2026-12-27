@@ -151,20 +151,11 @@ for t in s.get("topics", []):
         if task.get("status") == "done" and task.get("submit"):
             err("task %s: done is computed from a passing grade; write todo or locked" % k)
         href = task.get("href")
-        if task.get("status") == "todo" and not href and not task.get("submit") and not task.get("unit"):
-            err("task %s is actionable but has neither href nor submit nor unit" % k)
+        if task.get("status") == "todo" and not href and not task.get("submit"):
+            err("task %s is actionable but has neither href nor submit" % k)
         if href and href.startswith("/vault/") and not os.path.isfile(os.path.join(ROOT, href[len("/vault/"):])):
             err("task %s href points at a missing file: %s" % (k, href))
         _trace_errors(k, href)
-        unit = task.get("unit")
-        if unit is not None:
-            parts = unit.split("/") if isinstance(unit, str) else []
-            bad = (not isinstance(unit, str) or not unit or unit.startswith("/") or not unit.endswith(".json")
-                   or ".." in parts or parts[0] == "_system" or "" in parts)
-            if bad:
-                err("task %s unit must be a relative .json path inside the vault: %r" % (k, unit))
-            elif not os.path.isfile(os.path.join(ROOT, unit)):
-                err("task %s unit points at a missing file: %s" % (k, unit))
         ex = task.get("exercise")
         if ex is not None:
             bad = not isinstance(ex, str) or ex.startswith("/") or ".." in ex.split("/") or ex.split("/")[0] == "_system"
@@ -172,6 +163,9 @@ for t in s.get("topics", []):
                 err("task %s exercise must be a folder in the vault: %r" % (k, ex))
         if "calculator" in task and not isinstance(task["calculator"], bool):
             err("task %s calculator must be true or false, got %r" % (k, task["calculator"]))
+        if "skills" in task and (not isinstance(task["skills"], list)
+                                 or not all(isinstance(x, str) and x.strip() for x in task["skills"])):
+            err("task %s skills must be a list of skill ids" % k)
         if task.get("status") == "locked" and not task.get("unlock"):
             err("task %s is locked but says nothing about how it unlocks" % k)
         sub = task.get("submit")
@@ -254,20 +248,7 @@ for _topic in s.get("topics", []):
         if not isinstance(_task, dict) or not isinstance(_task.get("id"), str):
             continue
         _task_id = _task["id"]
-        _skill_ids = [x for x in content.task_skills(_tc, _task_id) if x in _active]
-        _unit_rel = _task.get("unit")
-        if isinstance(_unit_rel, str):
-            try:
-                _unit = content.load_unit(ROOT, _unit_rel)
-            except (content.ContentError, OSError):
-                _unit = {}
-            _unit_skills = _unit.get("skills")
-            if isinstance(_unit_skills, list):
-                _skill_ids.extend(x for x in _unit_skills
-                                  if isinstance(x, str) and x in _active)
-            _single_skill = _unit.get("skill")
-            if isinstance(_single_skill, str) and _single_skill in _active:
-                _skill_ids.append(_single_skill)
+        _skill_ids = [x for x in content.task_skills(_tc, _task_id, _task) if x in _active]
         if _skill_ids:
             _linked += 1
     if _linked == 0:

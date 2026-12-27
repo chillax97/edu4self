@@ -12,7 +12,7 @@ const STUB_DELAY = 1500;
 
 const EXPECTED_HEADLINE = 'Welcome. Try the loop once with the example lesson.';
 const EXPECTED_BODY =
-  'Open the lesson on the Session page, work through its steps, then answer the questions from memory and press Check answer. When you want a real topic, open Author and choose New topic.';
+  'Open the lesson on the Session page, read the lesson, then answer the questions from memory and press Check answer. When you want a real topic, open Author and choose New topic.';
 const OLD_CONTROLS = [/Submit answers/i, /✦/, /\+ New topic/i, /Lesson 01/i];
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
