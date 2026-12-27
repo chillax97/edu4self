@@ -2,6 +2,8 @@ import hashlib
 import sys
 import json
 import os
+import threading
+import time
 import uuid
 from datetime import datetime
 
@@ -39,6 +41,45 @@ class GraderError(Exception):
         super().__init__(message)
         self.code = code
         self.reasons = list(reasons or [])
+
+
+_IN_FLIGHT_LOCK = threading.Lock()
+_IN_FLIGHT = {}
+_TRACE_TIMELINE_CAP = 8
+_OUTPUT_TAIL_CAP = 2500
+_CODE_FILE_CAP = 3000
+_CODE_BLOCK_CAP = 6000
+_TRACE_SUMMARY_CAP = 9000
+_LOCK_TIMEOUT_TEXT = "another process is writing grades"
+
+
+def _provider_message(exc):
+    text = str(exc or "").lower()
+    if any(hint in text for hint in (
+            "signed out", "signed in", "sign in", "sign-in", "sign-out", "signout", "signed_out",
+            "not logged in", "log in", "login", "unauthorized", "unauthenticated", "authentication",
+            "invalid api key", "auth login", "401", "403")):
+        return "Your tutor agent isn't signed in. Sign in and try again."
+    if any(hint in text for hint in ("took too long", "timed out", "timeout")):
+        return "The model took too long to answer. Try again in a minute."
+    if any(hint in text for hint in (
+            "not found", "not installed", "not configured", "no llm provider", "isn't installed",
+            "no provider")):
+        return "Your tutor agent isn't installed or configured."
+    if any(hint in text for hint in (
+            "rate limit", "rate-limit", "429", "529", "overloaded", "too many requests", "busy")):
+        return "The model is busy right now. Try again in a minute."
+    return "Couldn't reach the grading model. Try again in a minute."
+
+
+def _record_grade(vault, request, now):
+    event, reasons = evidence.record_grade(vault, request, now)
+    waits = 0
+    while waits < 2 and reasons and all(_LOCK_TIMEOUT_TEXT in str(r) for r in reasons):
+        time.sleep(0.2)
+        waits += 1
+        event, reasons = evidence.record_grade(vault, request, now)
+    return event, reasons
 
 
 def _read_jsonl(path):
@@ -211,38 +252,103 @@ def _no_key(vault, state, entry, topic_path, kind, inbox, grades):
     return False
 
 
-def _read_trace_summary(vault, task):
+def _exercise_trace_dir(vault, task):
     rel = task.get("exercise") if isinstance(task, dict) else None
     if not isinstance(rel, str) or not rel:
-        return ""
+        return None
     root = os.path.realpath(vault)
     folder = os.path.realpath(os.path.join(root, rel))
     if not folder.startswith(root + os.sep):
-        return ""
+        return None
     tdir = os.path.join(folder, "trace")
     if not os.path.isdir(tdir):
-        return ""
-    lines = []
-    names = [name for name in sorted(os.listdir(tdir)) if name.endswith(".json")][-8:]
+        return None
+    return tdir
+
+
+def _trace_records(tdir):
+    records = []
+    try:
+        names = [name for name in sorted(os.listdir(tdir)) if name.endswith(".json")]
+    except OSError:
+        return records
     for name in names:
         try:
             with open(os.path.join(tdir, name), encoding="utf-8") as fh:
                 rec = json.load(fh)
         except (OSError, ValueError):
             continue
-        if not isinstance(rec, dict):
-            continue
+        if isinstance(rec, dict):
+            records.append(rec)
+    return records
+
+
+def _code_block(code):
+    if not isinstance(code, dict):
+        return ""
+    chunks = []
+    for rel in sorted(key for key in code if isinstance(key, str)):
+        text = code.get(rel)
+        content = text if isinstance(text, str) else ""
+        chunks.append("--- %s ---\n%s" % (rel, content[:_CODE_FILE_CAP]))
+    return "\n".join(chunks)[:_CODE_BLOCK_CAP]
+
+
+def _latest_run(records):
+    latest = None
+    for rec in records:
+        if rec.get("kind") == "run":
+            latest = rec
+    return latest
+
+
+def _read_trace_summary(vault, task):
+    tdir = _exercise_trace_dir(vault, task)
+    if tdir is None:
+        return ""
+    records = _trace_records(tdir)
+    timeline = []
+    for rec in records:
         kind = rec.get("kind")
         if kind == "run":
             code = rec.get("exit")
-            lines.append("Run %s." % ("passed" if isinstance(code, int) and code == 0 else "failed"))
+            timeline.append("Run %s." % ("passed" if isinstance(code, int) and code == 0 else "failed"))
         elif kind == "hint":
             title = rec.get("title")
             if isinstance(title, str) and title:
-                lines.append("Hint %s opened: %s." % (rec.get("hint"), title[:120]))
+                timeline.append("Hint %s opened: %s." % (rec.get("hint"), title[:120]))
             else:
-                lines.append("Hint %s opened." % rec.get("hint"))
-    return "\n".join(lines)[:2000]
+                timeline.append("Hint %s opened." % rec.get("hint"))
+    parts = []
+    if timeline:
+        parts.append("\n".join(timeline[-_TRACE_TIMELINE_CAP:]))
+    latest = _latest_run(records)
+    if latest is not None:
+        output = latest.get("output")
+        if isinstance(output, str) and output:
+            parts.append("Latest checker output:\n" + output.rstrip()[-_OUTPUT_TAIL_CAP:])
+        block = _code_block(latest.get("code"))
+        if block:
+            parts.append("Latest code:\n" + block)
+    return "\n".join(parts)[:_TRACE_SUMMARY_CAP]
+
+
+def _work_hash(vault, task):
+    tdir = _exercise_trace_dir(vault, task)
+    if tdir is None:
+        return ""
+    latest = _latest_run(_trace_records(tdir))
+    if latest is None:
+        return ""
+    code = latest.get("code")
+    pairs = []
+    if isinstance(code, dict):
+        pairs = sorted((str(key), value) for key, value in code.items())
+    digest = hashlib.sha1()
+    digest.update(json.dumps(pairs, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+    digest.update(b"\n")
+    digest.update(json.dumps(latest.get("exit"), ensure_ascii=False).encode("utf-8"))
+    return digest.hexdigest()
 
 
 def _fast_model(cfg, provider):
@@ -524,6 +630,8 @@ def _teach_only(complete_fn, entry, key_text, reasons, provider, model, profile_
     try:
         result = complete_fn(prompt, TEACH_SCHEMA)
     except llm.LlmError as exc:
+        if getattr(exc, "kind", "provider") != "format":
+            raise GraderError(503, _provider_message(exc), [str(exc)])
         raise GraderError(422, "grade rejected", [str(exc)])
     data, _ = _split_completion(result, provider, model)
     teach = data.get("teach") if isinstance(data, dict) else None
@@ -608,8 +716,8 @@ def _recall_context(vault, state, tc, entry, topic_path):
     return items, "\n\n".join(texts), mapping
 
 
-def _basis(key_text, trace_text):
-    return hashlib.sha1(((key_text or "") + "\n" + (trace_text or "")).encode("utf-8")).hexdigest()
+def _basis(key_text, trace_text=""):
+    return hashlib.sha1((key_text or "").encode("utf-8")).hexdigest()
 
 
 def _hash_answer(text):
@@ -629,12 +737,14 @@ def _answer_hashes(entry, numbers):
     return {number: _hash_answer(_answer_text(entry, number)) for number in numbers}
 
 
-def _reusable_questions(grades, inbox, entry, basis, hashes):
+def _reusable_questions(grades, inbox, entry, basis, hashes, work=""):
     by_id = {e.get("id"): e for e in inbox if isinstance(e, dict)}
     found = {}
     lead = None
     for grade in reversed(grades):
         if not isinstance(grade, dict) or grade.get("type") != "grade" or grade.get("basis") != basis:
+            continue
+        if (grade.get("work") or "") != (work or ""):
             continue
         if (grade.get("topic"), grade.get("task"), grade.get("kind")) != (entry.get("topic"), entry.get("task"), entry.get("kind")):
             continue
@@ -695,12 +805,14 @@ def _question_order(item):
     return number if isinstance(number, int) and not isinstance(number, bool) else 0
 
 
-def _reuse_request(grade, reused, task, attempt_id, basis, hashes):
+def _reuse_request(grade, reused, task, attempt_id, basis, hashes, work=""):
     questions = [_reused_item(reused[number]["item"], number, hashes) for number in sorted(reused)]
     request = {"attempt": attempt_id, "title": grade.get("title"), "detail": grade.get("detail") or "",
                "questions": questions, "basis": basis,
                "reused_questions": _reused_marks(task, reused),
                "grader": dict(grade.get("grader") or {}, session="reuse-" + str(grade.get("id")))}
+    if work:
+        request["work"] = work
     if isinstance(grade.get("teach"), str):
         request["teach"] = grade.get("teach")
     follow = grade.get("follow_up")
@@ -731,9 +843,52 @@ def _learn(vault, event, cfg, complete_fn, env, now):
     postgrade.after_grade(vault, event.get("id"), cfg, complete=complete_fn, env=env, now=now)
 
 
+def _existing_grade_event(grades, attempt_id):
+    existing = _latest_attempt_grade(grades, attempt_id)
+    if existing is not None:
+        return existing
+    for line in reversed(grades):
+        if isinstance(line, dict) and line.get("attempt") == attempt_id:
+            return line
+    for line in reversed(grades):
+        if isinstance(line, dict) and line.get("type") == "legacy":
+            entry = line.get("entry")
+            if isinstance(entry, dict) and entry.get("inbox") == attempt_id:
+                return line
+    return None
+
+
 def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, later=None):
     if not isinstance(attempt_id, str) or not attempt_id.strip():
         raise GraderError(400, "missing or invalid attempt")
+    key = (os.path.realpath(vault), attempt_id)
+    with _IN_FLIGHT_LOCK:
+        slot = _IN_FLIGHT.get(key)
+        if slot is None:
+            slot = {"event": threading.Event(), "result": None, "error": None}
+            _IN_FLIGHT[key] = slot
+            owner = True
+        else:
+            owner = False
+    if not owner:
+        slot["event"].wait()
+        if slot["error"] is not None:
+            raise slot["error"]
+        return slot["result"]
+    try:
+        slot["result"] = _grade_attempt_locked(vault, attempt_id, cfg, now, complete, env, later)
+        return slot["result"]
+    except BaseException as exc:
+        slot["error"] = exc
+        raise
+    finally:
+        with _IN_FLIGHT_LOCK:
+            if _IN_FLIGHT.get(key) is slot:
+                del _IN_FLIGHT[key]
+        slot["event"].set()
+
+
+def _grade_attempt_locked(vault, attempt_id, cfg, now=None, complete=None, env=None, later=None):
     now = now or datetime.now().astimezone()
     cfg = cfg if isinstance(cfg, dict) else {}
     state = _read_state(vault)
@@ -751,9 +906,10 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
     kind = entry.get("kind")
     if kind in evidence.NEVER_GRADED:
         raise GraderError(409, "entry is not gradable")
-    if attempt_id in evidence._handled_ids(grades) or any(
-            isinstance(g, dict) and g.get("attempt") == attempt_id for g in grades):
-        raise GraderError(409, "attempt already graded")
+    existing = _existing_grade_event(grades, attempt_id)
+    if existing is not None:
+        projection = progress.project(state, content_map, inbox, grades, now)
+        return {"grade": existing, "progress": projection}
     topic = entry.get("topic")
     topic_path = _topic_path(state, topic)
     if kind != "note" and entry.get("task") != "first-try" and \
@@ -766,7 +922,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
     if kind == "note" or entry.get("task") == "first-try":
         grader = {"agent": provider or "edu4self", "model": model or provider or "rule",
                   "session": "grade-" + uuid.uuid4().hex[:8]}
-        event, reasons = evidence.record_grade(
+        event, reasons = _record_grade(
             vault, {"attempt": attempt_id, "grader": grader, "ack": True}, now)
         if reasons:
             raise GraderError(422, "grade rejected", reasons)
@@ -779,6 +935,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
     task = entry.get("task") if isinstance(entry.get("task"), str) else ""
     task_obj = _find_task(state, task)
     trace_text = _read_trace_summary(vault, task_obj)
+    work = _work_hash(vault, task_obj)
     original_ctx = None
     recall_map = None
     if kind == "follow-up":
@@ -806,10 +963,10 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
     reused = {}
     if kind in ("answers", "done"):
         hashes = _answer_hashes(entry, [section.n for section in sections])
-        reused, lead = _reusable_questions(grades, inbox, entry, basis, hashes)
+        reused, lead = _reusable_questions(grades, inbox, entry, basis, hashes, work)
         if reused and len(reused) == len(sections):
-            request = _reuse_request(lead, reused, task, attempt_id, basis, hashes)
-            event, reasons = evidence.record_grade(vault, request, now)
+            request = _reuse_request(lead, reused, task, attempt_id, basis, hashes, work)
+            event, reasons = _record_grade(vault, request, now)
             if not reasons:
                 (later or _now)(lambda: _learn(vault, event, cfg, complete_fn, env, now))
                 updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
@@ -817,7 +974,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
             if all(reason.startswith("teach is required") for reason in reasons):
                 request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model,
                                            _profile_text(vault))
-                event, reasons = evidence.record_grade(vault, request, now)
+                event, reasons = _record_grade(vault, request, now)
                 if reasons:
                     raise GraderError(422, "grade rejected", reasons)
                 (later or _now)(lambda: _learn(vault, event, cfg, complete_fn, env, now))
@@ -838,6 +995,8 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
         try:
             result = complete_fn(prompt, schema)
         except llm.LlmError as exc:
+            if getattr(exc, "kind", "provider") != "format":
+                raise GraderError(503, _provider_message(exc), [str(exc)])
             last_reasons = [str(exc)]
             continue
         data, grader = _split_completion(result, provider, model)
@@ -849,9 +1008,11 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
         request["attempt"] = attempt_id
         request["grader"] = grader
         request["basis"] = basis
+        if work:
+            request["work"] = work
         if request.get("follow_up") is None and kind != "answers":
             request.pop("follow_up", None)
-        event, reasons = evidence.record_grade(vault, request, now)
+        event, reasons = _record_grade(vault, request, now)
         if not reasons:
             (later or _now)(lambda: _learn(vault, event, cfg, complete_fn, env, now))
             updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
@@ -861,7 +1022,7 @@ def grade_attempt(vault, attempt_id, cfg, now=None, complete=None, env=None, lat
                 reason.startswith("teach is required") for reason in reasons):
             request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model,
                                            _profile_text(vault))
-            event, reasons = evidence.record_grade(vault, request, now)
+            event, reasons = _record_grade(vault, request, now)
             if not reasons:
                 (later or _now)(lambda: _learn(vault, event, cfg, complete_fn, env, now))
                 updated = _read_jsonl(os.path.join(vault, "_system", "grades.jsonl"))
@@ -971,6 +1132,7 @@ def _regrade_dispute(vault, grade_id, cfg, complete=None, now=None, env=None):
         sections = list(keys.get(task, []))
         key_text = _read_key_text(vault, topic_path, task)
     basis = _basis(key_text, trace_text)
+    work = _work_hash(vault, task_obj)
     complete_fn = complete or (lambda prompt, body: llm.complete_json(provider, prompt, body, model=model, env=env))
     lesson_text = _lesson_text(vault, task_obj) if kind in ("answers", "done") else ""
     schema = _grade_schema(kind, sections, recall_items, regrade=True)
@@ -986,6 +1148,8 @@ def _regrade_dispute(vault, grade_id, cfg, complete=None, now=None, env=None):
         try:
             result = complete_fn(prompt, schema)
         except llm.LlmError as exc:
+            if getattr(exc, "kind", "provider") != "format":
+                raise GraderError(503, _provider_message(exc), [str(exc)])
             last_reasons = [str(exc)]
             continue
         data, grader = _split_completion(result, provider, model)
@@ -994,8 +1158,10 @@ def _regrade_dispute(vault, grade_id, cfg, complete=None, now=None, env=None):
         request["attempt"] = entry.get("id")
         request["grader"] = dict(grader, session=session)
         request["basis"] = basis
+        if work:
+            request["work"] = work
         request["regrade_of"] = grade_id
-        event, reasons = evidence.record_grade(vault, request, now)
+        event, reasons = _record_grade(vault, request, now)
         if not reasons:
             return _settle_dispute(vault, grade, grade_id, event, cfg, complete, env, now)
         if _dispute_answered(_read_jsonl(os.path.join(vault, "_system", "grades.jsonl")), grade_id) or \
@@ -1005,7 +1171,7 @@ def _regrade_dispute(vault, grade_id, cfg, complete=None, now=None, env=None):
         if kind in ("answers", "done") and all(
                 reason.startswith("teach is required") for reason in reasons):
             request["teach"] = _teach_only(complete_fn, entry, key_text, reasons, provider, model)
-            event, reasons = evidence.record_grade(vault, request, now)
+            event, reasons = _record_grade(vault, request, now)
             if not reasons:
                 return _settle_dispute(vault, grade, grade_id, event, cfg, complete, env, now)
         last_reasons = reasons
@@ -1049,6 +1215,8 @@ def socratic_turn(vault, attempt_id, message, history, cfg, complete=None, env=N
         try:
             result = complete_fn(prompt, SOCRATIC_SCHEMA)
         except llm.LlmError as exc:
+            if getattr(exc, "kind", "provider") != "format":
+                raise GraderError(503, _provider_message(exc), [str(exc)])
             last_reasons = [str(exc)]
             continue
         value, _ = _split_completion(result, provider, model)

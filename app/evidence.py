@@ -662,6 +662,8 @@ def _add_optional_fields(event, request, follow_up, follows):
         event["regrade_of"] = request["regrade_of"]
     if isinstance(request.get("basis"), str):
         event["basis"] = request["basis"]
+    if isinstance(request.get("work"), str) and request["work"]:
+        event["work"] = request["work"]
     if isinstance(request.get("reused"), str):
         event["reused"] = request["reused"]
     if isinstance(request.get("reused_questions"), dict):

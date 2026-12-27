@@ -33,7 +33,9 @@ PENDING = None
 
 
 class LlmError(Exception):
-    pass
+    def __init__(self, message="", kind="provider"):
+        super().__init__(message)
+        self.kind = kind
 
 
 def configure(root, now_iso_fn, pending_fn):
@@ -172,13 +174,13 @@ def _extract_json_dict(text):
     if not isinstance(obj, dict):
         start, end = stripped.find("{"), stripped.rfind("}")
         if start < 0 or end <= start:
-            raise LlmError("the model's reply has no JSON object")
+            raise LlmError("the model's reply has no JSON object", kind="format")
         try:
             obj = json.loads(stripped[start:end + 1])
         except ValueError as exc:
-            raise LlmError("the model's reply was not valid JSON: %s" % exc)
+            raise LlmError("the model's reply was not valid JSON: %s" % exc, kind="format")
     if not isinstance(obj, dict):
-        raise LlmError("the model's reply was not a JSON object")
+        raise LlmError("the model's reply was not a JSON object", kind="format")
     return obj
 
 
@@ -211,16 +213,16 @@ def complete_json(provider, prompt, schema, model="", timeout=60, env=None):
             try:
                 env_obj = json.loads(r.stdout)
             except ValueError as exc:
-                raise LlmError("Claude Code's output was not JSON: %s" % exc)
+                raise LlmError("Claude Code's output was not JSON: %s" % exc, kind="format")
             if not isinstance(env_obj, dict):
-                raise LlmError("Claude Code's output was not a JSON object")
+                raise LlmError("Claude Code's output was not a JSON object", kind="format")
             if env_obj.get("is_error"):
                 raise LlmError(str(env_obj.get("result") or "Claude Code reported an error"))
             data = env_obj.get("structured_output")
             if data is None:
                 data = _extract_json_dict(env_obj.get("result") or "")
             if not isinstance(data, dict):
-                raise LlmError("Claude Code returned no JSON object")
+                raise LlmError("Claude Code returned no JSON object", kind="format")
             used_model = _main_model(env_obj.get("modelUsage"), model) or model or "claude"
             session = env_obj.get("session_id") or ("claude-" + uuid.uuid4().hex[:8])
             return data, {"agent": "claude-code", "model": str(used_model), "session": str(session)}
@@ -304,9 +306,9 @@ def complete_json(provider, prompt, schema, model="", timeout=60, env=None):
             try:
                 payload = json.loads(raw)
             except ValueError as exc:
-                raise LlmError("API returned invalid JSON: %s" % exc)
+                raise LlmError("API returned invalid JSON: %s" % exc, kind="format")
             if not isinstance(payload, dict):
-                raise LlmError("API returned an unexpected payload")
+                raise LlmError("API returned an unexpected payload", kind="format")
             if kind == "openai":
                 text = ((payload.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
             else:
@@ -319,6 +321,8 @@ def complete_json(provider, prompt, schema, model="", timeout=60, env=None):
         raise LlmError("unknown provider: %s" % provider)
     except subprocess.TimeoutExpired:
         raise LlmError("the model took too long to answer")
+    except OSError as exc:
+        raise LlmError(str(exc), kind="provider")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

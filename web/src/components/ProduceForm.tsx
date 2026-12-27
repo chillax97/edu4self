@@ -1,6 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { getAttempts, getHints, postGrade, postHint, postInbox, postQuestionHint, postSocratic } from "../api";
+import {
+  ApiError,
+  getAttempts,
+  getHints,
+  postGrade,
+  postHint,
+  postInbox,
+  postQuestionHint,
+  postSocratic,
+  postWithdraw,
+} from "../api";
 import { evalCalcExpr } from "../checks";
 import { clearDraft, readDraft, unitDraftKey, writeDraft } from "../drafts";
 import { gradeFailure, plainFailure } from "../grading";
@@ -89,6 +99,22 @@ function buildAnswerFields(labels: string[], answers: string[]): Record<string, 
     fields[key] = answers[index] ?? "";
   });
   return fields;
+}
+
+function fingerprintOf(value: {
+  fields: Record<string, string>;
+  confidence: Confidence | null;
+  honor: boolean;
+  calc: CalcEntry[];
+  openedHints: number[];
+}): string {
+  return JSON.stringify({
+    fields: value.fields,
+    confidence: value.confidence,
+    honor: value.honor,
+    calc: value.calc,
+    openedHints: value.openedHints,
+  });
 }
 
 function ExercisePanel({ task }: { task: string }) {
@@ -236,33 +262,73 @@ export function FollowUpCard({
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Failure | null>(null);
+  const savedFollowUp = useRef<{ id: string; reply: string } | null>(null);
 
   async function submit() {
     if (attemptId === null || reply.trim().length === 0) return;
     setBusy(true);
     setError(null);
+    let saved = savedFollowUp.current !== null && savedFollowUp.current.reply === reply;
     try {
-      const receipt = await postInbox({
-        topic,
-        task,
-        kind: "follow-up",
-        ref: attemptId,
-        fields: { [followUp.text]: reply },
-      });
-      onAttempt(receipt.id);
-      const response = await postGrade(receipt.id);
+      let id: string;
+      if (savedFollowUp.current !== null && savedFollowUp.current.reply === reply) {
+        id = savedFollowUp.current.id;
+      } else {
+        if (savedFollowUp.current !== null) {
+          const previous = savedFollowUp.current.id;
+          try {
+            await postWithdraw(previous);
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 404) {
+              let response: Awaited<ReturnType<typeof postGrade>> | null = null;
+              try {
+                response = await postGrade(previous);
+              } catch {
+                response = null;
+              }
+              if (response !== null && response.ok !== false && response.grade.type === "grade") {
+                savedFollowUp.current = null;
+                onAttempt(previous);
+                onGrade(response.grade);
+                setReply("");
+                onRefresh();
+                return;
+              }
+            } else {
+              throw err;
+            }
+          }
+          savedFollowUp.current = null;
+        }
+        const receipt = await postInbox({
+          topic,
+          task,
+          kind: "follow-up",
+          ref: attemptId,
+          fields: { [followUp.text]: reply },
+        });
+        saved = true;
+        savedFollowUp.current = { id: receipt.id, reply };
+        id = receipt.id;
+      }
+      const response = await postGrade(id);
       if (response.ok === false) {
+        savedFollowUp.current = null;
         setError(plainFailure(response.message));
         onRefresh();
         return;
       }
       if (response.grade.type === "grade") {
+        savedFollowUp.current = null;
+        onAttempt(id);
         onGrade(response.grade);
+        setReply("");
+        onRefresh();
+        return;
       }
-      setReply("");
       onRefresh();
     } catch (err) {
-      setError(gradeFailure(err));
+      setError(gradeFailure(err, saved));
     } finally {
       setBusy(false);
     }
@@ -610,6 +676,7 @@ export function ProduceForm({
   const [grade, setGrade] = useState<GradeRecord | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Failure | null>(null);
+  const savedAttempt = useRef<{ id: string; fingerprint: string } | null>(null);
 
   const showHonor = HONOR_KINDS.has(kind);
 
@@ -673,12 +740,14 @@ export function ProduceForm({
   async function gradeAttempt(id: string) {
     const response = await postGrade(id);
     if (response.ok === false) {
+      savedAttempt.current = null;
       setError(plainFailure(response.message));
       setPending(false);
       onRefresh();
       return;
     }
     if (response.grade.type === "grade") {
+      savedAttempt.current = null;
       setGrade(response.grade);
       setPending(false);
       clearDraft(unitDraftKey(task, "produce"));
@@ -697,11 +766,53 @@ export function ProduceForm({
       setError(plainFailure("Write an answer before checking."));
       return;
     }
+    const fingerprint = fingerprintOf({
+      fields,
+      confidence,
+      honor,
+      calc,
+      openedHints: [...openedHints].sort((a, b) => a - b),
+    });
     setGrading(true);
     setError(null);
     setGrade(null);
     setPending(false);
+    let saved = savedAttempt.current !== null && savedAttempt.current.fingerprint === fingerprint;
     try {
+      if (saved && savedAttempt.current !== null) {
+        const id = savedAttempt.current.id;
+        setAttemptId(id);
+        await gradeAttempt(id);
+        return;
+      }
+      if (savedAttempt.current !== null) {
+        const previous = savedAttempt.current.id;
+        try {
+          await postWithdraw(previous);
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 404) {
+            let response: Awaited<ReturnType<typeof postGrade>> | null = null;
+            try {
+              response = await postGrade(previous);
+            } catch {
+              response = null;
+            }
+            if (response !== null && response.ok !== false && response.grade.type === "grade") {
+              savedAttempt.current = null;
+              setAttemptId(previous);
+              setGrade(response.grade);
+              setPending(false);
+              clearDraft(unitDraftKey(task, "produce"));
+              onGraded?.();
+              onRefresh();
+              return;
+            }
+          } else {
+            throw err;
+          }
+        }
+        savedAttempt.current = null;
+      }
       const receipt = await postInbox({
         topic,
         task,
@@ -713,10 +824,12 @@ export function ProduceForm({
         calc: calc.length > 0 ? calc : undefined,
         hints_opened: openedHints.length > 0 ? [...openedHints].sort((a, b) => a - b) : undefined,
       });
+      saved = true;
+      savedAttempt.current = { id: receipt.id, fingerprint };
       setAttemptId(receipt.id);
       await gradeAttempt(receipt.id);
     } catch (err) {
-      setError(gradeFailure(err));
+      setError(gradeFailure(err, saved));
     } finally {
       setGrading(false);
     }
@@ -736,6 +849,7 @@ export function ProduceForm({
   }
 
   function resetForRetry() {
+    savedAttempt.current = null;
     setGrade(null);
     setAttemptId(null);
     setPending(false);

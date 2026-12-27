@@ -591,13 +591,20 @@ class GradePassTest(ServerTestBase):
         skill = stored["topics"]["how-learning-works"]["skills"]["storage-vs-retrieval-strength"]
         self.assertEqual(skill["level"], 2)
 
-    def test_second_grade_of_same_attempt_is_conflict(self):
+    def test_second_grade_of_same_attempt_returns_the_same_grade(self):
         self.use_fake_claude([{"object": met_checklist()}])
         attempt = self.submit_answers()
         code, payload = self.grade(attempt)
         self.assertEqual(code, 200, payload)
+        first_id = payload["grade"]["id"]
+        calls = len(self.grading_calls())
+        lines = len(self.grade_lines())
         code, payload = self.grade(attempt)
-        self.assertEqual(code, 409, payload)
+        self.assertEqual(code, 200, payload)
+        self.assertIs(payload.get("ok"), True)
+        self.assertEqual(payload["grade"]["id"], first_id)
+        self.assertEqual(len(self.grading_calls()), calls)
+        self.assertEqual(len(self.grade_lines()), lines)
 
 
 class GradeMissTest(ServerTestBase):

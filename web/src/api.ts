@@ -167,6 +167,10 @@ export function postGrade(attempt: string): Promise<GradeResponse> {
   return writeJson<GradeResponse>("/api/grade", { attempt });
 }
 
+export function postWithdraw(id: string): Promise<{ ok: boolean }> {
+  return writeJson<{ ok: boolean }>("/api/withdraw", { id });
+}
+
 export function postSocratic(request: SocraticRequest): Promise<SocraticResponse> {
   return writeJson<SocraticResponse>("/api/socratic", request);
 }

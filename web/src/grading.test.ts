@@ -14,6 +14,20 @@ describe("gradeFailure", () => {
     expect(failure.text).toBe(GRADE_FAILED_TEXT);
     expect(failure.reasons).toEqual([]);
   });
+
+  it("uses a plain 503 message and says a saved answer is safe", () => {
+    const failure = gradeFailure(
+      new ApiError(503, "The model is busy right now. Try again in a minute.", ["raw provider detail"]),
+      true,
+    );
+    expect(failure.text).toBe("The model is busy right now. Try again in a minute. Your answer is saved.");
+    expect(failure.reasons).toEqual(["raw provider detail"]);
+  });
+
+  it("ignores a generic 503 line and keeps the plain failure line", () => {
+    expect(gradeFailure(new ApiError(503, "Request failed (503).")).text).toBe(GRADE_FAILED_TEXT);
+    expect(gradeFailure(new ApiError(500, "the model didn't answer")).text).toBe(GRADE_FAILED_TEXT);
+  });
 });
 
 describe("plainFailure", () => {

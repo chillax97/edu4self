@@ -18,9 +18,19 @@ export function plainFailure(text: string): Failure {
   return { text, reasons: [] };
 }
 
-export function gradeFailure(err: unknown): Failure {
+export function gradeFailure(err: unknown, saved = false): Failure {
   const reasons = err instanceof ApiError ? err.reasons : [];
-  return { text: GRADE_FAILED_TEXT, reasons };
+  let text = GRADE_FAILED_TEXT;
+  if (
+    err instanceof ApiError &&
+    err.status === 503 &&
+    err.message.trim().length > 0 &&
+    !/^Request failed/.test(err.message)
+  ) {
+    text = err.message;
+  }
+  if (saved) text = `${text} Your answer is saved.`;
+  return { text, reasons };
 }
 
 export function gradingNotices(grading: GradingState | undefined): GradingNotice[] {
