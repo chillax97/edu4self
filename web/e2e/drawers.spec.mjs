@@ -137,7 +137,7 @@ async function authorPolling(browser, root, env) {
       const busyNow = async () => {
         const text = ((await authorButton.textContent()) || '').trim();
         const busy = await authorButton.getAttribute('aria-busy');
-        return busy === 'true' || /Authoring/.test(text);
+        return busy === 'true' || /Tutor working/.test(text);
       };
       const drawer = await openDrawer(page, 'author-btn', 'author-drawer');
       await drawer.locator('button.choice').filter({ hasText: 'Write next unit' }).click();
@@ -151,7 +151,7 @@ async function authorPolling(browser, root, env) {
       await waitUntil(async () => {
         const text = ((await authorButton.textContent()) || '').trim();
         const busy = await authorButton.getAttribute('aria-busy');
-        return text === 'Author' && busy !== 'true';
+        return text === 'Ask tutor' && busy !== 'true';
       }, 20000, 200, 'the Author button to return to normal after the run ends with the drawer closed');
       assert.notEqual(
         await authorButton.getAttribute('aria-busy'),

@@ -2,13 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getProviders, getStamp, getState, getTutor } from "./api";
 import { AuthorDrawer } from "./components/AuthorDrawer";
 import { SettingsDrawer } from "./components/SettingsDrawer";
+import type { SettingsSection } from "./components/SettingsDrawer";
 import { TopBar } from "./components/TopBar";
-import { HistoryView } from "./views/HistoryView";
+import { ProgressView } from "./views/ProgressView";
 import { ReaderView } from "./views/ReaderView";
 import { SessionView, resetSessionMode } from "./views/SessionView";
 import { TopicsView } from "./views/TopicsView";
-import { TutorView } from "./views/TutorView";
-import { YouView } from "./views/YouView";
 import { bestStreak, computeStreak } from "./streak";
 import { parseReadHash } from "./reader";
 import { pickNextTask } from "./readiness";
@@ -28,6 +27,7 @@ export function App() {
   const [answerTaskId, setAnswerTaskId] = useState<string | null>(null);
   const [readTaskId, setReadTaskId] = useState<string | null>(() => parseReadHash(window.location.hash));
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const [authorOpen, setAuthorOpen] = useState(false);
   const [authorKind, setAuthorKind] = useState<AuthorStart["kind"]>("chat");
   const [authorText, setAuthorText] = useState("");
@@ -210,6 +210,16 @@ export function App() {
     setAuthorOpen(true);
   }, []);
 
+  const openSettings = useCallback((section: SettingsSection = "general") => {
+    setSettingsSection(section);
+    setSettingsOpen(true);
+  }, []);
+
+  const handleCheckNow = useCallback(() => {
+    resetSessionMode("recall");
+    setTab("session");
+  }, []);
+
   const handleRefresh = useCallback(() => {
     void refresh();
   }, [refresh]);
@@ -251,11 +261,11 @@ export function App() {
         keepsakes={data.keepsakes}
         activeTaskId={taskId}
         learnerName={data.config.name || data.state.learner || ""}
-        streakDays={streakDays}
-        bestStreak={bestStreakDays}
+        hasTopics={data.state.topics.length > 0}
+        today={today}
         authorBusy={authorBusy}
         onOpenAuthor={handleAuthor}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettings("general")}
         onBlockSaved={handleRefresh}
       />
       <main className="page">
@@ -283,8 +293,7 @@ export function App() {
             tutor={tutor}
             onSelectTask={openTask}
             onRefresh={handleRefresh}
-            onOpenTutor={() => setTab("tutor")}
-            onTutorChanged={refreshTutor}
+            onOpenTutor={() => openSettings("tutor")}
           />
         )}
         {tab === "topics" && (
@@ -298,15 +307,23 @@ export function App() {
           />
         )}
         {tab === "history" && (
-          <HistoryView data={data} streakDays={streakDays} onRefresh={handleRefresh} />
+          <ProgressView
+            data={data}
+            streakDays={streakDays}
+            bestStreak={bestStreakDays}
+            onRefresh={handleRefresh}
+            onCheckNow={handleCheckNow}
+          />
         )}
-        {tab === "you" && <YouView />}
-        {tab === "tutor" && <TutorView tutor={tutor} error={tutorError} onChanged={refreshTutor} />}
       </main>
       <SettingsDrawer
         open={settingsOpen}
+        initialSection={settingsSection}
         onClose={() => setSettingsOpen(false)}
         onSaved={handleSettingsSaved}
+        tutor={tutor}
+        tutorError={tutorError}
+        onTutorChanged={refreshTutor}
       />
       <AuthorDrawer
         open={authorOpen}

@@ -255,7 +255,7 @@ async function draftsSurvive(browser, root, env) {
 
       await page.getByTestId('nav-topics').click();
       await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
-      await page.getByTestId('nav-session').click();
+      await page.getByTestId('nav-today').click();
       await openAnswerForm(page);
       for (let index = 0; index < PRODUCE_DRAFTS.length; index += 1) {
         assert.equal(await areas.nth(index).inputValue(), PRODUCE_DRAFTS[index], 'produce answer ' + (index + 1) + ' must survive a Session to Skill Map round trip');
@@ -285,7 +285,7 @@ async function draftsSurvive(browser, root, env) {
 
       await page.getByTestId('nav-topics').click();
       await page.getByTestId('milestone-path').waitFor({ state: 'visible', timeout: 20000 });
-      await page.getByTestId('nav-session').click();
+      await page.getByTestId('nav-today').click();
       await page.getByTestId('rail-recall').click();
       await fieldWithQuestion(page, RECALL_QUESTION).waitFor({ state: 'visible', timeout: 20000 });
       assert.equal(await fieldWithQuestion(page, RECALL_QUESTION).inputValue(), RECALL_DRAFT, 'the recall draft must survive a Session to Skill Map round trip');

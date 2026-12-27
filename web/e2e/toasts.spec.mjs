@@ -165,11 +165,14 @@ function installAudioSpy(context) {
 async function streakPillZero(browser, root, env) {
   await withServer(root, env, 'w7-streak-zero', [], async (server) => {
     await withPage(browser, server, { viewport: VIEWPORT }, null, async (page) => {
-      const pill = page.getByTestId('streak-pill');
-      await pill.waitFor({ state: 'visible', timeout: 20000 });
-      const text = normalize(await pill.textContent());
-      assert.equal(text, '🔥 best 0', 'streak pill with no blocks must read the zero form, got ' + JSON.stringify(text));
-      assert.equal(text.includes('🏆'), false, 'streak pill must not show a bare trophy number, got ' + JSON.stringify(text));
+      await page.getByTestId('nav-progress').click();
+      await page.getByTestId('progress-view').waitFor({ state: 'visible', timeout: 20000 });
+      await page.getByTestId('progress-details').locator('summary').click();
+      const summary = page.getByTestId('streak-summary');
+      await summary.waitFor({ state: 'visible', timeout: 20000 });
+      const text = normalize(await summary.textContent());
+      assert.equal(text, '0 days', 'streak summary with no blocks must read the zero form, got ' + JSON.stringify(text));
+      assert.equal(await page.getByTestId('streak-pill').count(), 0, 'the top bar must not carry a streak pill');
     });
   });
 }
@@ -179,11 +182,15 @@ async function streakPillRun(browser, root, env) {
   const lines = days.map((day) => blockEntry(day, 30));
   await withServer(root, env, 'w7-streak-run', lines, async (server) => {
     await withPage(browser, server, { viewport: VIEWPORT }, null, async (page) => {
-      const pill = page.getByTestId('streak-pill');
-      await pill.waitFor({ state: 'visible', timeout: 20000 });
-      await waitUntil(async () => normalize(await pill.textContent()).includes('best 4'), 10000, 100, 'streak pill best 4');
-      const text = normalize(await pill.textContent());
-      assert.equal(text, '🔥 3-day streak · best 4', 'streak pill must show the current run and the best run, got ' + JSON.stringify(text));
+      await page.getByTestId('nav-progress').click();
+      await page.getByTestId('progress-view').waitFor({ state: 'visible', timeout: 20000 });
+      await page.getByTestId('progress-details').locator('summary').click();
+      const summary = page.getByTestId('streak-summary');
+      await summary.waitFor({ state: 'visible', timeout: 20000 });
+      const text = normalize(await summary.textContent());
+      assert.equal(text, '3 days', 'streak summary must show the current run, got ' + JSON.stringify(text));
+      const card = page.getByTestId('trophies-section');
+      await waitUntil(async () => normalize(await card.innerText()).includes('Best streak: 4 days.'), 10000, 100, 'streak best 4');
     });
   });
 }

@@ -161,7 +161,7 @@ async function openFirstTask(page) {
   if (await start.count()) {
     await start.click().catch(() => {});
   }
-  const session = page.getByTestId('nav-session');
+  const session = page.getByTestId('nav-today');
   if (await session.count()) {
     await session.click().catch(() => {});
   }
@@ -297,7 +297,7 @@ async function test3FocusSettingsViews(browser, root, env) {
     await waitUntil(() => countLines(blocks) > 0, 20000, 250, 'focus block to be written');
     const first = fs.readFileSync(blocks, 'utf8').split('\n').find((line) => line.trim());
     assert.equal(typeof JSON.parse(first), 'object', 'blocks.jsonl must hold JSON objects');
-    await page.getByTestId('streak-pill').waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByTestId('week-cadence').waitFor({ state: 'visible', timeout: 10000 });
 
     await page.getByTestId('settings-btn').click();
     await page.getByTestId('settings-drawer').waitFor({ state: 'visible', timeout: 15000 });
@@ -323,8 +323,9 @@ async function test3FocusSettingsViews(browser, root, env) {
     await page.getByTestId('nav-topics').click();
     await page.getByTestId('topics-view').waitFor({ state: 'visible', timeout: 20000 });
     await shot(page, 'topics.png');
-    await page.getByTestId('nav-history').click();
+    await page.getByTestId('nav-progress').click();
     await page.getByTestId('history-view').waitFor({ state: 'visible', timeout: 20000 });
+    await page.getByTestId('progress-details').locator('summary').click();
     await page.getByTestId('calibration-section').waitFor({ state: 'visible', timeout: 20000 });
     await page.getByTestId('trophies-section').waitFor({ state: 'visible', timeout: 20000 });
     await shot(page, 'history.png');
@@ -419,7 +420,7 @@ async function test4LegacyVaultAndMobile(browser, root, env) {
     assert.ok(mapWidth <= 395, 'horizontal overflow on the skill map at 390px: ' + mapWidth);
     await shot(page, 'mobile-map.png');
 
-    await page.getByTestId('nav-session').click();
+    await page.getByTestId('nav-today').click();
     await delay(600);
     const sessionWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(sessionWidth <= 395, 'horizontal overflow on the session view at 390px: ' + sessionWidth);

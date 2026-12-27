@@ -2,11 +2,17 @@ import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import { useDrawer } from "./useDrawer";
 import { getConfig, getProviders, postConfig } from "../api";
-import type { ConfigData, ProviderName, ProviderStatus, ProvidersResponse } from "../types";
+import { TutorView } from "../views/TutorView";
+import type { ConfigData, ProviderName, ProviderStatus, ProvidersResponse, TutorResponse } from "../types";
+export type SettingsSection = "general" | "tutor";
 export interface SettingsDrawerProps {
   open: boolean;
+  initialSection?: SettingsSection;
   onClose: () => void;
   onSaved: () => void;
+  tutor: TutorResponse | null;
+  tutorError: string | null;
+  onTutorChanged: () => Promise<void> | void;
 }
 interface SettingsForm {
   name: string;
@@ -69,8 +75,18 @@ function providerBadge(providers: ProvidersResponse | null, id: ProviderName): s
   return badgeFor(providers.providers.find((item) => item.id === id));
 }
 
-export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps): ReactElement | null {
+export function SettingsDrawer({
+  open,
+  initialSection = "general",
+  onClose,
+  onSaved,
+  tutor,
+  tutorError,
+  onTutorChanged,
+}: SettingsDrawerProps): ReactElement | null {
   const drawer = useDrawer(open, onClose);
+  const [section, setSection] = useState<SettingsSection>(initialSection);
+  const [wasOpen, setWasOpen] = useState(open);
   const [baseConfig, setBaseConfig] = useState<ConfigData | null>(null);
   const [form, setForm] = useState<SettingsForm | null>(null);
   const [providers, setProviders] = useState<ProvidersResponse | null>(null);
@@ -79,6 +95,11 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setSection(initialSection);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -178,6 +199,32 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>Close</button>
         </header>
         <div className="drawer-body">
+          <div className="subtabs" role="tablist" aria-label="Settings sections">
+            <button
+              type="button"
+              role="tab"
+              className="subtab"
+              aria-selected={section === "general"}
+              data-testid="settings-tab-general"
+              onClick={() => setSection("general")}
+            >
+              General
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="subtab"
+              aria-selected={section === "tutor"}
+              data-testid="settings-tab-tutor"
+              onClick={() => setSection("tutor")}
+            >
+              How your tutor grades
+            </button>
+          </div>
+          {section === "tutor" ? (
+            <TutorView tutor={tutor} error={tutorError} onChanged={onTutorChanged} />
+          ) : (
+            <>
           {loading ? <p className="muted">Loading settings…</p> : null}
           {form === null ? (
             loading ? null : <p className="muted">Settings could not be loaded.</p>
@@ -250,7 +297,10 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
           {error !== null ? (
             <p className="pill pill-error" style={{ display: "flex" }} role="alert">{error}</p>
           ) : null}
+            </>
+          )}
         </div>
+        {section === "general" && (
         <footer className="drawer-footer">
           {confirmReset ? (
             <div className="drawer-confirm" data-testid="settings-reset-confirm">
@@ -273,6 +323,7 @@ export function SettingsDrawer({ open, onClose, onSaved }: SettingsDrawerProps):
             {saving ? "Saving…" : "Save"}
           </button>
         </footer>
+        )}
       </aside>
     </>
   );

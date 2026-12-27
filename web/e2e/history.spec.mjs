@@ -136,8 +136,8 @@ async function withPage(browser, server, fn) {
   try {
     const page = await context.newPage();
     await page.goto(server.url, { waitUntil: 'load' });
-    await page.getByTestId('nav-history').waitFor({ state: 'visible', timeout: 30000 });
-    await page.getByTestId('nav-history').click();
+    await page.getByTestId('nav-progress').waitFor({ state: 'visible', timeout: 30000 });
+    await page.getByTestId('nav-progress').click();
     await page.locator('.history-view').waitFor({ state: 'visible', timeout: 20000 });
     await delay(300);
     return await fn(page);
@@ -346,7 +346,9 @@ async function calibrationEmpty(browser, root, env) {
   };
   await withServer(root, env, 'vault-w6-calibration', seed, async (server) => {
     await withPage(browser, server, async (page) => {
+      await page.getByTestId('progress-details').locator('summary').click();
       const empty = page.getByTestId('calibration-empty');
+      await empty.waitFor({ state: 'visible', timeout: 10000 });
       assert.equal(await visibleCount(empty), 1, 'the calibration empty state must be shown once');
       const text = normalize(await empty.innerText());
       assert.equal(
@@ -368,6 +370,7 @@ async function streakOnce(browser, root, env) {
   const blocks = days.map((date) => ({ started: date + 'T09:00:00', ts: date + 'T10:00:00', minutes: 30 }));
   await withServer(root, env, 'vault-w6-streak', { blocks }, async (server) => {
     await withPage(browser, server, async (page) => {
+      await page.getByTestId('progress-details').locator('summary').click();
       const info = await page.evaluate(() => {
         const main = document.querySelector('main');
         const clean = (value) => String(value === null || value === undefined ? '' : value).replace(/\s+/g, ' ').trim();
@@ -376,22 +379,20 @@ async function streakOnce(browser, root, env) {
           element.classList.contains('card-title') ||
           (element.parentElement !== null && element.parentElement.classList.contains('card-header'));
         const titles = Array.from(main.querySelectorAll('h1,h2,h3,h4,h5,h6,.card-title,.card-header > *')).filter(
-          (element) => /^streak\b/.test(clean(element.textContent).toLowerCase()),
+          (element) => isTitle(element) && /^streak\b/.test(clean(element.textContent).toLowerCase()),
         );
-        const pageHeader = main.querySelector('.page-header');
         const header = titles[0] ? titles[0].closest('.card-header') || titles[0].parentElement : null;
+        const topbar = document.querySelector('.topbar');
         return {
           titles: titles.map((element) => clean(element.textContent)),
           headingCount: titles.length,
-          pageHeader: clean(pageHeader ? pageHeader.textContent : ''),
           header: clean(header ? header.textContent : ''),
+          topbar: clean(topbar ? topbar.textContent : ''),
         };
       });
-      assert.match(info.pageHeader, /^History/, 'the History page header must be present, header: ' + info.pageHeader);
-      assert.doesNotMatch(info.pageHeader, /streak/i, 'the page header must not repeat the streak, header: ' + info.pageHeader);
-      assert.doesNotMatch(info.pageHeader, /🔥/, 'the page header must not carry a second streak pill, header: ' + info.pageHeader);
       assert.equal(info.headingCount, 1, 'the page must show the streak once, in the Streak card header, titles: ' + JSON.stringify(info.titles));
       assert.match(info.header, /(^|\D)3(\D|$)/, 'the Streak card header must show the three-day streak, header: ' + info.header);
+      assert.doesNotMatch(info.topbar, /🔥/, 'the top bar must not carry a fire-emoji streak pill, topbar: ' + info.topbar);
     });
   });
 }

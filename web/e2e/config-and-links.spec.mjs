@@ -184,7 +184,7 @@ async function checkSubmitLink(browser, root, env) {
         'the linked task must be selected: its answer step must show the lesson unit title',
       );
       assert.equal(
-        await page.getByTestId('nav-session').getAttribute('aria-selected'),
+        await page.getByTestId('nav-today').getAttribute('aria-selected'),
         'true',
         'the submit link must open the Session tab',
       );

@@ -195,7 +195,7 @@ async function openFirstTask(page) {
   if (await start.count()) {
     await start.click().catch(() => {});
   }
-  const session = page.getByTestId('nav-session');
+  const session = page.getByTestId('nav-today');
   if (await session.count()) {
     await session.click().catch(() => {});
   }
@@ -231,7 +231,7 @@ async function selectTask(page, titleText) {
   const button = row.locator('button').first();
   await waitUntil(() => button.isEnabled(), 5000, 100, 'task button to enable');
   await button.click();
-  const session = page.getByTestId('nav-session');
+  const session = page.getByTestId('nav-today');
   if (await session.count()) await session.click().catch(() => {});
 }
 

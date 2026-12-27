@@ -1,6 +1,6 @@
 import type { SettingsConfig } from "./settings.generated";
 
-export type NavTab = "session" | "topics" | "history" | "you" | "tutor";
+export type NavTab = "session" | "topics" | "history";
 
 export type Confidence = "guessed" | "shaky" | "solid";
 
@@ -339,6 +339,21 @@ export interface TopicDerived {
   library: TopicLibrary;
 }
 
+export interface FadingSkill {
+  topic: string;
+  skill: string;
+  name: string;
+  due: string;
+  days_until_due: number;
+}
+
+export interface WeeklySummary {
+  proved: number;
+  needs_look: number;
+  graded: number;
+  focus_minutes: number;
+}
+
 export interface DerivedState {
   topics: Record<string, TopicDerived>;
   linked: LinkedTopicInfo[];
@@ -347,6 +362,8 @@ export interface DerivedState {
   calibration: Calibration;
   stuck: Record<string, StuckInfo>;
   recall: RecallState;
+  fading_soon: FadingSkill[];
+  weekly: WeeklySummary;
 }
 
 export interface ProviderStatus {
@@ -655,6 +672,7 @@ export interface AuthorState {
   detail: string | null;
   busy: boolean;
   kind: string | null;
+  started: number | null;
   conversation: boolean;
   events: AuthorEvent[];
   next: number;

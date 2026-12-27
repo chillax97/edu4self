@@ -210,7 +210,7 @@ export async function openAnswerForm(page) {
   await page.getByTestId('topics-view').waitFor({ state: 'visible', timeout: 20000 });
   const start = page.locator('[data-testid="topics-view"] button').filter({ hasText: /start|open|begin|continue/i }).first();
   if ((await start.count()) > 0) await start.click().catch(() => {});
-  const session = page.getByTestId('nav-session');
+  const session = page.getByTestId('nav-today');
   if ((await session.count()) > 0) await session.click().catch(() => {});
   const rail = page.getByTestId('rail-unit');
   if ((await rail.count()) > 0) await rail.click().catch(() => {});

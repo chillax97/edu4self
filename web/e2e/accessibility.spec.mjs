@@ -171,7 +171,7 @@ async function openFirstTask(page) {
   if (await start.count()) {
     await start.click().catch(() => {});
   }
-  const session = page.getByTestId('nav-session');
+  const session = page.getByTestId('nav-today');
   if (await session.count()) {
     await session.click().catch(() => {});
   }
@@ -658,7 +658,7 @@ async function skillLevelRise(browser, root, env) {
       await waitUntil(async () => (await riseAnimations(page)).length > 0, 5000, 50, 'a level-rise animationstart');
 
       await resetRiseAnimations(page);
-      await page.getByTestId('nav-session').click();
+      await page.getByTestId('nav-today').click();
       await delay(600);
       await page.getByTestId('nav-topics').click();
       await waitForChips(page, leveled.map((row) => row.skillId), 20000);

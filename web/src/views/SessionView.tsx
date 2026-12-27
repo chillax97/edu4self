@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { getUnit } from "../api";
 import { Details } from "../components/Details";
 import { LessonFrame } from "../components/LessonFrame";
-import { TutorRetireCard, TutorSuggestedCard } from "../components/TutorCards";
 import { readDraft, writeDraft } from "../drafts";
 import { gradingNotices } from "../grading";
 import { minutesOn, openingTab, todayLine } from "../today";
@@ -29,7 +28,6 @@ export interface SessionViewProps {
   onSelectTask: (taskId: string) => void;
   onRefresh: () => void;
   onOpenTutor: () => void;
-  onTutorChanged: () => Promise<void> | void;
 }
 
 export type SessionMode = "recall" | "unit" | "wrapup";
@@ -279,7 +277,6 @@ export function SessionView({
   onSelectTask,
   onRefresh,
   onOpenTutor,
-  onTutorChanged,
 }: SessionViewProps) {
   const [mode, setMode] = useState<SessionMode>(() =>
     answerTaskId !== null ? "unit" : (lastSessionMode ?? openingTab(data.derived.recall)),
@@ -412,16 +409,12 @@ export function SessionView({
 
   return (
     <div className="stack">
-      {tutor !== null && tutor.status_line !== "" && (
+      {tutor !== null && (tutor.suggested !== null || tutor.retire !== null) && tutor.status_line !== "" && (
         <p className="tutor-status" data-testid="tutor-status-line">
-          {tutor.suggested !== null || tutor.retire !== null ? (
-            <button className="tutor-status-link" type="button" onClick={onOpenTutor}>
-              {tutor.status_line}
-              <span aria-hidden="true"> →</span>
-            </button>
-          ) : (
-            tutor.status_line
-          )}
+          <button className="tutor-status-link" type="button" onClick={onOpenTutor}>
+            {tutor.status_line}
+            <span aria-hidden="true"> →</span>
+          </button>
         </p>
       )}
 
@@ -613,14 +606,6 @@ export function SessionView({
             providerReady={providerReady}
           />
         ) : null)}
-
-      {mode === "wrapup" && tutor !== null && tutor.suggested !== null && (
-        <TutorSuggestedCard rule={tutor.suggested} onChanged={onTutorChanged} />
-      )}
-
-      {mode === "wrapup" && tutor !== null && tutor.suggested === null && tutor.retire !== null && (
-        <TutorRetireCard rule={tutor.retire} onChanged={onTutorChanged} />
-      )}
 
       {mode === "wrapup" && <WrapupMode data={data} onStartTask={startUnitTask} />}
     </div>

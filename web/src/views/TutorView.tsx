@@ -21,11 +21,6 @@ export function TutorView({ tutor, error, onChanged }: TutorViewProps) {
 
   return (
     <div className="tutor-view" data-testid="tutor-view">
-      <div className="page-header">
-        <div>
-          <h1>Tutor</h1>
-        </div>
-      </div>
       {error !== null && <p className="pill pill-error">{error}</p>}
       {tutor === null ? (
         error === null && <p className="muted">Loading…</p>

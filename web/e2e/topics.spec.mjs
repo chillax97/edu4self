@@ -470,7 +470,7 @@ async function checkNavigation(browser, root, env) {
       const topicsTab = page.getByTestId('nav-topics');
       assert.equal(await topicsTab.count(), 1, 'there must be exactly one nav-topics tab');
       assert.equal(norm(await topicsTab.innerText()), 'Topics', 'the single Topics tab must be labeled "Topics"');
-      for (const id of ['nav-session', 'nav-history']) {
+      for (const id of ['nav-today', 'nav-progress']) {
         assert.equal(await page.getByTestId(id).count(), 1, 'the ' + id + ' tab must stay');
       }
       const navLabels = (await page.locator('[data-testid^="nav-"]').allInnerTexts()).map(norm);

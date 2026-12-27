@@ -170,8 +170,8 @@ async function withPage(browser, server, fn) {
   try {
     const page = await context.newPage();
     await page.goto(server.url, { waitUntil: 'load' });
-    await page.getByTestId('nav-you').waitFor({ state: 'visible', timeout: 30000 });
-    await page.getByTestId('nav-you').click();
+    await page.getByTestId('nav-progress').waitFor({ state: 'visible', timeout: 30000 });
+    await page.getByTestId('nav-progress').click();
     await page.getByTestId('you-view').waitFor({ state: 'visible', timeout: 20000 });
     return await fn(page);
   } finally {

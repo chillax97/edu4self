@@ -246,7 +246,9 @@ async function openTab(page, name) {
 }
 
 async function openTutor(page) {
-  await openTab(page, 'Tutor');
+  await page.getByTestId('settings-btn').click();
+  await page.getByTestId('settings-drawer').waitFor({ state: 'visible', timeout: 30000 });
+  await page.getByTestId('settings-tab-tutor').click();
   const view = page.getByTestId('tutor-view');
   await view.waitFor({ state: 'visible', timeout: 20000 });
   return view;
@@ -260,10 +262,14 @@ async function statusLineAfterOneGrade(browser, root, env) {
     (vault) => seedOverseer(vault, { grades: [GRADE] }),
     async (server) => {
       await withPage(browser, server, async (page) => {
-        await openTab(page, 'Session');
-        const line = page.getByText(/^Tutor review after 2 more graded lessons\.$/);
-        await line.first().waitFor({ state: 'visible', timeout: 20000 });
-        assert.ok((await line.count()) >= 1, 'the Session page must show the tutor review status line');
+        await openTab(page, 'Today');
+        await page.getByTestId('session-topic').waitFor({ state: 'visible', timeout: 20000 });
+        await delay(1500);
+        assert.equal(
+          await page.getByTestId('tutor-status-line').count(),
+          0,
+          'the Today page must not show the tutor status line without a suggestion or retirement',
+        );
       });
     },
   );
@@ -277,7 +283,7 @@ async function statusLineSuggestsAndLinks(browser, root, env) {
     (vault) => seedOverseer(vault, { rules: [proposedRule()] }),
     async (server) => {
       await withPage(browser, server, async (page) => {
-        await openTab(page, 'Session');
+        await openTab(page, 'Today');
         const line = page.getByText(/Your tutor suggests a change to how it grades\. Review it/);
         await line.first().waitFor({ state: 'visible', timeout: 20000 });
 
@@ -285,9 +291,12 @@ async function statusLineSuggestsAndLinks(browser, root, env) {
         assert.equal(await link.count(), 1, 'the status line must carry one link to the Tutor tab');
         await link.click();
 
-        await page
-          .getByRole('tab', { name: 'Tutor', exact: true, selected: true })
-          .waitFor({ state: 'visible', timeout: 20000 });
+        await page.getByTestId('settings-drawer').waitFor({ state: 'visible', timeout: 20000 });
+        assert.equal(
+          await page.getByTestId('settings-tab-tutor').getAttribute('aria-selected'),
+          'true',
+          'Review it must open Settings directly on How your tutor grades',
+        );
         await page.getByTestId('tutor-view').waitFor({ state: 'visible', timeout: 20000 });
         await page.getByRole('button', { name: 'Use this rule' }).waitFor({ state: 'visible', timeout: 20000 });
       });
@@ -303,7 +312,7 @@ async function noCardWhileUnitFormActive(browser, root, env) {
     (vault) => seedOverseer(vault, { rules: [proposedRule()] }),
     async (server) => {
       await withPage(browser, server, async (page) => {
-        await openTab(page, 'Session');
+        await openTab(page, 'Today');
         await openAnswerForm(page);
 
         const field = page.getByRole('textbox').first();

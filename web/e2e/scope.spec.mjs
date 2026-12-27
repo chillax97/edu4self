@@ -288,8 +288,12 @@ async function openTab(page, testId, viewTestId) {
 }
 
 async function openTutor(page) {
-  await openTab(page, 'nav-tutor', 'tutor-view');
-  return page.getByTestId('tutor-view');
+  await page.getByTestId('settings-btn').click();
+  await page.getByTestId('settings-drawer').waitFor({ state: 'visible', timeout: 30000 });
+  await page.getByTestId('settings-tab-tutor').click();
+  const view = page.getByTestId('tutor-view');
+  await view.waitFor({ state: 'visible', timeout: 20000 });
+  return view;
 }
 
 // A "Details" control is either a button or a <details> summary; matching the text covers both.
@@ -316,7 +320,7 @@ async function retireCardAndSessionLine(browser, root, env) {
     },
     async (server) => {
       await withPage(browser, server, async (page) => {
-        await openTab(page, 'nav-session', 'session-topic');
+        await openTab(page, 'nav-today', 'session-topic');
         const line = page.getByText(new RegExp(SESSION_RETIRE_LINE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
         await line.first().waitFor({ state: 'visible', timeout: 20000 });
 

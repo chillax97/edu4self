@@ -115,8 +115,8 @@ async function withPage(browser, server, fn) {
     const page = await context.newPage();
     page.on('pageerror', (error) => pageErrors.push(String(error)));
     await page.goto(server.url, { waitUntil: 'load' });
-    await page.getByTestId('nav-you').waitFor({ state: 'visible', timeout: 30000 });
-    await page.getByTestId('nav-you').click();
+    await page.getByTestId('nav-progress').waitFor({ state: 'visible', timeout: 30000 });
+    await page.getByTestId('nav-progress').click();
     await page.getByTestId('you-view').waitFor({ state: 'visible', timeout: 20000 });
     await fn(page);
     assert.deepEqual(pageErrors, [], 'the page must raise no errors');

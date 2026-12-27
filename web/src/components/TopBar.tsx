@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { getAuthor } from "../api";
 import type { ConfigData, FocusBlock, KeepsakeShelf, NavTab } from "../types";
+import { weekDays } from "../today";
 import { FocusTimer } from "./FocusTimer";
 
 export interface TopBarProps {
@@ -12,20 +13,18 @@ export interface TopBarProps {
   keepsakes: KeepsakeShelf;
   activeTaskId: string | null;
   learnerName: string;
-  streakDays: number;
-  bestStreak: number;
+  hasTopics: boolean;
+  today: string;
   authorBusy: boolean;
   onOpenAuthor: () => void;
   onOpenSettings: () => void;
   onBlockSaved: () => void;
 }
 
-const TABS: ReadonlyArray<{ id: NavTab; label: string }> = [
-  { id: "session", label: "Session" },
-  { id: "topics", label: "Topics" },
-  { id: "history", label: "History" },
-  { id: "you", label: "You" },
-  { id: "tutor", label: "Tutor" },
+const TABS: ReadonlyArray<{ id: NavTab; label: string; testId: string }> = [
+  { id: "session", label: "Today", testId: "nav-today" },
+  { id: "topics", label: "Topics", testId: "nav-topics" },
+  { id: "history", label: "Progress", testId: "nav-progress" },
 ];
 
 export function TopBar({
@@ -36,8 +35,8 @@ export function TopBar({
   keepsakes,
   activeTaskId,
   learnerName,
-  streakDays,
-  bestStreak,
+  hasTopics,
+  today,
   authorBusy,
   onOpenAuthor,
   onOpenSettings,
@@ -98,7 +97,7 @@ export function TopBar({
             role="tab"
             className="nav-tab"
             aria-selected={tab === item.id}
-            data-testid={`nav-${item.id}`}
+            data-testid={item.testId}
             onClick={() => onTabChange(item.id)}
           >
             {item.label}
@@ -107,14 +106,11 @@ export function TopBar({
       </nav>
       <div className="topbar-actions">
         <FocusTimer config={config} blocks={blocks} keepsakes={keepsakes} activeTaskId={activeTaskId} onBlockSaved={onBlockSaved} />
-        <span
-          className="pill"
-          data-testid="streak-pill"
-          title={streakDays > 0 ? `${streakDays} day streak · best ${bestStreak}` : `best ${bestStreak}`}
-        >
-          <span aria-hidden="true">🔥</span>{" "}
-          {streakDays > 0 ? `${streakDays}-day streak · best ${bestStreak}` : `best ${bestStreak}`}
-        </span>
+        {hasTopics && (
+          <span className="pill" data-testid="week-cadence">
+            {weekDays(blocks, today).filter(Boolean).length} of {config.goals.week_days} days
+          </span>
+        )}
         <button
           type="button"
           className={`btn btn-sm${authorRunning ? " btn-primary" : ""}`}
@@ -122,7 +118,7 @@ export function TopBar({
           aria-busy={authorRunning}
           onClick={onOpenAuthor}
         >
-          {authorRunning ? "Authoring…" : "Author"}
+          {authorRunning ? "Tutor working…" : "Ask tutor"}
         </button>
         <button type="button" className="btn btn-sm" data-testid="settings-btn" onClick={onOpenSettings}>
           Settings

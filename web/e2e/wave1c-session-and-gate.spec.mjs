@@ -107,7 +107,7 @@ async function tabSelected(page, id) {
 async function wrapupThenLessonFromTopics(browser, root, env) {
   await withServer(root, env, 'vault-w1c-wrapup-lesson', null, async (server) => {
     await withPage(browser, server, async (page) => {
-      await openTab(page, 'nav-session', 'session-topic');
+      await openTab(page, 'nav-today', 'session-topic');
       const wrapup = page.getByTestId('rail-wrapup');
       await wrapup.waitFor({ state: 'visible', timeout: 20000 });
       await wrapup.click();

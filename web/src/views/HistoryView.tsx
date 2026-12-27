@@ -1,19 +1,11 @@
 import { useMemo, useState } from "react";
 import { postInbox } from "../api";
-import type {
-  CalibrationBucket,
-  DisputeState,
-  HistoryEntry,
-  KeepsakeItem,
-  StatePayload,
-  Topic,
-} from "../types";
+import type { DisputeState, HistoryEntry, StatePayload, Topic } from "../types";
 import { FollowUpCard } from "../components/ProduceForm";
 import { TeachBlock } from "../components/TeachBlock";
 
 export interface HistoryViewProps {
   data: StatePayload;
-  streakDays: number;
   onRefresh: () => void;
 }
 
@@ -43,19 +35,6 @@ function formatDate(value: string, weekday = true): string {
   const suffix = year === new Date().getFullYear() ? "" : ` ${year}`;
   const dayMonth = `${day} ${MONTHS[date.getMonth()] ?? ""}${suffix}`;
   return weekday ? `${WEEKDAYS[date.getDay()] ?? ""} ${dayMonth}` : dayMonth;
-}
-
-function trophyLabel(item: KeepsakeItem): string {
-  switch (item.kind) {
-    case "day":
-      return item.minutes !== undefined ? `${item.minutes} min day` : "Focus day";
-    case "week":
-      return item.days !== undefined ? `${item.days}-day week` : "Full week";
-    case "die":
-      return item.n !== undefined ? `Die ${item.n}` : "Die";
-    default:
-      return "Trophy";
-  }
 }
 
 function AttemptRow({
@@ -222,7 +201,7 @@ function AttemptRow({
   );
 }
 
-export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
+export function HistoryView({ data, onRefresh }: HistoryViewProps) {
   const rows = useMemo(() => {
     const out: Array<{
       entry: HistoryEntry;
@@ -254,31 +233,11 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
     return out;
   }, [data]);
 
-  const calibration = data.derived.calibration;
-  const buckets: Array<{ key: "guessed" | "shaky" | "solid"; row: CalibrationBucket }> = [
-    { key: "guessed", row: calibration.guessed },
-    { key: "shaky", row: calibration.shaky },
-    { key: "solid", row: calibration.solid },
-  ];
-  const trophies = data.keepsakes.items;
-  const trophyGroups: Array<{ kind: KeepsakeItem["kind"]; title: string }> = [
-    { kind: "die", title: "Dice" },
-    { kind: "day", title: "Focus days" },
-    { kind: "week", title: "Full weeks" },
-  ];
-
   return (
     <div className="history-view" data-testid="history-view">
-      <div className="page-header">
-        <div>
-          <h1>History</h1>
-          <p className="page-subtitle">Graded attempts, calibration and the trophy shelf.</p>
-        </div>
-      </div>
-
       <div className="card">
         <div className="card-header">
-          <span className="card-title">Graded attempts</span>
+          <h2 className="card-title">Recent grades and feedback</h2>
           <span className="pill">{rows.length}</span>
         </div>
         <div className="attempt-list">
@@ -299,85 +258,6 @@ export function HistoryView({ data, streakDays, onRefresh }: HistoryViewProps) {
           )}
         </div>
       </div>
-
-      <section className="card" data-testid="calibration-section">
-        <div className="card-header">
-          <span className="card-title">How sure vs how right</span>
-          <span className="pill">{calibration.rated} rated</span>
-        </div>
-        <div className="card-body">
-          {calibration.rated === 0 ? (
-            <p className="muted" data-testid="calibration-empty">
-              Rate how sure you are when you answer. This table then shows whether your confidence
-              matches your results.
-            </p>
-          ) : (
-            <table className="calibration-table">
-            <thead>
-              <tr>
-                <th>Confidence</th>
-                <th>Attempts</th>
-                <th>Passed</th>
-                <th>Pass rate</th>
-              </tr>
-            </thead>
-            <tbody>
-              {buckets.map((bucket) => {
-                const rate = bucket.row.n > 0 ? Math.round((bucket.row.passed / bucket.row.n) * 100) : 0;
-                return (
-                  <tr key={bucket.key}>
-                    <td>{bucket.key}</td>
-                    <td>{bucket.row.n}</td>
-                    <td>{bucket.row.passed}</td>
-                    <td>{rate}%</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-            </table>
-          )}
-        </div>
-      </section>
-
-      <section className="card" data-testid="trophies-section">
-        <div className="card-header">
-          <span className="card-title">Streak & trophies</span>
-          <span className="pill">{streakDays} days</span>
-        </div>
-        <div className="card-body">
-          {trophies.length === 0 ? (
-            <p className="muted">No trophies yet. Finish a focus block to start the shelf.</p>
-          ) : (
-            <div className="trophy-groups">
-              {trophyGroups.map((group) => {
-                const items = trophies
-                  .filter((item) => item.kind === group.kind)
-                  .sort((a, b) => {
-                    const byDate = b.date.localeCompare(a.date);
-                    if (byDate !== 0) return byDate;
-                    return b.ts.localeCompare(a.ts);
-                  });
-                return (
-                  <div key={group.kind} className="trophy-group" data-testid="trophy-group">
-                    <h4 className="trophy-group-title">{group.title}</h4>
-                    {items.length === 0 ? (
-                      <p className="muted">None yet.</p>
-                    ) : (
-                      <div className="trophy-shelf">
-                        {items.map((item) => (
-                          <div key={item.id} className="trophy" data-kind={item.kind}>
-                            <strong>{trophyLabel(item)}</strong> · {formatDate(item.date, false)}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
     </div>
   );
 }

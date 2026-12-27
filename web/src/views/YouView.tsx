@@ -217,11 +217,6 @@ export function YouView() {
 
   return (
     <div className="you-view" data-testid="you-view">
-      <div className="page-header">
-        <div>
-          <h1>You</h1>
-        </div>
-      </div>
       {error !== null && <p className="pill pill-error">{error}</p>}
       {profileStatusLine(status) !== null && (
         <p className="muted" data-testid="profile-status">

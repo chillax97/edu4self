@@ -102,6 +102,15 @@ async function openTab(page, testId, viewTestId) {
   await page.getByTestId(viewTestId).waitFor({ state: 'visible', timeout: 20000 });
 }
 
+async function openTutor(page) {
+  await page.getByTestId('settings-btn').click();
+  await page.getByTestId('settings-drawer').waitFor({ state: 'visible', timeout: 30000 });
+  await page.getByTestId('settings-tab-tutor').click();
+  const view = page.getByTestId('tutor-view');
+  await view.waitFor({ state: 'visible', timeout: 20000 });
+  return view;
+}
+
 // The grading reasons and the failed-grade reasons both sit behind a "Details" control
 // (a button or a <details> summary); matching the text covers either.
 async function clickDetails(scope, label = 'Details') {
@@ -224,9 +233,8 @@ async function hintsRuleWording(browser, root, env) {
       const link = page.getByRole('link', { name: /Review it/ }).or(page.getByRole('button', { name: /Review it/ }));
       assert.equal(await link.count(), 1, 'the status line must carry one link to the Tutor tab');
       await link.click();
-      await openTab(page, 'nav-tutor', 'tutor-view');
-
       const view = page.getByTestId('tutor-view');
+      await view.waitFor({ state: 'visible', timeout: 20000 });
       const title = page.getByRole('heading', { name: 'Your tutor suggests a change to how it gives hints' });
       await title.first().waitFor({ state: 'visible', timeout: 20000 });
       const text = normalize(await view.innerText());
@@ -280,8 +288,7 @@ async function seenSinceWording(browser, root, env) {
     },
     async (server) => {
       await withPage(browser, server, async (page) => {
-        await openTab(page, 'nav-tutor', 'tutor-view');
-        const view = page.getByTestId('tutor-view');
+        const view = await openTutor(page);
         await page.getByText('Rules in effect').first().waitFor({ state: 'visible', timeout: 20000 });
 
         await view
@@ -314,7 +321,7 @@ async function profileUpdating(browser, root, env) {
     },
     async (server) => {
       await withPage(browser, server, async (page) => {
-        await openTab(page, 'nav-you', 'you-view');
+        await openTab(page, 'nav-progress', 'you-view');
         await page.getByText('Updating your profile...').first().waitFor({ state: 'visible', timeout: 20000 });
         const body = normalize(await page.locator('body').textContent());
         assert.equal(
@@ -344,7 +351,7 @@ async function profileUpdateFailed(browser, root, env) {
     },
     async (server) => {
       await withPage(browser, server, async (page) => {
-        await openTab(page, 'nav-you', 'you-view');
+        await openTab(page, 'nav-progress', 'you-view');
         await page
           .getByText("Your profile didn't update: the model didn't answer. It tries again after your next graded answer.")
           .first()
@@ -399,7 +406,7 @@ async function historyDisputeStates(browser, root, env) {
       await delay(300);
       seedDisputes(server.vault, disputes);
       await withPage(browser, server, async (page) => {
-        await openTab(page, 'nav-history', 'history-view');
+        await openTab(page, 'nav-progress', 'history-view');
         const rows = page.locator('.attempt');
 
         const expectations = [
@@ -448,7 +455,7 @@ async function historyFollowUpReply(browser, root, env) {
   ];
   await withServer(root, env, 'vault-loop-follow-up', (vault) => seedGrades(vault, grades), async (server) => {
     await withPage(browser, server, async (page) => {
-      await openTab(page, 'nav-history', 'history-view');
+      await openTab(page, 'nav-progress', 'history-view');
       const row = page.locator('.attempt').filter({ hasText: 'Follow-up pending' }).first();
       assert.equal(await row.count(), 1, 'the attempt with a follow-up must be listed');
 
@@ -491,7 +498,7 @@ async function sessionGradingLines(browser, root, env) {
     }
   }, async (server) => {
     await withPage(browser, server, async (page) => {
-      await openTab(page, 'nav-session', 'session-topic');
+      await openTab(page, 'nav-today', 'session-topic');
       await page
         .getByText(/2 grades weren't recorded\. Your tutor will look at them\./)
         .first()
@@ -538,7 +545,7 @@ async function openFirstTask(page) {
   if (await start.count()) {
     await start.click().catch(() => {});
   }
-  const session = page.getByTestId('nav-session');
+  const session = page.getByTestId('nav-today');
   if (await session.count()) {
     await session.click().catch(() => {});
   }
