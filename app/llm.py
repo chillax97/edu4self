@@ -426,6 +426,21 @@ def claude_event(kind, text):
     RUN["events"].append({"n": len(RUN["events"]), "kind": kind, "text": text[:4000], "ts": _now()})
 
 
+def _run_started_epoch():
+    started = RUN.get("started")
+    if isinstance(started, (int, float)) and not isinstance(started, bool):
+        return float(started)
+    epoch = RUN.get("started_epoch")
+    if isinstance(epoch, (int, float)) and not isinstance(epoch, bool):
+        return float(epoch)
+    if isinstance(started, str):
+        try:
+            return datetime.fromisoformat(started.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
 def author_status(since="0", recheck=False):
     try:
         since = max(0, int(since))
@@ -433,8 +448,9 @@ def author_status(since="0", recheck=False):
         since = 0
     ready = claude_ready(recheck)
     with RUN_LOCK:
+        busy = RUN["busy"]
         return {"available": ready["installed"], "logged_in": ready["logged_in"], "problem": ready["problem"], "detail": ready["detail"],
-                "busy": RUN["busy"], "kind": RUN["kind"],
+                "busy": busy, "kind": RUN["kind"], "started": _run_started_epoch() if busy else None,
                 "conversation": bool(RUN["session"]), "events": RUN["events"][since:], "next": len(RUN["events"])}
 
 

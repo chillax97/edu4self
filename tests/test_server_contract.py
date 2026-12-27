@@ -318,7 +318,8 @@ class ServerContractTest(VaultServerTest):
         code, d, _ = self.req("GET", "/api/author")
         self.assertEqual(code, 200)
         self.assertEqual(set(d), {"available", "logged_in", "problem", "detail", "busy", "kind",
-                                  "conversation", "events", "next"})
+                                  "started", "conversation", "events", "next"})
+        self.assertIsNone(d["started"])
         self.assertIs(d["available"], True)
         self.assertIsInstance(d["events"], list)
         code, bad, _ = self.req("GET", "/api/author", headers={"Origin": "null"})

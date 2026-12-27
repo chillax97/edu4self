@@ -2,7 +2,7 @@ import json
 import os
 import re
 from collections import namedtuple
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 import activity
@@ -43,6 +43,328 @@ def _counts_as_miss(grade, queue):
         return True
     task = queue.get(grade.get("task"))
     return isinstance(task, dict) and task.get("kind") != "probe"
+
+
+def _topic_id(item):
+    tid = item.get("id") if isinstance(item.get("id"), str) else item.get("path")
+    return tid if isinstance(tid, str) else None
+
+
+def _vault_inbox(vault_root):
+    entries = []
+    try:
+        with open(os.path.join(vault_root, "_system", "inbox.jsonl"), encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entries.append(json.loads(line))
+                except ValueError:
+                    continue
+    except OSError:
+        pass
+    return entries
+
+
+def _skip_pairs(state, entries, projection):
+    pairs = set()
+    sources = []
+    if entries is not None:
+        sources.append(entries)
+    if isinstance(state, dict) and isinstance(state.get("inbox"), list):
+        sources.append(state["inbox"])
+    for source in sources:
+        for entry in source or []:
+            if not isinstance(entry, dict) or entry.get("kind") != "skip":
+                continue
+            topic, skill = entry.get("topic"), entry.get("skill")
+            if isinstance(topic, str) and isinstance(skill, str):
+                pairs.add((topic, skill))
+    if isinstance(projection, dict):
+        for tid, topic in (projection.get("topics") or {}).items():
+            if not isinstance(tid, str) or not isinstance(topic, dict):
+                continue
+            for sid, entry in (topic.get("skills") or {}).items():
+                if isinstance(sid, str) and isinstance(entry, dict) and entry.get("skipped") is True:
+                    pairs.add((tid, sid))
+    if isinstance(state, dict):
+        skips = state.get("skips")
+        if isinstance(skips, list):
+            for item in skips:
+                if isinstance(item, dict):
+                    tid, sid = item.get("topic"), item.get("skill")
+                elif isinstance(item, (list, tuple)) and len(item) == 2:
+                    tid, sid = item
+                else:
+                    continue
+                if isinstance(tid, str) and isinstance(sid, str):
+                    pairs.add((tid, sid))
+        for topic in state.get("topics") or []:
+            if not isinstance(topic, dict):
+                continue
+            tid = _topic_id(topic)
+            skipped = topic.get("skipped")
+            if tid is not None and isinstance(skipped, list):
+                for sid in skipped:
+                    if isinstance(sid, str):
+                        pairs.add((tid, sid))
+    return pairs
+
+
+def _add_graph_skills(active, names, known, tid, graph):
+    if graph is None:
+        return
+    skills = getattr(graph, "skills", None)
+    if skills is None and isinstance(graph, dict):
+        skills = graph.get("skills")
+    if skills is None:
+        return
+    known.add(tid)
+    active.setdefault(tid, set())
+    if isinstance(skills, dict):
+        for sid, entry in skills.items():
+            if not isinstance(sid, str):
+                continue
+            if isinstance(entry, dict):
+                if entry.get("retired") is True:
+                    continue
+                name = entry.get("name")
+            else:
+                if getattr(entry, "retired", False) is True:
+                    continue
+                name = getattr(entry, "name", None)
+            active[tid].add(sid)
+            if isinstance(name, str) and name:
+                names[(tid, sid)] = name
+        return
+    if isinstance(skills, (list, tuple)):
+        for entry in skills:
+            if isinstance(entry, dict):
+                sid = entry.get("id")
+                retired = entry.get("retired") is True
+                name = entry.get("name")
+            else:
+                sid = getattr(entry, "id", None)
+                retired = getattr(entry, "retired", False) is True
+                name = getattr(entry, "name", None)
+            if not isinstance(sid, str) or retired:
+                continue
+            active[tid].add(sid)
+            if isinstance(name, str) and name:
+                names[(tid, sid)] = name
+
+
+def _graph_context(state, content_map=None, projection=None, graphs=None, vault_root=None):
+    active, names, known = {}, {}, set()
+    if isinstance(content_map, dict):
+        for tid, tc in content_map.items():
+            if not isinstance(tid, str):
+                continue
+            graph = tc.get("graph") if isinstance(tc, dict) else getattr(tc, "graph", None)
+            _add_graph_skills(active, names, known, tid, graph)
+    if isinstance(graphs, dict):
+        for tid, graph in graphs.items():
+            if isinstance(tid, str):
+                _add_graph_skills(active, names, known, tid, graph)
+    elif isinstance(graphs, (list, tuple)):
+        for graph in graphs:
+            tid = graph.get("topic") if isinstance(graph, dict) else getattr(graph, "topic", None)
+            if isinstance(tid, str):
+                _add_graph_skills(active, names, known, tid, graph)
+    if vault_root is not None and not known:
+        try:
+            loaded = content.load_content(vault_root, state if isinstance(state, dict) else {})
+        except Exception:
+            loaded = {}
+        for tid, tc in loaded.items():
+            _add_graph_skills(active, names, known, tid, getattr(tc, "graph", None))
+    if isinstance(projection, dict):
+        for tid, topic in (projection.get("topics") or {}).items():
+            if not isinstance(tid, str) or not isinstance(topic, dict):
+                continue
+            skills = topic.get("skills")
+            if not isinstance(skills, dict):
+                continue
+            known.add(tid)
+            active.setdefault(tid, set())
+            for sid, entry in skills.items():
+                if not isinstance(sid, str):
+                    continue
+                if isinstance(entry, dict) and entry.get("retired") is True:
+                    continue
+                active[tid].add(sid)
+                if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry["name"]:
+                    names[(tid, sid)] = entry["name"]
+    if isinstance(state, dict):
+        for topic in state.get("topics") or []:
+            if not isinstance(topic, dict):
+                continue
+            tid = _topic_id(topic)
+            if tid is None:
+                continue
+            graph = topic.get("graph")
+            if graph is not None:
+                _add_graph_skills(active, names, known, tid, graph)
+                continue
+            if isinstance(topic.get("skills"), (dict, list, tuple)):
+                _add_graph_skills(active, names, known, tid, {"skills": topic["skills"]})
+            if tid not in known:
+                declared = set()
+                for task in topic.get("queue") or []:
+                    if isinstance(task, dict) and isinstance(task.get("skills"), list):
+                        for sid in task["skills"]:
+                            if isinstance(sid, str):
+                                declared.add(sid)
+                if declared:
+                    known.add(tid)
+                    active.setdefault(tid, set()).update(declared)
+    return active, names, known
+
+
+def _parse_local(value, tz):
+    if not isinstance(value, str) or not value.strip():
+        return None, None
+    try:
+        dt = mastery.parse_iso(value)
+    except (TypeError, ValueError):
+        return None, None
+    if dt.tzinfo is None and tz is not None:
+        dt = dt.replace(tzinfo=tz)
+    local = dt.astimezone(tz)
+    return local.date(), local.timestamp()
+
+
+def fading_soon(state, projection, now, content_map=None, graphs=None, vault_root=None,
+                inbox=None, entries=None):
+    if entries is None and inbox is not None:
+        entries = inbox
+    if entries is None and vault_root is not None:
+        entries = _vault_inbox(vault_root)
+    active, names, known = _graph_context(state, content_map, projection, graphs, vault_root)
+    skips = _skip_pairs(state, entries, projection)
+    today = now.date()
+    items = []
+    topics = projection.get("topics") if isinstance(projection, dict) else None
+    for tid, topic in (topics or {}).items():
+        if not isinstance(tid, str) or not isinstance(topic, dict):
+            continue
+        skills = topic.get("skills")
+        if not isinstance(skills, dict):
+            continue
+        for sid, entry in skills.items():
+            if not isinstance(sid, str) or not isinstance(entry, dict):
+                continue
+            if entry.get("retired") is True or entry.get("skipped") is True or (tid, sid) in skips:
+                continue
+            if tid in known and sid not in active.get(tid, set()):
+                continue
+            due = entry.get("due")
+            if not isinstance(due, str) or not due.strip():
+                continue
+            due_text = due.strip()[:10]
+            try:
+                due_date = date.fromisoformat(due_text)
+            except ValueError:
+                continue
+            days = (due_date - today).days
+            if days > 7:
+                continue
+            name = entry.get("name")
+            if not isinstance(name, str) or not name:
+                name = names.get((tid, sid)) or sid
+            items.append({"topic": tid, "skill": sid, "name": name, "due": due_text,
+                          "days_until_due": days})
+    items.sort(key=lambda row: (row["days_until_due"], row["topic"], row["skill"]))
+    return items[:3]
+
+
+def weekly(state, grades, blocks, now, projection=None, content_map=None, inbox=None,
+           entries=None, vault_root=None, graphs=None):
+    if entries is None and inbox is not None:
+        entries = inbox
+    if entries is None and vault_root is not None:
+        entries = _vault_inbox(vault_root)
+    if content_map is None and vault_root is not None:
+        try:
+            content_map = content.load_content(vault_root, state if isinstance(state, dict) else {})
+        except Exception:
+            content_map = None
+    active, _names, known = _graph_context(state, content_map, projection, graphs, vault_root)
+    skips = _skip_pairs(state, entries, projection)
+    today = now.date()
+    start_date = activity.monday(today)
+    tz = now.tzinfo
+    focus_minutes = 0
+    for block in blocks or []:
+        if not isinstance(block, dict):
+            continue
+        minutes = block.get("minutes")
+        if not (isinstance(minutes, int) and not isinstance(minutes, bool) and minutes > 0):
+            continue
+        day, _when_value = _parse_local(block.get("ts") or block.get("started"), tz)
+        if day is not None and start_date <= day <= today:
+            focus_minutes += minutes
+    queue = {}
+    if isinstance(state, dict):
+        for item in state.get("topics") or []:
+            if not isinstance(item, dict):
+                continue
+            for task in item.get("queue") or []:
+                if isinstance(task, dict) and isinstance(task.get("id"), str):
+                    queue.setdefault(task["id"], task)
+    index_by_id = {}
+    for index, grade in enumerate(grades or []):
+        if isinstance(grade, dict):
+            index_by_id[id(grade)] = index
+    graded = 0
+    latest = {}
+    for grade in mastery.kept_grades(grades):
+        if grade.get("honor") is False:
+            continue
+        if grade.get("task") == "first-try" or grade.get("kind") == "first-try":
+            continue
+        day, when = _parse_local(grade.get("answered"), tz)
+        if day is None or not (start_date <= day <= today):
+            continue
+        graded += 1
+        tid = grade.get("topic") if isinstance(grade.get("topic"), str) else None
+        if tid is None:
+            continue
+        results = {}
+        for question in grade.get("questions") or []:
+            if not isinstance(question, dict):
+                continue
+            if question.get("unsure") is True or question.get("outcome") == "unsure":
+                continue
+            sid = question.get("skill")
+            if not isinstance(sid, str):
+                continue
+            if tid in known and sid not in active.get(tid, set()):
+                continue
+            results.setdefault(sid, []).append(question.get("outcome") == "met")
+        if not results:
+            continue
+        counts_miss = _counts_as_miss(grade, queue)
+        index = index_by_id.get(id(grade), 0)
+        for sid, met in results.items():
+            result = "met" if all(met) else "missed"
+            if result == "missed" and not counts_miss:
+                continue
+            key = (tid, sid)
+            candidate = (when, index)
+            previous = latest.get(key)
+            if previous is None or candidate > previous[0]:
+                latest[key] = (candidate, result)
+    proved = 0
+    needs_look = 0
+    for (tid, sid), (_order, result) in latest.items():
+        if result == "met":
+            proved += 1
+        elif (tid, sid) not in skips:
+            needs_look += 1
+    return {"proved": proved, "needs_look": needs_look, "graded": graded,
+            "focus_minutes": focus_minutes}
 
 
 def _counted_missed_skills(grades, tid, queue):

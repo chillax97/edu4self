@@ -301,8 +301,12 @@ def api_state(vault, version):
     except content.ContentError:
         loaded = {}
     derived["graphs"] = build_graphs(vault, state, loaded)
-    derived["recall"] = progress.pick_recall(state, entries, read_jsonl(vault.blocks), grades, now,
+    blocks = read_jsonl(vault.blocks)
+    derived["recall"] = progress.pick_recall(state, entries, blocks, grades, now,
                                              projection=projection, content_map=loaded, vault=vault.root)
+    derived["fading_soon"] = progress.fading_soon(state, projection, now)
+    derived["weekly"] = progress.weekly(state, grades, blocks, now, projection=projection,
+                                        content_map=loaded, inbox=entries)
     cfg, cfg_err = config.load_config(vault)
     return state_envelope(
         vault, version, cfg, grading,
