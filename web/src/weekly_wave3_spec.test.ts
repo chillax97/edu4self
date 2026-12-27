@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dueLabel, findRecallForSkill, weeklyLine } from "./weekly";
-import type { RecallQuestion } from "./types";
+import type { RecallQuestion, StatePayload } from "./types";
 
 function week(proved: number, needs_look: number, graded = proved + needs_look, focus_minutes = 0) {
   return { proved, needs_look, graded, focus_minutes };
@@ -8,6 +8,23 @@ function week(proved: number, needs_look: number, graded = proved + needs_look, 
 
 function question(overrides: Partial<RecallQuestion> = {}): RecallQuestion {
   return { id: "q-1", q: "What is retrieval?", from: "task-1", ...overrides };
+}
+
+function stateWith(
+  questions: RecallQuestion[],
+  topics: Array<{ id: string; tasks: string[] }> = [],
+): StatePayload {
+  return {
+    state: {
+      topics: topics.map((t) => ({
+        id: t.id,
+        queue: t.tasks.map((id) => ({ id })),
+      })),
+    },
+    derived: {
+      recall: { questions },
+    },
+  } as unknown as StatePayload;
 }
 
 describe("weeklyLine", () => {
@@ -89,29 +106,29 @@ describe("dueLabel", () => {
 describe("findRecallForSkill", () => {
   it("matches a question whose explicit topic and skill match", () => {
     const q = question({ id: "q-explicit", topic: "alpha", skill: "skill-a", from: "a-1" });
-    const found = findRecallForSkill([q], "alpha", "skill-a", () => null);
+    const found = findRecallForSkill(stateWith([q]), "alpha", "skill-a");
     expect(found).not.toBeNull();
     expect(found?.id).toBe("q-explicit");
   });
 
   it("falls back to the owner topic of from when topic is absent", () => {
     const q = question({ id: "q-fallback", skill: "skill-a", from: "a-1" });
-    const ownerOf = (taskId: string): string | null => (taskId === "a-1" ? "alpha" : null);
-    const found = findRecallForSkill([q], "alpha", "skill-a", ownerOf);
+    const data = stateWith([q], [{ id: "alpha", tasks: ["a-1"] }]);
+    const found = findRecallForSkill(data, "alpha", "skill-a");
     expect(found).not.toBeNull();
     expect(found?.id).toBe("q-fallback");
   });
 
   it("returns null when the skill does not match", () => {
     const q = question({ id: "q-skill", topic: "alpha", skill: "skill-b", from: "a-1" });
-    expect(findRecallForSkill([q], "alpha", "skill-a", () => "alpha")).toBeNull();
+    expect(findRecallForSkill(stateWith([q], [{ id: "alpha", tasks: ["a-1"] }]), "alpha", "skill-a")).toBeNull();
   });
 
   it("returns null when the topic does not match", () => {
     const explicit = question({ id: "q-other-topic", topic: "beta", skill: "skill-a", from: "a-1" });
-    expect(findRecallForSkill([explicit], "alpha", "skill-a", () => "alpha")).toBeNull();
+    expect(findRecallForSkill(stateWith([explicit], [{ id: "alpha", tasks: ["a-1"] }]), "alpha", "skill-a")).toBeNull();
     const fallback = question({ id: "q-other-owner", skill: "skill-a", from: "b-1" });
-    const ownerOf = (taskId: string): string | null => (taskId === "b-1" ? "beta" : null);
-    expect(findRecallForSkill([fallback], "alpha", "skill-a", ownerOf)).toBeNull();
+    const data = stateWith([fallback], [{ id: "beta", tasks: ["b-1"] }]);
+    expect(findRecallForSkill(data, "alpha", "skill-a")).toBeNull();
   });
 });
