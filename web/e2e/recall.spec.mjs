@@ -41,7 +41,7 @@ if "--help" in args or "-h" in args:
 if args[:2] == ["auth", "status"]:
     print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty"}))
     sys.exit(0)
-prompt = args[args.index("-p") + 1] if "-p" in args else ""
+prompt = args[args.index("-p") + 1] if "-p" in args and args.index("-p") + 1 < len(args) and not args[args.index("-p") + 1].startswith("-") else sys.stdin.read()
 schema = {}
 if "--json-schema" in args:
     try:

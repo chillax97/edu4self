@@ -44,13 +44,13 @@ function reasonOf(error) {
 }
 
 const FAKE_SOURCE = `
-import { writeSync } from "node:fs";
+import { readFileSync, writeSync } from "node:fs";
 const args = process.argv.slice(2);
 const out = (value) => { writeSync(1, JSON.stringify(value) + "\\n"); process.exit(0); };
 if (args.includes("--help") || args.includes("-h")) { writeSync(1, "Usage: claude [options]\\n"); process.exit(0); }
 if (args.includes("--version")) { writeSync(1, "fake-claude 1.0.0\\n"); process.exit(0); }
 if (args[0] === "auth" && args[1] === "status") { out({ loggedIn: true }); }
-const prompt = args.join("\\n");
+let stdinText = ""; try { stdinText = readFileSync(0, "utf8"); } catch { stdinText = ""; } const prompt = args.join("\\n") + "\\n" + stdinText;
 const envelope = (structured_output) => ({ type: "result", subtype: "success", is_error: false, session_id: "e2e", structured_output });
 const item = (n, ids, value, errors, unsure) => {
   const points = {};
