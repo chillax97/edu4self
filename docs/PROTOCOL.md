@@ -662,6 +662,8 @@ them. `edu4self gate` checks this for each lesson task with a model and fails th
 point or term, when it isn't so. Fix the page or the glossary, or move the point to a later lesson.
 Probes are exempt: they test before teaching on purpose.
 
+**Lesson practice.** For a multi-step procedure, calculation, trace, or code pattern, fade help from a worked example, to one partial completion step (an in-page `.quiz` or trace predict step), to closed-book exercises, with one of those exercises testing the same skill in a changed setting while staying inside **Taught before tested**. On a redo, refute the learner's recorded misconception on a different concrete case when `questions[].errors` or the profile shows one; otherwise re-teach the gap from `questions[].missing` without inventing a misconception.
+
 **A held-back task.** When `edu4self gate` records `status: "fail"` for a task in
 `_system/gate/<task-id>.json`, the dashboard shows the task but won't start it: it says "This lesson
 didn't pass its checks. Ask your tutor to fix it." Fix the task, then gate it again with

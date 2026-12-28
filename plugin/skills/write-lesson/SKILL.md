@@ -40,12 +40,13 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    - Short numbered sections, each with an in-page `.quiz` for instant feedback. Options are the same
      length, and the right one moves position between questions. (The dashboard also shuffles
      them; mark a quiz `data-fixed` when its order matters, as with "all of the above".)
+   - **Fade help on procedures.** When the skill is a multi-step procedure, calculation, trace, or code pattern, move in three steps before the closed-book exercises: (1) one complete worked example on a small concrete input showing every step; (2) one partial completion step on a different small input where the setup is given and the learner fills only the key decision or middle step, built as that section's `.quiz` (choice, numeric, or text, all supported by `quiz.js`) or the trace's predict step, never a new widget; (3) the closed-book exercises with no scaffolding left. Skip fading when the skill has no multi-step procedure (such as naming a tradeoff or an open design judgment).
    - Facts come from `RESOURCES.md`; cite them inline and list them under Sources, with the same
      source each note ends in. A fact you know without a source is tagged `[model knowledge]` there.
      Point at one primary source worth reading next.
    - **Last section, "Exercises (submit these from the dashboard)":** "Close this page first," then
      numbered questions answered from memory, in `<ol class="exercises">`: explain, apply, predict.
-     None of them can be answered by copying a line of the page.
+     None of them can be answered by copying a line of the page. Make one of those exercises (on the same skill, not an extra exercise of a second kind) a **transfer** problem that changes the surface setting, numbers, or constraints from the worked example so answering proves the idea transfers instead of repeating the page. Reverse the direction of a calculation only when the page teaches or practises that reverse direction. Stay inside **Teach before you test**: no untaught terms or unstated prerequisites.
    - **Teach before you test.** List what each exercise needs: every term in its wording and every
      step of its answer. Each one is taught on this page, in `GLOSSARY.md` or in an earlier lesson of
      the topic. A domain word in a question ("tick", "trading pair", "conjugate") is explained on the
@@ -72,9 +73,7 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
      solution; when a proven wrong solution passes, `edu4self gate` holds the task. A folder without
      `witness.py` or a replacement file, or one that includes `check.py`, is ignored and reported as
      discarded.
-   - **Redo** of a missed lesson: a new short page that re-teaches the gap the grade found, opening
-     with a one-screen refresher of the original idea (no exercise answers in it), then new exercises
-     on the same skill.
+   - **Redo** of a missed lesson: check the latest kept grade in `_system/grades.jsonl` (`questions[].errors` and `questions[].missing`) and `_system/profile.json` misconceptions. When `questions[].errors` or the profile records a wrong belief, open with a short **refutation** on a different concrete case from the missed question: state the wrong model plainly, run it on that small case to show where it breaks, and put the right rule beside it. Never invent a misconception when none was recorded (re-teach the gap from `questions[].missing` instead), and never quote the original question, its answers, or its key points. Follow with a one-screen refresher focused on the broken step, then new closed-book exercises on the same skill.
 6. **Write the answer key** at `_system/keys/<topic path>/<task-id>.md`, in the format of PROTOCOL.md
    section 7, now, before any answer exists. One section per exercise, each with one `Skill:` line
    naming the skill it checks (add a new skill to `graph.json` first) or `Skill: none`; an exercise
