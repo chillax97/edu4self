@@ -134,7 +134,7 @@ class TaughtAuditTest(unittest.TestCase):
         text = (
             "# Answer key: %s\n\n"
             "## 2. Question two\n\n"
-            "Skill: none\n\n"
+            "Skill: skill-a\n\n"
             "Required:\n"
             "- 2a. A pair holds two currencies.\n"
             "- 2b. A tick is the smallest price move.\n"

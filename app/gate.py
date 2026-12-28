@@ -953,7 +953,8 @@ def taught_audit(vault, task, cfg, complete=None):
     votes = []
     splits = []
     for section in audited:
-        if not section.open:
+        declared_none = section.skill_count == 1 and section.skill is None
+        if not section.open and not declared_none:
             for pid in section.points:
                 entries = [valid_run[section.n]["points"][pid] for valid_run in valid
                            if section.n in valid_run and pid in valid_run[section.n]["points"]]
