@@ -283,6 +283,14 @@ def cmd_gate(args):
             failed = True
             notes = "; ".join(record.get("notes") or [])
             print("%s: ERROR: the audit could not run%s" % (task_id, ": " + notes if notes else ""))
+        for split in (record.get("key_audit") or {}).get("splits") or []:
+            total = len(split.get("asked") or [])
+            print("  split (key audit): section %s point %s (1 of %d): %s" % (
+                split.get("n"), split.get("id"), total, split.get("why") or ""))
+        for split in (record.get("taught_audit") or {}).get("splits") or []:
+            total = len(split.get("taught") or [])
+            print("  split (taught audit): section %s point %s (1 of %d): %s" % (
+                split.get("n"), split.get("id"), total, split.get("why") or ""))
     return 1 if failed else 0
 
 

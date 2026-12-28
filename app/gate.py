@@ -438,10 +438,10 @@ def key_audit(vault, task, cfg, complete=None):
     task_id = task.get("id") if isinstance(task.get("id"), str) else ""
     text = _read_key_text(vault, task_id) if task_id else None
     if not text:
-        return {"status": "skipped", "flagged": [], "problems": [], "notes": []}
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": [], "votes": [], "splits": []}
     sections = content.parse_key(text)
     if not sections:
-        return {"status": "skipped", "flagged": [], "problems": [], "notes": []}
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": [], "votes": [], "splits": []}
     questions = _questions_by_section(vault, task)
     notes = []
     audited = []
@@ -451,7 +451,7 @@ def key_audit(vault, task, cfg, complete=None):
         else:
             notes.append("key audit skipped for section %d: no question text" % section.n)
     if not audited:
-        return {"status": "skipped", "flagged": [], "problems": [], "notes": notes}
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": notes, "votes": [], "splits": []}
     cfg = cfg if isinstance(cfg, dict) else {}
     provider = None
     model = ""
@@ -459,7 +459,7 @@ def key_audit(vault, task, cfg, complete=None):
         provider = llm.resolve_provider(cfg)
         if provider is None:
             notes.append("key audit skipped: no model available")
-            return {"status": "error", "flagged": [], "problems": [], "notes": notes}
+            return {"status": "error", "flagged": [], "problems": [], "notes": notes, "votes": [], "splits": []}
         model = grader._fast_model(cfg, provider)
     else:
         model = grader._fast_model(cfg, provider)
@@ -494,20 +494,29 @@ def key_audit(vault, task, cfg, complete=None):
         else:
             failed.append("key audit failed: " + ("; ".join(reasons) or "invalid reply"))
     if len(valid) < 2:
-        return {"status": "error", "flagged": [], "problems": [], "notes": notes + failed}
+        return {"status": "error", "flagged": [], "problems": [], "notes": notes + failed, "votes": [], "splits": []}
     flagged = []
     problems = []
+    votes = []
+    splits = []
     for section in audited:
         for pid in section.points:
-            false = [valid_run[section.n].get(pid) for valid_run in valid
-                     if section.n in valid_run and pid in valid_run[section.n]]
-            false = [entry for entry in false if entry and entry[0] is False]
-            if len(false) >= 2:
-                why = next((entry[1] for entry in false if entry[1]), "")
+            entries = [valid_run[section.n][pid] for valid_run in valid
+                       if section.n in valid_run and pid in valid_run[section.n]]
+            asked = [entry[0] for entry in entries]
+            whys = [entry[1] for entry in entries]
+            votes.append({"n": section.n, "id": pid, "asked": asked, "whys": whys})
+            false_entries = [entry for entry in entries if entry[0] is False]
+            if len(false_entries) >= 2:
+                why = next((entry[1] for entry in false_entries if entry[1]), "")
                 flagged.append({"n": section.n, "id": pid, "why": why})
                 problems.append("section %d point %s is not asked by the question: %s" % (
                     section.n, pid, why))
-    return {"status": "fail" if flagged else "ok", "flagged": flagged, "problems": problems, "notes": notes}
+            elif len(false_entries) == 1:
+                why = next((entry[1] for entry in false_entries if entry[1]), "")
+                splits.append({"n": section.n, "id": pid, "asked": asked, "why": why})
+    return {"status": "fail" if flagged else "ok", "flagged": flagged, "problems": problems,
+            "notes": notes, "votes": votes, "splits": splits}
 
 
 def _read_text_file(path):
@@ -784,14 +793,14 @@ def _clean_taught_reply(data, sections):
 def taught_audit(vault, task, cfg, complete=None):
     task = task if isinstance(task, dict) else {}
     if task.get("kind") != "lesson":
-        return {"status": "skipped", "flagged": [], "problems": [], "notes": []}
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": [], "votes": [], "splits": []}
     task_id = task.get("id") if isinstance(task.get("id"), str) else ""
     text = _read_key_text(vault, task_id) if task_id else None
     if not text:
-        return {"status": "skipped", "flagged": [], "problems": [], "notes": []}
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": [], "votes": [], "splits": []}
     sections = content.parse_key(text)
     if not sections:
-        return {"status": "skipped", "flagged": [], "problems": [], "notes": []}
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": [], "votes": [], "splits": []}
     questions = _questions_by_section(vault, task)
     notes = []
     audited = []
@@ -801,7 +810,7 @@ def taught_audit(vault, task, cfg, complete=None):
         else:
             notes.append("taught audit skipped for section %d: no question text" % section.n)
     if not audited:
-        return {"status": "skipped", "flagged": [], "problems": [], "notes": notes}
+        return {"status": "skipped", "flagged": [], "problems": [], "notes": notes, "votes": [], "splits": []}
     cfg = cfg if isinstance(cfg, dict) else {}
     provider = None
     model = ""
@@ -809,7 +818,7 @@ def taught_audit(vault, task, cfg, complete=None):
         provider = llm.resolve_provider(cfg)
         if provider is None:
             notes.append("taught audit skipped: no model available")
-            return {"status": "error", "flagged": [], "problems": [], "notes": notes}
+            return {"status": "error", "flagged": [], "problems": [], "notes": notes, "votes": [], "splits": []}
         model = grader._fast_model(cfg, provider)
     else:
         model = grader._fast_model(cfg, provider)
@@ -846,20 +855,28 @@ def taught_audit(vault, task, cfg, complete=None):
         else:
             failed.append("taught audit failed: " + ("; ".join(reasons) or "invalid reply"))
     if len(valid) < 2:
-        return {"status": "error", "flagged": [], "problems": [], "notes": notes + failed}
+        return {"status": "error", "flagged": [], "problems": [], "notes": notes + failed, "votes": [], "splits": []}
     flagged = []
     problems = []
+    votes = []
+    splits = []
     for section in audited:
         if not section.open:
             for pid in section.points:
-                false = [valid_run[section.n]["points"].get(pid) for valid_run in valid
-                         if section.n in valid_run]
-                false = [entry for entry in false if entry and entry[0] is False]
-                if len(false) >= 2:
-                    why = next((entry[1] for entry in false if entry[1]), "")
+                entries = [valid_run[section.n]["points"][pid] for valid_run in valid
+                           if section.n in valid_run and pid in valid_run[section.n]["points"]]
+                taught = [entry[0] for entry in entries]
+                whys = [entry[1] for entry in entries]
+                votes.append({"n": section.n, "id": pid, "taught": taught, "whys": whys})
+                false_entries = [entry for entry in entries if entry[0] is False]
+                if len(false_entries) >= 2:
+                    why = next((entry[1] for entry in false_entries if entry[1]), "")
                     flagged.append({"n": section.n, "id": pid, "why": why})
                     problems.append("section %d point %s is tested but not taught: %s" % (
                         section.n, pid, why))
+                elif len(false_entries) == 1:
+                    why = next((entry[1] for entry in false_entries if entry[1]), "")
+                    splits.append({"n": section.n, "id": pid, "taught": taught, "why": why})
         counts = {}
         for valid_run in valid:
             if section.n not in valid_run:
@@ -889,7 +906,8 @@ def taught_audit(vault, task, cfg, complete=None):
                 if count >= 2:
                     flagged.append({"n": section.n, "id": pid, "hint": True})
                     problems.append("section %d hint gives away point %s" % (section.n, pid))
-    return {"status": "fail" if flagged else "ok", "flagged": flagged, "problems": problems, "notes": notes}
+    return {"status": "fail" if flagged else "ok", "flagged": flagged, "problems": problems,
+            "notes": notes, "votes": votes, "splits": splits}
 
 
 def gate_task(vault, task_id, cfg, complete=None):
