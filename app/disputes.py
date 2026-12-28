@@ -21,12 +21,16 @@ def read(vault):
     return data if isinstance(data, dict) else {}
 
 
-def put(vault, grade_id, state, regrade=None, now=None):
+def put(vault, grade_id, state, regrade=None, now=None, up=None, down=None):
     if not isinstance(grade_id, str) or not grade_id:
         return None
     now = now or datetime.now().astimezone()
     entry = {"state": state, "regrade": regrade,
              "ts": now.isoformat(timespec="seconds")}
+    if isinstance(up, list) and up:
+        entry["up"] = list(up)
+    if isinstance(down, list) and down:
+        entry["down"] = list(down)
     with LOCK:
         entries = read(vault)
         entries[grade_id] = entry

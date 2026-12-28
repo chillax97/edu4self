@@ -20,7 +20,7 @@ A tutor without a shell can do all of it: every step below is reading and writin
 | `_system/explains.jsonl` | the engine (append-only) | each passage the learner asked to have explained, and the explanation |
 | `_system/profile.json` | the engine | what the learner knows, the misconceptions they still hold, their habits, and what they said about themselves, each built from observations |
 | `_system/progress.json` | the engine | levels, passes, what is due, what is pending, refused requests (section 3) |
-| `_system/disputes.json` | the engine | how each disputed grade's regrade went: `running`, `won`, `stands`, `failed` or `answered` (section 1, step 5) |
+| `_system/disputes.json` | the engine | how each disputed grade's regrade went: `running`, `won`, `mixed`, `lowered`, `stands`, `failed` or `answered` (section 1, step 5) |
 | `_system/overseer/rules.json` | the engine | the rules the learner accepted for their tutor, with their cases (section 8) |
 | `_system/overseer/reviews.jsonl` | the engine (append-only) | each tutor review: its time, done or failed, the error, and the rule it proposed |
 | `_system/inbox.jsonl` | dashboard (append-only) | the learner's submissions, notes, withdrawals, disputes, skips and profile disputes |
@@ -268,7 +268,7 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
    it in `progress.json → rejected`. Fix it by writing the file again, corrected.
 5. **A dispute.** A `dispute` entry says the learner thinks a grade is wrong: `ref` is that grade's id,
    `note` says why. The dashboard starts the engine's regrade as soon as the dispute arrives, and
-   `_system/disputes.json` says how it went: `running`, `won`, `stands`, `failed` or `answered`. The
+   `_system/disputes.json` says how it went: `running`, `won`, `mixed`, `lowered`, `stands`, `failed` or `answered`. The
    disputed grade keeps counting until a regrade is recorded. Answer a dispute yourself only when
    `disputes.json` says `failed` for it, or has no entry for it. Then, in a run started fresh for it
    (one per grade), grade the attempt again from the answer and the key, as if new, then read the

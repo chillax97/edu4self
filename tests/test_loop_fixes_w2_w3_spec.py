@@ -813,8 +813,9 @@ class RegradeCase(SpecCase):
 
         regrade = grade_lines(vault)[-1]
         entry = read_json(disputes_path(vault))[original["id"]]
-        self.assertEqual(set(entry), {"state", "regrade", "ts"})
+        self.assertEqual(set(entry), {"state", "regrade", "ts", "up"})
         self.assertEqual(entry["state"], "won")
+        self.assertEqual(entry["up"], ["sp-01#1"])
         self.assertEqual(entry["regrade"], regrade["id"])
         self.assertIsInstance(entry["ts"], str)
         cases = overseer._dispute_cases(grade_lines(vault))

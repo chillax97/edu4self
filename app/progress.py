@@ -571,11 +571,17 @@ def _dispute_state(item, grade, disputes):
     regrade_of = grade.get("regrade_of")
     if isinstance(regrade_of, str):
         item["regrade_of"] = regrade_of
+    disputed = disputes.get(item.get("grade"))
+    if disputed is None and isinstance(regrade_of, str):
         disputed = disputes.get(regrade_of)
-    else:
-        disputed = disputes.get(item.get("grade"))
     if isinstance(disputed, dict) and isinstance(disputed.get("state"), str):
         item["dispute"] = disputed.get("state")
+        up = disputed.get("up")
+        if isinstance(up, list) and up and all(isinstance(entry, str) for entry in up):
+            item["dispute_up"] = list(up)
+        down = disputed.get("down")
+        if isinstance(down, list) and down and all(isinstance(entry, str) for entry in down):
+            item["dispute_down"] = list(down)
 
 
 def _grade_item(grade, tasks, disputes=None):

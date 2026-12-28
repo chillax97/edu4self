@@ -535,8 +535,8 @@ def resume_pending_disputes(vault):
         if after is not None:
             before = next((grade for grade in grades if isinstance(grade, dict)
                            and grade.get("type") == "grade" and grade.get("id") == grade_id), None)
-            outcome = "won" if grader._dispute_won(before or {}, after) else "stands"
-            disputes.put(vault.root, grade_id, outcome, after.get("id"), now)
+            outcome, up, down = grader.dispute_outcome(before or {}, after)
+            disputes.put(vault.root, grade_id, outcome, after.get("id"), now, up=up, down=down)
         else:
             _in_background(lambda gid=grade_id: _regrade(vault, {"ref": gid}))
 

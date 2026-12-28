@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { postInbox } from "../api";
-import type { DisputeState, HistoryEntry, StatePayload, Topic } from "../types";
+import { disputeLine } from "../dispute";
+import type { HistoryEntry, StatePayload, Topic } from "../types";
 import { FollowUpCard } from "../components/ProduceForm";
 import { TeachBlock } from "../components/TeachBlock";
 
@@ -12,13 +13,6 @@ export interface HistoryViewProps {
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong.";
 }
-
-const DISPUTE_LINES: Partial<Record<DisputeState, string>> = {
-  running: "Regrading your answer...",
-  won: "Regraded: you were right.",
-  stands: "Regraded: the grade stands.",
-  failed: "The regrade didn't finish. Your tutor will look at it in the next session.",
-};
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -57,6 +51,10 @@ function AttemptRow({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const disputeText =
+    entry.dispute === undefined
+      ? null
+      : disputeLine(entry.dispute, entry.task, entry.dispute_up, entry.dispute_down);
 
   const checklist: Array<{ label: string; outcome: "met" | "missed" }> = [
     {
@@ -121,9 +119,9 @@ function AttemptRow({
             {open ? "Hide" : "Details"}
           </button>
         </div>
-        {entry.dispute !== undefined && DISPUTE_LINES[entry.dispute] !== undefined && (
+        {disputeText !== null && (
           <p className="muted" data-testid="dispute-state">
-            {DISPUTE_LINES[entry.dispute]}
+            {disputeText}
           </p>
         )}
         {open && (

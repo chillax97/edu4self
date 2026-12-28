@@ -86,16 +86,30 @@ def _already_handled(grades, attempt):
     return False
 
 
-def improved(before, after):
+def question_change(before, after):
+    if before.get("outcome") != "met" and after.get("outcome") == "met":
+        return 1
+    if before.get("outcome") == "met" and after.get("outcome") != "met":
+        return -1
     old_points = before.get("points") if isinstance(before.get("points"), dict) else {}
     new_points = after.get("points") if isinstance(after.get("points"), dict) else {}
     met_before = sum(1 for value in old_points.values() if value is True)
     met_after = sum(1 for value in new_points.values() if value is True)
+    if met_after > met_before:
+        return 1
+    if met_after < met_before:
+        return -1
     old_errors = before.get("errors") if isinstance(before.get("errors"), list) else []
     new_errors = after.get("errors") if isinstance(after.get("errors"), list) else []
-    return (met_after > met_before
-            or (before.get("outcome") == "missed" and after.get("outcome") == "met")
-            or len(new_errors) < len(old_errors))
+    if len(new_errors) < len(old_errors):
+        return 1
+    if len(new_errors) > len(old_errors):
+        return -1
+    return 0
+
+
+def improved(before, after):
+    return question_change(before, after) > 0
 
 
 def _forbidden(value, reasons):

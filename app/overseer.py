@@ -44,7 +44,7 @@ GUIDE_WORDS = {
 
 PATTERNS = [
     ("grading:dispute_won", "grading",
-     "A dispute the tutor lost: the regrade met more points or turned a question from missed to met."),
+     "A dispute the tutor lost: the regrade met more points or turned a question to met."),
     ("grading:right_idea_other_words", "grading",
      "An answer was marked wrong although it says a required point in other words."),
     ("hints:giveaway_caught", "hints",

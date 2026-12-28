@@ -1005,23 +1005,44 @@ def _dispute_answered(grades, grade_id):
     return any(isinstance(line, dict) and line.get("regrade_of") == grade_id for line in grades)
 
 
-def _dispute_won(before, after):
-    old = {item.get("q"): item for item in before.get("questions") or [] if isinstance(item, dict)}
+def dispute_outcome(before, after):
+    old = {}
+    for item in before.get("questions") or []:
+        if not isinstance(item, dict):
+            continue
+        key = item.get("recall") or item.get("q")
+        if isinstance(key, str) and key:
+            old[key] = item
+    up = []
+    down = []
     for item in after.get("questions") or []:
         if not isinstance(item, dict):
             continue
-        previous = old.get(item.get("q"))
-        if previous is not None and evidence.improved(previous, item):
-            return True
-    return False
+        key = item.get("recall") or item.get("q")
+        if not isinstance(key, str) or not key or key not in old:
+            continue
+        delta = evidence.question_change(old[key], item)
+        if delta > 0:
+            up.append(key)
+        elif delta < 0:
+            down.append(key)
+    if up and down:
+        state = "mixed"
+    elif up:
+        state = "won"
+    elif down:
+        state = "lowered"
+    else:
+        state = "stands"
+    return state, up, down
 
 
 def _settle_dispute(vault, grade, grade_id, event, cfg, complete, env, now):
-    outcome = "won" if _dispute_won(grade, event) else "stands"
-    disputes.put(vault, grade_id, outcome, event.get("id"), now)
+    outcome, up, down = dispute_outcome(grade, event)
+    disputes.put(vault, grade_id, outcome, event.get("id"), now, up=up, down=down)
     import postgrade
     postgrade.after_grade(vault, event.get("id"), cfg, complete=complete, env=env, now=now)
-    return {"state": outcome, "regrade": event}
+    return {"state": outcome, "regrade": event, "up": up, "down": down}
 
 
 def regrade_dispute(vault, grade_id, cfg, complete=None, now=None, env=None):
