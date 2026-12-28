@@ -59,11 +59,19 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
      `<topic>/exercises/<task-id>/` with the learner's starter file, `check.py` beginning with the
      work-record lines from PROTOCOL.md section 6, and `HINTS.md` with one `## n · name` heading per
      hint, smallest nudge first. The spec in the page gives Input, Output, two worked Examples and
-     Constraints per function. Test the checker on a copy of the folder outside the vault (inside it
+     Constraints per function. `check.py` must test every worked Example from the page plus the edge
+     cases the spec promises. Test the checker on a copy of the folder outside the vault (inside it
      the runs would land in the learner's work record): the starter fails, your solution passes, and
      every Example's output is what you printed in the spec. Write the files that replace the starter
      to `_system/solutions/<topic path>/<task-id>/`, with the same names. `_system/` is never served,
-     so the solution stays as private as the answer key.
+     so the solution stays as private as the answer key. Optionally add wrong solutions under
+     `_system/wrong/<topic path>/<task-id>/<name>/`: replacement file(s) plus a `witness.py` that
+     exits 0 on the reference solution and non-zero on the wrong one. The gate lays a candidate over
+     the reference solution, not the starter, so a multi-file exercise still runs. It proves the
+     witness passes the reference and fails the wrong solution, then runs `check.py` on the wrong
+     solution; when a proven wrong solution passes, `edu4self gate` holds the task. A folder without
+     `witness.py` or a replacement file, or one that includes `check.py`, is ignored and reported as
+     discarded.
    - **Redo** of a missed lesson: a new short page that re-teaches the gap the grade found, opening
      with a one-screen refresher of the original idea (no exercise answers in it), then new exercises
      on the same skill.

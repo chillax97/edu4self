@@ -400,6 +400,7 @@ def claude_args(prompt, resume, kind="chat"):
               "_system/overseer/**", "_system/postgrade.json", "_system/learner-status.json"]
     if kind in FENCED:
         locked.append("_system/solutions/**")
+        locked.append("_system/wrong/**")
     deny = ["Bash"] + ["%s(./%s)" % (t, f) for f in locked for t in ("Edit", "Write", "MultiEdit")]
     if kind in FENCED:
         deny += ["WebSearch", "WebFetch"]
@@ -614,7 +615,8 @@ def _gate_after_run(since, before_ids, extra_tasks=()):
 
 def _start_repair(session, failed):
     lines = ["Fix the gate problems in the tasks you just wrote.",
-             "Fix the exercise, the reference solution or the answer key, then the gate runs again."]
+             "Fix the exercise, the reference solution or the answer key, then the gate runs again.",
+             "When a proven wrong solution passes the checker, strengthen check.py so it fails; never delete or weaken a proven wrong solution."]
     for task_id, problems in failed:
         lines.append("%s:" % task_id)
         for problem in problems:

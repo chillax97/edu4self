@@ -564,6 +564,18 @@ holding only the files that replace the starter files, with the same names. `_sy
 served, so it stays as private as the answer key. `edu4self gate` lays it over a fresh copy of the
 exercise to prove the checker passes.
 
+**Wrong solutions.** Optionally keep candidates under `_system/wrong/<topic path>/<task-id>/<name>/`,
+each holding replacement file(s) plus a root `witness.py`, a script that exits 0 on a correct
+solution and non-zero on the wrong one. Never put a root `check.py` in a candidate; it is discarded.
+For each candidate, `edu4self gate` copies the exercise, lays the reference solution over it, and
+requires the witness to pass the reference and fail the wrong solution without timing out. It then
+lays the wrong solution without the witness over the reference base and runs `check.py`: a failing
+checker catches the candidate, while a passing checker fails the gate with "wrong solution <name>
+passes the checker" and a timed-out checker fails it too. A discarded candidate never fails the gate;
+the gate record lists it under `wrong` for the author. The authoring lock keeps `_system/wrong/**`
+read-only during grading runs, and the repair prompt tells the tutor to strengthen `check.py` rather
+than delete or weaken a proven wrong solution.
+
 **Hints.** Write `HINTS.md` with one `## ` heading per hint (`## 2 · running_total`), in order. The
 dashboard shows the headings and opens one hint at a time; each one opened writes
 `<exercise>/trace/<time>-hint-<n>.json`. Tell the learner to open hints from the dashboard (the Hints

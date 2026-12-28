@@ -72,6 +72,11 @@ def _solutions_path(vault, task_id):
     return os.path.join(vault, "_system", "solutions", _topic_path(state, task_id), task_id)
 
 
+def _wrong_path(vault, task_id):
+    state = _read_state(vault)
+    return os.path.join(vault, "_system", "wrong", _topic_path(state, task_id), task_id)
+
+
 def _key_path(vault, task_id):
     state = _read_state(vault)
     return os.path.join(vault, "_system", "keys", _topic_path(state, task_id), task_id + ".md")
@@ -110,11 +115,11 @@ def _check_env():
     return out
 
 
-def _run_check(folder):
+def _run_script(folder, script):
     kwargs = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)} \
         if os.name == "nt" else {"start_new_session": True}
     proc = subprocess.Popen(
-        [sys.executable, "check.py"],
+        [sys.executable, script],
         cwd=folder,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
@@ -133,6 +138,37 @@ def _run_check(folder):
             pass
         return "timeout", _tail(exc.output)
     return ("pass" if proc.returncode == 0 else "fail"), _tail(out)
+
+
+def _run_check(folder):
+    return _run_script(folder, "check.py")
+
+
+def _candidate_files(cand_dir):
+    found = []
+    for root, dirs, names in os.walk(cand_dir):
+        dirs[:] = sorted(name for name in dirs
+                         if not name.startswith(".") and name != "__pycache__")
+        for name in sorted(names):
+            if name.startswith("."):
+                continue
+            path = os.path.join(root, name)
+            if not os.path.isfile(path):
+                continue
+            found.append(os.path.relpath(path, cand_dir).replace(os.sep, "/"))
+    return found
+
+
+def _overlay_candidate(cand_dir, dest, include_witness=True):
+    for rel in _candidate_files(cand_dir):
+        if rel == "check.py":
+            continue
+        if rel == "witness.py" and not include_witness:
+            continue
+        source = os.path.join(cand_dir, *rel.split("/"))
+        target = os.path.join(dest, *rel.split("/"))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copy2(source, target)
 
 
 def _starter_dir(vault, task_id):
@@ -192,6 +228,7 @@ def exercise_check(vault, task):
     problems = []
     starter = None
     reference = None
+    wrong = []
     tmp = tempfile.mkdtemp(prefix="edu4self-gate-")
     try:
         if folder is None:
@@ -261,9 +298,64 @@ def exercise_check(vault, task):
                 else:
                     reference = "fails"
                     problems.append("reference solution fails the checker: %s" % output)
+        if folder is not None and reference == "passes":
+            wrong_root = _wrong_path(vault, task_id)
+            try:
+                candidates = sorted(
+                    name for name in os.listdir(wrong_root)
+                    if not name.startswith(".")
+                    and os.path.isdir(os.path.join(wrong_root, name)))
+            except OSError:
+                candidates = []
+            for idx, name in enumerate(candidates):
+                cand_dir = os.path.join(wrong_root, name)
+                if os.path.exists(os.path.join(cand_dir, "check.py")):
+                    wrong.append({"name": name, "status": "discarded",
+                                  "reason": "candidate cannot include check.py"})
+                    continue
+                replacements = [rel for rel in _candidate_files(cand_dir)
+                                if rel != "witness.py"]
+                if not os.path.isfile(os.path.join(cand_dir, "witness.py")) or not replacements:
+                    wrong.append({"name": name, "status": "discarded",
+                                  "reason": "missing witness.py or replacement file"})
+                    continue
+                ref_copy = _copy_exercise(folder, os.path.join(tmp, "wrong-%d-ref" % idx))
+                shutil.copytree(solutions, ref_copy, dirs_exist_ok=True)
+                shutil.copy2(os.path.join(cand_dir, "witness.py"),
+                             os.path.join(ref_copy, "witness.py"))
+                outcome, output = _run_script(ref_copy, "witness.py")
+                if outcome != "pass":
+                    wrong.append({"name": name, "status": "discarded",
+                                  "reason": "witness did not pass reference"})
+                    continue
+                cand_copy = _copy_exercise(folder, os.path.join(tmp, "wrong-%d-cand" % idx))
+                shutil.copytree(solutions, cand_copy, dirs_exist_ok=True)
+                _overlay_candidate(cand_dir, cand_copy, include_witness=True)
+                outcome, output = _run_script(cand_copy, "witness.py")
+                if outcome == "timeout":
+                    wrong.append({"name": name, "status": "discarded",
+                                  "reason": "witness timed out on wrong solution"})
+                    continue
+                if outcome == "pass":
+                    wrong.append({"name": name, "status": "discarded",
+                                  "reason": "witness passed on wrong solution"})
+                    continue
+                check_copy = _copy_exercise(folder, os.path.join(tmp, "wrong-%d-check" % idx))
+                shutil.copytree(solutions, check_copy, dirs_exist_ok=True)
+                _overlay_candidate(cand_dir, check_copy, include_witness=False)
+                outcome, output = _run_check(check_copy)
+                if outcome == "fail":
+                    wrong.append({"name": name, "status": "caught"})
+                elif outcome == "timeout":
+                    wrong.append({"name": name, "status": "timeout"})
+                    problems.append("checker timed out on wrong solution %s after %d s" % (
+                        name, TIMEOUT))
+                else:
+                    wrong.append({"name": name, "status": "survived"})
+                    problems.append("wrong solution %s passes the checker" % name)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    return {"starter": starter, "reference": reference, "problems": problems}
+    return {"starter": starter, "reference": reference, "problems": problems, "wrong": wrong}
 
 
 def _read_key_text(vault, task_id):
@@ -1053,6 +1145,14 @@ def touched_tasks(vault, since, before_ids):
                     for root, dirs, files in os.walk(exercise):
                         dirs[:] = [name for name in dirs if name != "trace"]
                         candidates.extend(os.path.join(root, name) for name in files)
+                wrong = _wrong_path(vault, task_id)
+                for root, dirs, files in os.walk(wrong):
+                    dirs[:] = [name for name in dirs
+                               if not name.startswith(".") and name != "__pycache__"]
+                    for name in files:
+                        if name.startswith("."):
+                            continue
+                        candidates.append(os.path.join(root, name))
                 for candidate in candidates:
                     try:
                         if os.path.getmtime(candidate) >= since:
