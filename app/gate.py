@@ -18,7 +18,7 @@ import step_trace
 TIMEOUT = 30
 AUDIT_RUNS = 3
 AUDIT_TIMEOUT = 90
-TAUGHT_SOURCE_CAP = 20000
+TAUGHT_SOURCE_CAP = 80000
 
 POINT_LINE = re.compile(r"^[-*]\s+(\d+[a-z]*)\.\s")
 SECTION_LINE = re.compile(r"^##\s+(\d+)\.\s*")
@@ -690,6 +690,10 @@ def _source_text(path, raw):
 
 
 def _taught_sources(vault, task):
+    return _taught_sources_with_dropped(vault, task)[0]
+
+
+def _taught_sources_with_dropped(vault, task):
     task_id = task.get("id") if isinstance(task.get("id"), str) else ""
     topic_path = _topic_path(_read_state(vault), task_id)
     topic_dir = os.path.join(vault, *[p for p in topic_path.split("/") if p]) \
@@ -712,8 +716,15 @@ def _taught_sources(vault, task):
         except OSError:
             names = []
         this_name = os.path.basename(page) if page else ""
+        in_lessons = bool(page and os.path.realpath(os.path.dirname(page)) == os.path.realpath(lessons_dir))
+        numeric = this_name[:4].isdigit()
         for name in names:
-            if name >= this_name or not name.lower().endswith((".html", ".htm", ".md")):
+            if not name.lower().endswith((".html", ".htm", ".md")):
+                continue
+            if not in_lessons and numeric and name[:4].isdigit():
+                if name[:4] > this_name[:4]:
+                    continue
+            elif name >= this_name:
                 continue
             path = os.path.join(lessons_dir, name)
             if not os.path.isfile(path):
@@ -729,13 +740,15 @@ def _taught_sources(vault, task):
     for name, text in earlier:
         entries.append(("earlier", name, text))
     total = sum(len(text) for _kind, _name, text in entries)
+    dropped = []
     while total > TAUGHT_SOURCE_CAP:
         drop = next((i for i, entry in enumerate(entries) if entry[0] == "earlier"), None)
         if drop is None:
             break
         total -= len(entries[drop][2])
+        dropped.append(entries[drop][1])
         entries.pop(drop)
-    return entries
+    return entries, dropped
 
 
 def _sources_text(entries):
@@ -915,7 +928,9 @@ def taught_audit(vault, task, cfg, complete=None):
         model = grader._fast_model(cfg, provider)
     else:
         model = grader._fast_model(cfg, provider)
-    entries = _taught_sources(vault, task)
+    entries, dropped = _taught_sources_with_dropped(vault, task)
+    if dropped:
+        notes.append("taught audit dropped earlier lesson(s) over cap: %s" % ", ".join(dropped))
     hints = _hints_by_section(vault, task)
     prompt = _taught_prompt(text, entries, sections, questions, hints)
     schema = _taught_schema(sections, questions)

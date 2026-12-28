@@ -279,6 +279,9 @@ def cmd_gate(args):
         elif status == "fail":
             failed = True
             print("%s: FAILED: %s" % (task_id, "; ".join(record.get("problems") or [])))
+            for note in record.get("notes") or []:
+                if note:
+                    print("  note: %s" % note)
         else:
             failed = True
             notes = "; ".join(record.get("notes") or [])

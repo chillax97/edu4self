@@ -82,11 +82,11 @@
       "type": "answers",
       "intro": "Copy each answer in. \"I don't know\" is a fine answer.",
       "fields": [
-       "1. What you do after reading something you want to remember",
-       "2. Last time you tested yourself without looking",
-       "3. Something you studied hard and forgot: how you studied it",
-       "4. Usual session length and how often",
-       "5. What you want to learn next, and why"
+       "1. When you want to remember something you read, what do you usually do afterwards?",
+       "2. When did you last test yourself on something without looking at the material? What was it?",
+       "3. Think of something you studied hard and then forgot. How did you study it?",
+       "4. How long are your usual study sessions, and how often do you have one?",
+       "5. What do you want to learn next, and why?"
       ]
      }
     },

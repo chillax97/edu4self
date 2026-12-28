@@ -37,7 +37,7 @@ checkpoint on one passed lesson, a few units after it. Write it for: $ARGUMENTS
    page.
 5. **Write the answer key** at `_system/keys/<topic path>/<task-id>.md`, in the format of PROTOCOL.md
    section 7, before any answer exists: per question, one `Skill:` line naming its atom's skill (or
-   `Skill: none` for a habit or goal question), the required points (each checkable yes or no),
+   `Skill: none` for a habit or goal question), the required points (each checkable yes or no, one claim each, and only what the question asks for),
    the wrong answers that would show the atom is missing, and what is not required. A question with no
    single right answer (habits, goals, the learner's own work) gets an open section: criteria and
    reference facts, never one pinned answer. On a recall check,

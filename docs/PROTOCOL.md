@@ -656,7 +656,7 @@ and someone who opens the folder can read them. Never link a key from a page, qu
 or turn its points into a hint.
 
 **Taught before tested.** A lesson exercise may only need what the learner was taught: the lesson
-page, the topic's `GLOSSARY.md`, or an earlier lesson of the topic. Every term the question uses that a
+page, the topic's `GLOSSARY.md`, or an earlier lesson of the topic. A redo's sources include the lesson it re-teaches. Every term the question uses that a
 newcomer wouldn't know is explained in one of them, and every required point can be worked out from
 them. `edu4self gate` checks this for each lesson task with a model and fails the task, naming the
 point or term, when it isn't so. Fix the page or the glossary, or move the point to a later lesson.
@@ -716,6 +716,7 @@ Not required (never fail an answer for leaving these out):
 - Not required: examples, extras the page mentions, alternative methods. Listing them keeps a strict
   grade from failing a right answer.
 - A code task's key says what the code must do in full, including the cases its `check.py` doesn't test.
+  When the key grades the learner's code, the question asks for that code and its rules, not only the checker's last line. Show the form of that line on the page.
 - A question with no single right answer gets an **open** section instead: defending a decision in the
   learner's own project, telling a failure story, talking through a design, a habit, a goal or a plan.
   A section with a textbook answer (a trace, a number, a definition) stays closed. An open section

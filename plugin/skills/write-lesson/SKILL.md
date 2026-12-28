@@ -82,7 +82,8 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
    claim you can check yes or no in an answer, and only what the question asks for), the wrong answers to
    watch for (the misconceptions the page warns about), and what is not required (examples, extras,
    other correct routes). For a checker exercise, what the code must do in full, including what
-   `check.py` doesn't test. An exercise with no single right answer (defend a decision in their own
+   `check.py` doesn't test. When the key grades the learner's code, the question asks for that code and its rules, not only the checker's last line. Show the form of that line on the page. An
+   exercise with no single right answer (defend a decision in their own
    project, tell a story, talk through a design) gets an open section instead: criteria (qualities any
    good answer has) and reference facts, never one pinned answer. Never link the key from the page or
    put its points in a hint.

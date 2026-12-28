@@ -39,6 +39,9 @@ def _plain(text):
 
 EXERCISES = re.compile(r"<ol\b[^>]*\bclass=[\"'][^\"']*\bexercises\b[^\"']*[\"'][^>]*>(.*?)</ol>", re.S | re.I)
 ITEM = re.compile(r"<li\b[^>]*>(.*?)</li>", re.S | re.I)
+QUESTIONS_HEADING = re.compile(r"^##\s+Questions\s*$", re.I)
+MD_QUESTION = re.compile(r"^\d+\.\s+(.*)$")
+MD_CONTINUATION = re.compile(r"^[ \t]+\S")
 
 
 def _page_path(href):
@@ -72,14 +75,70 @@ def _trace_errors(task_id, href):
             err("task %s page %s trace %d: %s" % (task_id, href, index + 1, problem))
 
 
+def _markdown_questions(text):
+    lines = text.splitlines()
+    in_fence = False
+    start = None
+    for index, line in enumerate(lines):
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if not in_fence and QUESTIONS_HEADING.match(line):
+            start = index + 1
+            break
+    if start is None:
+        return None
+    items = []
+    current = None
+    in_fence = False
+    for line in lines[start:]:
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            if current is not None:
+                items.append(current)
+                current = None
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if re.match(r"^##\s", line):
+            break
+        match = MD_QUESTION.match(line)
+        if match:
+            if current is not None:
+                items.append(current)
+            current = match.group(1)
+            continue
+        if MD_CONTINUATION.match(line):
+            if current is not None:
+                current = current + " " + stripped
+            continue
+        if stripped:
+            if current is not None:
+                items.append(current)
+                current = None
+    if current is not None:
+        items.append(current)
+    if not items:
+        return None
+    asked = set()
+    for item in items:
+        asked.add(_plain(item))
+        asked.add(_plain(item.replace("`", "")))
+    return asked
+
+
 def _page_exercises(href):
-    if not isinstance(href, str) or not href.startswith("/vault/") or not href.endswith(".html"):
+    if not isinstance(href, str) or not href.startswith("/vault/") or not href.endswith((".html", ".md")):
         return None
     path = os.path.join(ROOT, href[len("/vault/"):])
     if not os.path.isfile(path):
         return None
     with open(path, encoding="utf-8") as fh:
-        found = EXERCISES.search(fh.read())
+        text = fh.read()
+    if href.endswith(".md"):
+        return _markdown_questions(text)
+    found = EXERCISES.search(text)
     if found is None:
         return None
     return {_plain(html.unescape(re.sub(r"<[^>]+>", "", item))) for item in ITEM.findall(found.group(1))}
