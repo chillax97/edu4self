@@ -136,8 +136,13 @@ providers), or can be pinned to any one provider in `_system/config.json`.
    optional witness-proven wrong solutions under `_system/wrong/` must be caught by the checker
    instead of passing it, and three fast-tier blind reads of the answer key flag a Required point
    when 2 of 3 agree the question never asks for it; every run's votes and single-vote splits are
-   stored in the record. Results go to `_system/gate/<task-id>.json`; a failure from the dashboard
-   gets one automatic repair run.
+   stored in the record. A surviving or timed-out wrong solution is held only after a validity
+   check: a free `ast.parse` read of the witness's top-level `SPEC` string must match the lesson
+   page or a starter file, then one batched fast-tier judge checks `required_by_spec` and
+   `honest_mistake`; rejected candidates are recorded under `wrong` with status `rejected` and
+   never hold the task, and a missing or failed judge records `wrong_audit` error without holding
+   it. Startup recheck leaves a hold untouched while any survivor or timeout remains. Results go to
+   `_system/gate/<task-id>.json`; a failure from the dashboard gets one automatic repair run.
 
 ## Learner aids
 

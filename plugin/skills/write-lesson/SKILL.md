@@ -66,7 +66,7 @@ answers from the dashboard. Reading it is not proof; the graded answers are. Wri
      to `_system/solutions/<topic path>/<task-id>/`, with the same names. `_system/` is never served,
      so the solution stays as private as the answer key. Optionally add wrong solutions under
      `_system/wrong/<topic path>/<task-id>/<name>/`: replacement file(s) plus a `witness.py` that
-     exits 0 on the reference solution and non-zero on the wrong one. The gate lays a candidate over
+     exits 0 on the reference solution and non-zero on the wrong one. Write a mistake an honest learner could make, never a lookup table or special-cased inputs. Set `SPEC` in `witness.py` to the exact page line it breaks, and use only inputs the page allows. The gate reads `SPEC` with `ast.parse` (it never runs the file) and discards the candidate when the quote is missing or not in the lesson page or starter files, then asks one model check whether the witness tests a behavior the spec requires and the wrong solution is an honest mistake; only yes to both holds the task, and a rejected candidate is printed for you without holding it. The gate lays a candidate over
      the reference solution, not the starter, so a multi-file exercise still runs. It proves the
      witness passes the reference and fails the wrong solution, then runs `check.py` on the wrong
      solution; when a proven wrong solution passes, `edu4self gate` holds the task. A folder without

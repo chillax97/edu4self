@@ -578,15 +578,38 @@ exercise to prove the checker passes.
 
 **Wrong solutions.** Optionally keep candidates under `_system/wrong/<topic path>/<task-id>/<name>/`,
 each holding replacement file(s) plus a root `witness.py`, a script that exits 0 on a correct
-solution and non-zero on the wrong one. Never put a root `check.py` in a candidate; it is discarded.
+solution and non-zero on the wrong one. Write a mistake an honest learner could make, never a lookup table or special-cased inputs. Set `SPEC` in `witness.py` to the exact page line it breaks, and use only inputs the page allows. Never put a root `check.py` in a candidate; it is discarded.
 For each candidate, `edu4self gate` copies the exercise, lays the reference solution over it, and
 requires the witness to pass the reference and fail the wrong solution without timing out. It then
 lays the wrong solution without the witness over the reference base and runs `check.py`: a failing
-checker catches the candidate, while a passing checker fails the gate with "wrong solution <name>
-passes the checker" and a timed-out checker fails it too. A discarded candidate never fails the gate;
-the gate record lists it under `wrong` for the author. The authoring lock keeps `_system/wrong/**`
-read-only during grading runs, and the repair prompt tells the tutor to strengthen `check.py` rather
-than delete or weaken a proven wrong solution.
+checker catches the candidate, while a passing checker is a surviving wrong solution and a
+timed-out checker on a wrong solution is a timeout, both recorded under `wrong` with `survived` or
+`timeout` status and a problem for the author. A discarded candidate never fails the gate; the gate
+record lists it under `wrong` for the author.
+
+**Witness validity.** A surviving or timed-out wrong solution holds the gate only after a validity
+check. First the gate reads the top-level string constant `SPEC` from the root `witness.py` with
+`ast.parse` (it never runs the file). Ignoring whitespace, `SPEC` must have at least 8 characters
+and appear in the full lesson page text (including its `exercises` list) or in a starter file of
+the exercise folder other than `check.py`, `HINTS.md` or `trace/`. Otherwise the candidate is
+discarded with reason "witness SPEC quote missing or not found in lesson or starter" and its
+problem is removed. Then one batched fast-tier model check judges the remaining candidates against
+the lesson page, starter files, reference solution files and each candidate's replacement files and
+`witness.py`. It returns `required_by_spec`, `honest_mistake` and `why` for each: `required_by_spec`
+is true only when the witness tests a behavior the lesson or starter docstrings require, uses only
+allowed inputs and would never reject a valid alternative implementation; `honest_mistake` is true
+only when the wrong solution is a plausible mistake an honest learner could make, never a lookup
+table, hardcoded checker inputs or deliberate sabotage. A candidate holds the task only when both
+are true: it keeps its `survived` or `timeout` status with its problem and gains a `why` line, and
+the gate fails. Any other verdict records the candidate as `rejected` with `reason`,
+`required_by_spec` and `honest_mistake`, and removes its problem; rejected candidates never appear
+in the record's `notes`. If no model is available or the check fails, the unjudged survivor
+problems are removed, `wrong_audit` has `status: "error"` with the reason in its `notes`, and a task
+with no other problem gets `status: "error"` instead of a hold. A startup recheck stays free: when
+`exercise_check` still reports any `survived` or `timeout` candidate, it leaves the gate record
+untouched. The authoring lock keeps `_system/wrong/**` read-only during grading runs, and the
+repair prompt tells the tutor to strengthen `check.py` rather than delete or weaken a proven wrong
+solution.
 
 **Hints.** Write `HINTS.md` with one `## ` heading per hint (`## 2 · running_total`), in order. The
 dashboard shows the headings and opens one hint at a time; each one opened writes

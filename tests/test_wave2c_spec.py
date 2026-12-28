@@ -248,17 +248,27 @@ class VaultCase(unittest.TestCase):
 
     def test_survived_wrong_solution_fails_gate_with_problem(self):
         task_id = "w2c-survived"
+        witness = 'SPEC = "ANSWER = 0"\n' + WITNESS_42
         self.add_exercise_task(task_id, check_py=WEAK_CHECK_PY)
-        self.add_wrong(task_id, "weak-wrong", {"witness.py": WITNESS_42,
+        self.add_wrong(task_id, "weak-wrong", {"witness.py": witness,
                                                "solution.py": "ANSWER = 7\n"})
         result = gate.exercise_check(self.vault, self.task(task_id))
         self.assertEqual(result.get("wrong"),
                          [{"name": "weak-wrong", "status": "survived"}])
         self.assertIn("wrong solution weak-wrong passes the checker", result["problems"])
-        record = gate.gate_task(self.vault, task_id, {})
+        calls = []
+
+        def complete(prompt, schema):
+            calls.append((prompt, schema))
+            return {"verdicts": [{"name": "weak-wrong", "required_by_spec": True,
+                                  "honest_mistake": True,
+                                  "why": "the answer must be 42"}]}
+
+        record = gate.gate_task(self.vault, task_id, {}, complete=complete)
         self.assertEqual(record["status"], "fail", record)
         self.assertTrue(any(p == "wrong solution weak-wrong passes the checker"
                             for p in record["problems"]), record["problems"])
+        self.assertEqual(len(calls), 1)
 
     def test_discarded_candidates_never_hold_task(self):
         task_id = "w2c-discards"

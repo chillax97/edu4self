@@ -1,3 +1,4 @@
+import ast
 import html
 import json
 import os
@@ -1003,6 +1004,327 @@ def taught_audit(vault, task, cfg, complete=None):
             "notes": notes, "votes": votes, "splits": splits}
 
 
+def _full_page_text(raw):
+    text = _as_text(raw)
+    if not re.search(r"</?[a-zA-Z!][^>]*>", text):
+        return text.strip()
+    text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text)
+    text = re.sub(r"(?s)<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def _lesson_full_text(vault, task):
+    page = _lesson_page_path(vault, task.get("href"))
+    if page is None:
+        return ""
+    raw = _read_text_file(page)
+    if not raw:
+        return ""
+    if page.lower().endswith((".html", ".htm")):
+        text = _full_page_text(raw)
+    else:
+        text = raw.strip()
+    return text[:TAUGHT_SOURCE_CAP]
+
+
+def _witness_spec_quote(path):
+    text = _read_text_file(path)
+    if text is None:
+        return None
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+    value = None
+    for node in tree.body:
+        target = None
+        if isinstance(node, ast.Assign):
+            for name in node.targets:
+                if isinstance(name, ast.Name) and name.id == "SPEC":
+                    target = node.value
+        elif isinstance(node, ast.AnnAssign):
+            if isinstance(node.target, ast.Name) and node.target.id == "SPEC" and node.value is not None:
+                target = node.value
+        if target is None:
+            continue
+        if isinstance(target, ast.Constant) and isinstance(target.value, str):
+            value = target.value.strip()
+        else:
+            value = None
+    return value
+
+
+def _starter_files(vault, task):
+    folder = _exercise_folder(vault, task.get("exercise"))
+    out = []
+    if folder is None:
+        return out
+    for root, dirs, names in os.walk(folder):
+        dirs[:] = sorted(name for name in dirs
+                         if not name.startswith(".") and name not in ("__pycache__", "trace"))
+        for name in sorted(names):
+            if name.startswith(".") or name in ("check.py", "HINTS.md"):
+                continue
+            path = os.path.join(root, name)
+            if not os.path.isfile(path):
+                continue
+            text = _read_text_file(path)
+            if text is None:
+                continue
+            rel = os.path.relpath(path, folder).replace(os.sep, "/")
+            out.append((rel, text))
+    return out
+
+
+def _solution_files(vault, task_id):
+    root = _solutions_path(vault, task_id)
+    out = []
+    if not os.path.isdir(root):
+        return out
+    for rel in _candidate_files(root):
+        text = _read_text_file(os.path.join(root, *rel.split("/")))
+        if text is not None:
+            out.append((rel, text))
+    return out
+
+
+def _candidate_code_texts(cand_dir):
+    out = []
+    for rel in _candidate_files(cand_dir):
+        if rel in ("witness.py", "check.py"):
+            continue
+        text = _read_text_file(os.path.join(cand_dir, *rel.split("/")))
+        if text is not None:
+            out.append((rel, text))
+    return out
+
+
+def _spec_quote_in_sources(quote, vault, task):
+    if not isinstance(quote, str):
+        return False
+    needle = re.sub(r"\s+", "", quote)
+    if len(needle) < 8:
+        return False
+    task = task if isinstance(task, dict) else {}
+    page = _lesson_page_path(vault, task.get("href"))
+    if page is not None:
+        raw = _read_text_file(page)
+        if raw:
+            if page.lower().endswith((".html", ".htm")):
+                page_text = _full_page_text(raw)
+            else:
+                page_text = raw.strip()
+            if needle in re.sub(r"\s+", "", page_text):
+                return True
+    for _rel, text in _starter_files(vault, task):
+        if needle in re.sub(r"\s+", "", text):
+            return True
+    return False
+
+
+def _remove_wrong_problems(exercise, names):
+    problems = exercise.get("problems")
+    if not isinstance(problems, list):
+        return
+    kept = []
+    for problem in problems:
+        victim = False
+        if isinstance(problem, str):
+            for name in names:
+                if problem == "wrong solution %s passes the checker" % name \
+                        or problem.startswith("checker timed out on wrong solution %s after " % name):
+                    victim = True
+                    break
+        if not victim:
+            kept.append(problem)
+    exercise["problems"] = kept
+
+
+def _wrong_audit_prompt(page_text, starter, solutions, candidates):
+    lines = [
+        "You audit wrong solutions meant to hold a lesson's exercise author. A wrong solution holds the gate only when the witness tests a behavior the lesson genuinely requires and the wrong solution is an honest mistake.",
+        "required_by_spec: true ONLY if the witness tests a behavior the lesson page or starter docstrings genuinely require, using only allowed inputs, and would never reject a valid alternative implementation.",
+        "honest_mistake: true ONLY if the wrong solution is a plausible mistake an honest learner could make (never a lookup table, hardcoded checker inputs, or deliberate sabotage).",
+        "Return every candidate name exactly once with required_by_spec (bool), honest_mistake (bool), and why (one-sentence string).",
+        "",
+        "Lesson page:",
+        page_text,
+        "",
+        "Starter files:",
+    ]
+    for rel, text in starter:
+        lines.append("--- %s ---" % rel)
+        lines.append(text)
+    lines.append("")
+    lines.append("Reference solution files:")
+    for rel, text in solutions:
+        lines.append("--- %s ---" % rel)
+        lines.append(text)
+    lines.append("")
+    for cand in candidates:
+        lines.append("Candidate %s:" % cand["name"])
+        for rel, text in cand["code"]:
+            lines.append("--- %s ---" % rel)
+            lines.append(text)
+        lines.append("--- witness.py ---")
+        lines.append(cand["witness"])
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _wrong_audit_schema(names):
+    verdict = {
+        "type": "object",
+        "required": ["name", "required_by_spec", "honest_mistake", "why"],
+        "properties": {
+            "name": {"type": "string", "enum": list(names)},
+            "required_by_spec": {"type": "boolean"},
+            "honest_mistake": {"type": "boolean"},
+            "why": {"type": "string"},
+        },
+    }
+    return {
+        "type": "object",
+        "required": ["verdicts"],
+        "properties": {
+            "verdicts": {"type": "array", "items": verdict},
+        },
+    }
+
+
+def _clean_wrong_reply(data, names):
+    if not isinstance(data, dict):
+        return None, ["the reply was not a JSON object"]
+    items = data.get("verdicts")
+    if not isinstance(items, list):
+        return None, ["verdicts must be a list"]
+    reasons = []
+    parsed = {}
+    for item in items:
+        if not isinstance(item, dict):
+            reasons.append("every verdict must be an object")
+            continue
+        name = item.get("name")
+        required_by_spec = item.get("required_by_spec")
+        honest_mistake = item.get("honest_mistake")
+        why = item.get("why")
+        if not isinstance(name, str) or not isinstance(required_by_spec, bool) \
+                or not isinstance(honest_mistake, bool) or not isinstance(why, str):
+            reasons.append("every verdict needs a string name, boolean required_by_spec, boolean honest_mistake and string why")
+            continue
+        if name in parsed:
+            reasons.append("candidate %s appears more than once" % name)
+            continue
+        if name not in names:
+            reasons.append("unknown candidate %s" % name)
+            continue
+        parsed[name] = (required_by_spec, honest_mistake, why)
+    for name in names:
+        if name not in parsed:
+            reasons.append("missing candidate %s" % name)
+    if reasons:
+        return None, reasons
+    return parsed, []
+
+
+def wrong_solution_audit(vault, task, exercise, cfg, complete=None):
+    task = task if isinstance(task, dict) else {}
+    task_id = task.get("id") if isinstance(task.get("id"), str) else ""
+    exercise = exercise if isinstance(exercise, dict) else {}
+    wrong = exercise.get("wrong")
+    if not isinstance(wrong, list):
+        wrong = []
+        exercise["wrong"] = wrong
+    if not isinstance(exercise.get("problems"), list):
+        exercise["problems"] = []
+    wrong_root = _wrong_path(vault, task_id)
+    remaining = []
+    for index, entry in enumerate(wrong):
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("status") not in ("survived", "timeout"):
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str):
+            name = ""
+        quote = _witness_spec_quote(os.path.join(wrong_root, name, "witness.py"))
+        if not _spec_quote_in_sources(quote, vault, task):
+            wrong[index] = {"name": name, "status": "discarded",
+                            "reason": "witness SPEC quote missing or not found in lesson or starter"}
+            _remove_wrong_problems(exercise, [name])
+        else:
+            remaining.append(name)
+    if not remaining:
+        return {"status": "ok", "verdicts": [], "notes": []}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    provider = None
+    model = ""
+    if complete is None:
+        provider = llm.resolve_provider(cfg)
+        if provider is None:
+            _remove_wrong_problems(exercise, remaining)
+            return {"status": "error", "verdicts": [],
+                    "notes": ["wrong solution audit skipped: no model available"]}
+        model = grader._fast_model(cfg, provider)
+
+        def complete_fn(body, body_schema):
+            return llm.complete_json(provider, body, body_schema, model=model, timeout=AUDIT_TIMEOUT)
+    else:
+        model = grader._fast_model(cfg, provider)
+        complete_fn = complete
+    candidates = []
+    for name in remaining:
+        cand_dir = os.path.join(wrong_root, name)
+        candidates.append({
+            "name": name,
+            "code": _candidate_code_texts(cand_dir),
+            "witness": _read_text_file(os.path.join(cand_dir, "witness.py")) or "",
+        })
+    prompt = _wrong_audit_prompt(_lesson_full_text(vault, task), _starter_files(vault, task),
+                                 _solution_files(vault, task_id), candidates)
+    schema = _wrong_audit_schema(remaining)
+    reasons = []
+    parsed = None
+    for _attempt in range(2):
+        body = prompt
+        if reasons:
+            body += ("\n\nYour previous JSON was rejected for these reasons — fix them and return ONLY valid JSON:\n- "
+                     + "\n- ".join(str(reason) for reason in reasons))
+        try:
+            result = complete_fn(body, schema)
+            data, _supplied = grader._split_completion(result, provider, model)
+        except Exception as exc:
+            reasons = [str(exc)]
+            continue
+        parsed, reasons = _clean_wrong_reply(data, remaining)
+        if parsed is not None:
+            break
+    if parsed is None:
+        _remove_wrong_problems(exercise, remaining)
+        return {"status": "error", "verdicts": [],
+                "notes": ["wrong solution audit failed: " + ("; ".join(reasons) or "invalid reply")]}
+    verdicts = []
+    held = []
+    for index, entry in enumerate(wrong):
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str) or name not in parsed:
+            continue
+        required_by_spec, honest_mistake, why = parsed[name]
+        verdicts.append({"name": name, "required_by_spec": required_by_spec,
+                         "honest_mistake": honest_mistake, "why": why})
+        if required_by_spec and honest_mistake:
+            entry["why"] = why
+            held.append(name)
+        else:
+            wrong[index] = {"name": name, "status": "rejected", "reason": why,
+                            "required_by_spec": required_by_spec,
+                            "honest_mistake": honest_mistake}
+            _remove_wrong_problems(exercise, [name])
+    return {"status": "fail" if held else "ok", "verdicts": verdicts, "notes": []}
+
+
 def gate_task(vault, task_id, cfg, complete=None):
     state = _read_state(vault)
     task = _find_task(state, task_id)
@@ -1012,6 +1334,11 @@ def gate_task(vault, task_id, cfg, complete=None):
     if isinstance(task.get("exercise"), str) and task.get("exercise"):
         exercise = exercise_check(vault, task)
         _save_starter_snapshot(vault, task_id, _exercise_folder(vault, task.get("exercise")))
+    wrong_audit = None
+    if isinstance(exercise, dict) and any(
+            isinstance(item, dict) and item.get("status") in ("survived", "timeout")
+            for item in exercise.get("wrong") or []):
+        wrong_audit = wrong_solution_audit(vault, task, exercise, cfg, complete=complete)
     key_audit_result = None
     if task_id and os.path.isfile(_key_path(vault, task_id)):
         key_audit_result = key_audit(vault, task, cfg, complete=complete)
@@ -1023,10 +1350,12 @@ def gate_task(vault, task_id, cfg, complete=None):
     problems += list(step_trace_result["problems"])
     notes = list((key_audit_result or {}).get("notes") or [])
     notes += list((taught_audit_result or {}).get("notes") or [])
+    notes += list((wrong_audit or {}).get("notes") or [])
     if problems:
         status = "fail"
     elif (key_audit_result and key_audit_result.get("status") == "error") \
-            or (taught_audit_result and taught_audit_result.get("status") == "error"):
+            or (taught_audit_result and taught_audit_result.get("status") == "error") \
+            or (wrong_audit and wrong_audit.get("status") == "error"):
         status = "error"
     else:
         status = "ok"
@@ -1037,6 +1366,7 @@ def gate_task(vault, task_id, cfg, complete=None):
         "exercise": exercise,
         "key_audit": key_audit_result,
         "taught_audit": taught_audit_result,
+        "wrong_audit": wrong_audit,
         "step_trace": step_trace_result,
         "problems": problems,
         "notes": notes,
@@ -1095,6 +1425,9 @@ def recheck_held_exercises(vault, now=None):
         if record.get("problems") != list(block_problems):
             continue
         new_exercise = exercise_check(vault, task)
+        if any(isinstance(item, dict) and item.get("status") in ("survived", "timeout")
+               for item in new_exercise.get("wrong") or []):
+            continue
         if new_exercise.get("starter") == "skipped" and exercise_block.get("starter") != "skipped":
             continue
         new_problems = list(new_exercise.get("problems") or [])

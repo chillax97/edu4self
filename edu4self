@@ -292,8 +292,13 @@ def cmd_gate(args):
             print("  split (taught audit): section %s point %s (1 of %d): %s" % (
                 split.get("n"), split.get("id"), total, split.get("why") or ""))
         for item in (record.get("exercise") or {}).get("wrong") or []:
-            if isinstance(item, dict) and item.get("status") == "discarded":
+            if not isinstance(item, dict):
+                continue
+            if item.get("status") == "discarded":
                 print("  discarded wrong solution %s: %s" % (
+                    item.get("name"), item.get("reason") or ""))
+            elif item.get("status") == "rejected":
+                print("  rejected wrong solution %s: %s" % (
                     item.get("name"), item.get("reason") or ""))
     return 1 if failed else 0
 
