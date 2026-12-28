@@ -516,7 +516,9 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     if open_line:
         parts.extend(OPEN_RULES)
     parts.append('- Put every required point id in "points" as true when met and false when not; never add or drop ids.')
-    parts.append('- Put every factual error, wrong claim or missing correction in "errors" as a short string; use [] when none.')
+    parts.append('- "errors" holds only wrong claims that block the pass. A wrong claim blocks when it contradicts a required point or criterion, when it is a wrong answer or wrong reason for something a required point or criterion asks, or when it matches a specific mistake listed under "Wrong answers to watch for". Write each as a short string; use [] when none.')
+    parts.append('- Any other wrong claim is a side remark. Correct it in "detail" in one plain sentence and leave it out of "errors". A side remark never makes a point false and never makes the answer "unsure".')
+    parts.append('- To tell them apart, ask: is this claim part of the learner\'s answer to what a required point or criterion asks? If yes, it blocks, even when every point is also met. If no, it is a side remark. A general line in the key such as "Anything that contradicts the notes" does not turn a side remark into an error.')
     parts.append('- For every point set to false, write "missing": {"<id>": "<one sentence, at most 140 characters, naming what the answer left out or got wrong, phrased so it does not state the answer key\'s content>"}. Example: "You named the two strengths but not which one rereading raises." Never quote the key.')
     if regrade is None:
         parts.append('- Set "unsure": true ONLY when no required point is missing and no error exists, but one required point is bare, sloppy or unclear. Only an answers attempt may do this.')
@@ -524,7 +526,7 @@ def _build_grade_prompt(entry, key_text, trace_text, original_ctx=None, retry_re
     else:
         parts.append('- Never set "unsure" and never add a follow_up. Judge every point on the answer as it is.')
     parts.append('- Write "teach" when the learner says they do not understand the question or leaves it blank. It holds the idea in plain words, each term defined, and a worked example on a different case than the question, so the next try is still the learner\'s own. A follow-up reply that leaves any point false always needs "teach". Otherwise set "teach": null.')
-    parts.append("- A missing required point, a skipped part or any error is a plain not-yet: unsure false.")
+    parts.append("- A missing required point, a skipped part or any entry in errors is a plain not-yet: unsure false.")
     parts.append("- A follow-up reply, a recall attempt and a done attempt never ask a follow-up.")
     parts.append('- Never include "passed", "outcome", "skill" or "level" anywhere.')
     parts.append('- Write "detail", every "missing" note and every error to the learner as "you". Never write "he", "she", "they" or "the learner" about them.')

@@ -94,14 +94,25 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
    one of the wrong answers the key lists? An open section (section 7) is judged against its criteria
    instead, and a different sound route counts. Write it down as the **checklist** in the grade request
    (step 3): for each section, `points`, every point id of that section with `true` or `false`, and
-   `errors`, each wrong claim in a few words (`[]` if none). Fill it honestly:
+   `errors`, only wrong claims that block the pass, each in a few words (`[]` if none). Fill it
+   honestly:
    - A point is met only when the answer states it, in any words (see "Same meaning counts" below).
      That it could be inferred, that the learner probably knows it, or that the answer is close is not
      enough: `false`.
-   - Any incorrect statement is an error, however minor or beside the point. Wording that changes
-     the meaning (a wrong term, a reversed cause, "always" for "sometimes") is an error; wording that
-     doesn't is not.
-   - If your feedback names a gap, that point is `false`; if it names a mistake, it is in `errors`.
+   - A wrong claim blocks when it contradicts a required point or criterion, when it is a wrong answer
+     or wrong reason for something a required point or criterion asks, or when it matches a specific
+     mistake listed under "Wrong answers to watch for". Wording that changes the meaning (a wrong
+     term, a reversed cause, "always" for "sometimes") is a blocking error when it is part of the
+     answer to what is asked; wording that doesn't is not.
+   - Any other wrong claim is a side remark. Correct a side remark in `detail` in one plain sentence
+     and leave it out of `errors`. A side remark never blocks a pass, never makes a point false and
+     never makes a question `unsure`.
+   - To tell them apart, ask: is this claim part of the learner's answer to what a required point or
+     criterion asks? If yes, it blocks, even when every point is also met. If no, it is a side
+     remark. A general line in the key such as "Anything that contradicts the notes" does not turn a
+     side remark into an error.
+   - If your feedback names a gap, that point is `false`; if it names a mistake that blocks, it is in
+     `errors`.
    **Same meaning counts.** An answer meets a point when it means the same thing, in the learner's own
    words or framed differently from the lecture or the key. "Up a mountain the air pushes down less,
    so water boils sooner" meets a key point "lower air pressure lowers the boiling point": the same
@@ -134,9 +145,10 @@ When the learner says **"check my inbox"** (or at the start of any teaching sess
    plants need light. What do they make with it?"). Title the grade like "Almost: one question first",
    leave the task `todo`, and in the feedback credit what is right and ask the question. Mark the points
    as you judged them (a bare or sloppy point may be `true`; `unsure` says why it isn't a pass yet). A
-   missing point, a skipped part of the question or any factual error is a plain not yet, never a
-   follow-up. One follow-up per answer, never a chain. Use `unsure` only on the question a follow-up
-   asks about.
+   missing point, a skipped part of the question or any entry in `errors` is a plain not yet, never
+   a follow-up. A wrong side remark outside what is asked is corrected in `detail`, not in `errors`,
+   so it never blocks a pass or turns the answer into `unsure`. One follow-up per answer, never a
+   chain. Use `unsure` only on the question a follow-up asks about.
    **Teach when the learner is stuck.** A follow-up is for a point that is bare, sloppy or unclear. It
    is never the answer to a learner who is lost. When the answer says they don't understand the
    question, leaves it blank, or misses a point they missed before, add `teach` to the request: the
