@@ -34,6 +34,7 @@ sys.path.insert(0, APP)
 import config
 import disputes
 import evidence
+import gate
 import grader
 import learner
 import live_help
@@ -540,6 +541,14 @@ def resume_pending_disputes(vault):
             _in_background(lambda gid=grade_id: _regrade(vault, {"ref": gid}))
 
 
+def _recheck_held_exercises(vault):
+    try:
+        gate.recheck_held_exercises(vault.root)
+    except Exception as exc:
+        if sys.stderr is not None:
+            sys.stderr.write("exercise recheck failed: %s\n" % exc)
+
+
 def _update_profile(vault):
     try:
         learner.profile_after_learner_input(vault.root, config.load_config(vault)[0],
@@ -630,6 +639,7 @@ def make_server(vault, port):
     postgrade.start(vault.root)
     postgrade.kick(vault.root, config.load_config(vault)[0])
     threading.Thread(target=resume_pending_disputes, args=(vault,), daemon=True).start()
+    threading.Thread(target=_recheck_held_exercises, args=(vault,), daemon=True).start()
     return httpd
 
 

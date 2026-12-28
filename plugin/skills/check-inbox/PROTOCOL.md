@@ -449,7 +449,7 @@ The old grades stay in the history and count for nothing until the skills are ch
   | `skill_id` | a skill id from the topic's `graph.json`, or null |
   | `statement` | one sentence about the learner |
   | evidence | an object with `attempt` (the inbox id), `question` (the section number) and `quote` (an exact part of that answer), or for a `stated` observation `source`: `"intake"`, `file`, `question` (the question text) and `quote` (an exact part of the reply) |
-  | `passed` | whether that question passed in the grade (`stated` observations have none) |
+  | `passed` | whether that question passed in the grade: `true` or `false`, or `null` when the question is still undecided (`unsure`); `stated` observations have none |
 
   The engine writes `misconception`, `strength` and `habit` after each graded `answers` or `done`
   attempt. Each graded question has at least one observation, and each quote is a word for word part

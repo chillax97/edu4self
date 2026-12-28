@@ -935,6 +935,81 @@ def gate_task(vault, task_id, cfg, complete=None):
     return record
 
 
+def _read_gate_record(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            record = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def _problems_of(value):
+    return list(value.get("problems") or []) if isinstance(value, dict) else []
+
+
+def recheck_held_exercises(vault, now=None):
+    state = _read_state(vault)
+    folder = os.path.join(vault, "_system", "gate")
+    try:
+        names = sorted(name for name in os.listdir(folder) if name.endswith(".json"))
+    except OSError:
+        return []
+    cleared = []
+    for name in names:
+        path = os.path.join(folder, name)
+        record = _read_gate_record(path)
+        if record is None or record.get("status") != "fail":
+            continue
+        task_id = record.get("task")
+        if not isinstance(task_id, str) or not task_id:
+            task_id = os.path.splitext(name)[0]
+        task = _find_task(state, task_id)
+        if task is None:
+            continue
+        exercise_ref = task.get("exercise")
+        if not isinstance(exercise_ref, str) or not exercise_ref:
+            continue
+        exercise_block = record.get("exercise")
+        if not isinstance(exercise_block, dict):
+            continue
+        block_problems = exercise_block.get("problems")
+        if not isinstance(block_problems, list) or not block_problems:
+            continue
+        key_audit = record.get("key_audit")
+        taught_audit = record.get("taught_audit")
+        step_trace = record.get("step_trace")
+        if _problems_of(key_audit) or _problems_of(taught_audit) or _problems_of(step_trace):
+            continue
+        if record.get("problems") != list(block_problems):
+            continue
+        new_exercise = exercise_check(vault, task)
+        if new_exercise.get("starter") == "skipped" and exercise_block.get("starter") != "skipped":
+            continue
+        new_problems = list(new_exercise.get("problems") or [])
+        if new_problems:
+            new_status = "fail"
+        elif (isinstance(key_audit, dict) and key_audit.get("status") == "error") \
+                or (isinstance(taught_audit, dict) and taught_audit.get("status") == "error"):
+            new_status = "error"
+        else:
+            new_status = "ok"
+        if new_status == "fail" and new_problems == list(record.get("problems") or []):
+            continue
+        current = _read_gate_record(path)
+        if current is None or current != record:
+            continue
+        updated = dict(record)
+        updated["exercise"] = new_exercise
+        updated["problems"] = new_problems
+        updated["status"] = new_status
+        updated["at"] = (now or datetime.now().astimezone()).isoformat(timespec="seconds")
+        files.atomic_write_json(path, updated, indent=1)
+        if new_status != "fail":
+            cleared.append(task_id)
+    return cleared
+
+
 def touched_tasks(vault, since, before_ids):
     state = _read_state(vault)
     before = set(before_ids or ())

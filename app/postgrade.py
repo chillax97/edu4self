@@ -127,6 +127,8 @@ def _run(vault, lines, through, cfg, complete, env, now):
     kept = []
     written = []
     needs_rebuild = False
+    if any(event.get("regrade_of") for event in events):
+        needs_rebuild = True
     for attempt, event, tries, is_retry in todo:
         entry = _inbox_entry(entries, attempt)
         if event is None or entry is None or entry.get("kind") not in learner.OBSERVED_KINDS:

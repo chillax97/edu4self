@@ -9,6 +9,7 @@ from datetime import datetime
 
 import files
 import llm
+import mastery
 
 LOCK_WAIT = 5.0
 GRADE_KINDS = ("misconception", "strength", "habit")
@@ -225,6 +226,34 @@ def read_observations(vault):
 def observed_grade_ids(vault):
     return {obs.get("grade_id") for obs in read_observations(vault)
             if isinstance(obs.get("grade_id"), str)}
+
+
+def replaced_grade_ids(grades):
+    replaced = set()
+    entries = [grade for grade in grades or []
+               if isinstance(grade, dict) and grade.get("type") == "grade"]
+    for grade in entries:
+        regrade_of = grade.get("regrade_of")
+        if isinstance(regrade_of, str) and regrade_of:
+            replaced.add(regrade_of)
+    kept = {id(grade) for grade in mastery.kept_grades(grades)}
+    for grade in entries:
+        grade_id = grade.get("id")
+        if isinstance(grade_id, str) and grade_id and id(grade) not in kept:
+            replaced.add(grade_id)
+    return replaced
+
+
+def active_observations(observations, grades):
+    replaced = replaced_grade_ids(grades)
+    active = []
+    for item in observations or []:
+        if isinstance(item, dict):
+            grade_id = item.get("grade_id")
+            if isinstance(grade_id, str) and grade_id and grade_id in replaced:
+                continue
+        active.append(item)
+    return active
 
 
 def read_profile(vault):
@@ -457,6 +486,13 @@ def _fill_observations(observations, entry, rows, now, grade_id=""):
     filled = []
     for item in observations:
         number = item["evidence"]["question"]
+        outcome = outcomes.get(number)
+        if outcome == "met":
+            passed = True
+        elif outcome == "missed":
+            passed = False
+        else:
+            passed = None
         observation = {
             "id": "obs-" + uuid.uuid4().hex[:12],
             "ts": now.isoformat(timespec="seconds"),
@@ -468,7 +504,7 @@ def _fill_observations(observations, entry, rows, now, grade_id=""):
                 "question": number,
                 "quote": item["evidence"]["quote"],
             },
-            "passed": outcomes.get(number) == "met",
+            "passed": passed,
         }
         if isinstance(grade_id, str) and grade_id:
             observation["grade_id"] = grade_id
@@ -653,6 +689,36 @@ def _profile_line_ids(profile):
     return ids
 
 
+def _prune_profile_evidence(old, dropped_ids):
+    if not dropped_ids or not isinstance(old, dict):
+        return old
+    profile = dict(old)
+    for section in SECTIONS:
+        lines = old.get(section)
+        if not isinstance(lines, list):
+            continue
+        kept = []
+        for line in lines:
+            if not isinstance(line, dict):
+                kept.append(line)
+                continue
+            evidence = line.get("evidence_ids")
+            evidence = evidence if isinstance(evidence, list) else []
+            remaining = [obs_id for obs_id in evidence if obs_id not in dropped_ids]
+            if not remaining:
+                continue
+            pruned = dict(line)
+            pruned["evidence_ids"] = remaining
+            kept.append(pruned)
+        profile[section] = kept
+    resolved = old.get("resolved")
+    if isinstance(resolved, list):
+        profile["resolved"] = [item for item in resolved
+                               if not (isinstance(item, dict)
+                                       and item.get("evidence_id") in dropped_ids)]
+    return profile
+
+
 def _normalize_profile(data, old_ids=()):
     profile = {"updated": None, "knows": [], "misconceptions": [], "habits": [], "said": [], "resolved": []}
     for section in SECTIONS:
@@ -783,6 +849,7 @@ def _profiler_prompt(observations, disputes, profile, retry_reasons=None):
     parts.append("- said is what the learner told you about themselves, in the intake or in a note: what they know, think they know, find hard, want, or how they work or like to learn. Keep each line close to their words and cite its stated observations.")
     parts.append("- Keep every said line until the learner disputes it.")
     parts.append("- Every line is one plain sentence addressed to the learner as \"you\", and cites evidence_ids from the observations above.")
+    parts.append("- An observation with passed null is still undecided (waiting on a follow-up), not a fail.")
     parts.append("- Keep the id of every line that stays. Leave the id out of a new line.")
     parts.append("- When a misconception is fixed, remove it from misconceptions and add to resolved: {\"misconception_id\": its old id, \"reason\": \"passed\", \"evidence_id\": the newer passing observation on the same skill}.")
     parts.append("- When the learner disputes a line, remove it and use reason \"disputed\" with the dispute's inbox id as evidence_id.")
@@ -832,28 +899,42 @@ def _bounded_observations(observations, old):
 
 def rebuild_profile(vault, complete=None, provider=None, model="", env=None, now=None, on_reject=None):
     now = now or datetime.now().astimezone()
-    observations = read_observations(vault)
+    all_observations = read_observations(vault)
+    grades = _read_jsonl(_system_path(vault, "grades.jsonl"))
+    observations = active_observations(all_observations, grades)
+    active_ids = {item.get("id") for item in observations
+                  if isinstance(item, dict) and isinstance(item.get("id"), str)}
+    dropped_ids = {item.get("id") for item in all_observations
+                   if isinstance(item, dict) and isinstance(item.get("id"), str)
+                   and item.get("id") not in active_ids}
     old = read_profile(vault)
-    known = _profile_line_ids(old)
+    effective_old = _prune_profile_evidence(old, dropped_ids)
+    known = _profile_line_ids(effective_old)
     disputes = [entry for entry in _disputes(vault) if entry.get("ref") in known]
-    bounded = _bounded_observations(observations, old)
+    bounded = _bounded_observations(observations, effective_old)
     complete_fn = _complete_fn(complete, provider, model, env)
     reasons = []
     for attempt in range(2):
-        prompt = _profiler_prompt(bounded, disputes, old, reasons if attempt else None)
+        prompt = _profiler_prompt(bounded, disputes, effective_old, reasons if attempt else None)
         try:
             data = _split_result(complete_fn(prompt, PROFILE_SCHEMA))
         except Exception as exc:
             reasons = [str(exc)]
             continue
-        profile = _normalize_profile(data, _profile_line_ids(old))
-        reasons = _profile_reasons(profile, bounded, disputes, old)
+        profile = _normalize_profile(data, _profile_line_ids(effective_old))
+        reasons = _profile_reasons(profile, bounded, disputes, effective_old)
         if not reasons:
             profile["updated"] = now.isoformat(timespec="seconds")
             if _write_profile(vault, profile):
                 return profile
             return None
     _log("profiler kept the old profile: %s" % "; ".join(reasons))
+    if dropped_ids and isinstance(effective_old, dict):
+        effective_old["updated"] = now.isoformat(timespec="seconds")
+        _write_profile(vault, effective_old)
+        if on_reject is not None:
+            on_reject()
+        return effective_old
     if on_reject is not None:
         on_reject()
     return old
