@@ -163,14 +163,15 @@ class RecallSchemaTest(unittest.TestCase):
         return subprocess.run([sys.executable, os.path.join(APP, "validate_state.py"), self.vault], stdout=subprocess.PIPE, encoding="utf-8")
 
     def test_recall_questions_are_checked(self):
-        self.state["recall"] = [{"id": "r1", "q": "What does storage strength mean?", "from": "hlw-lesson-01"}]
+        self.state["recall"] = [{"id": "r1", "q": "What does storage strength mean?", "from": "hlw-lesson-01", "key": "hlw-lesson-01#1"}]
         r = self.check()
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("1 recall question", r.stdout)
         self.state["recall"][0]["calculator"] = True
         self.state["recall"][0]["added"] = "2026-11-11"
         self.assertEqual(self.check().returncode, 0)
-        for bad, msg in (([{"id": "r1", "q": "x", "from": "nope"}], "from must be the id of the task"),
+        for bad, msg in (([{"id": "r1", "q": "x", "from": "hlw-lesson-01"}], "missing key"),
+                         ([{"id": "r1", "q": "x", "from": "nope"}], "from must be the id of the task"),
                          ([{"id": "r 1", "q": "x", "from": "hlw-lesson-01"}], "must be letters"),
                          ([{"id": "r1", "q": "two\nlines", "from": "hlw-lesson-01"}], "one line"),
                          ([{"id": "r1", "q": "x" * 301, "from": "hlw-lesson-01"}], "one line"),

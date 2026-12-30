@@ -1048,7 +1048,7 @@ class PickRecallDueTest(unittest.TestCase):
             "recall": [
                 {"id": "q-alpha", "q": "Alpha?", "from": "sp-01", "key": "sp-01#1"},
                 {"id": "q-beta", "q": "Beta?", "from": "sp-02", "key": "sp-02#1"},
-                {"id": "q-loose", "q": "Loose?", "from": "sp-01"},
+                {"id": "q-loose", "q": "Loose?", "from": "sp-01", "key": "sp-01#2"},
             ],
             "topics": [
                 {
@@ -1064,7 +1064,7 @@ class PickRecallDueTest(unittest.TestCase):
             "spanish": content.TopicContent(
                 None,
                 {
-                    "sp-01": [content.KeySection(1, "skill-alpha", 1, ())],
+                    "sp-01": [content.KeySection(1, "skill-alpha", 1, ()), content.KeySection(2, None, 1, ())],
                     "sp-02": [content.KeySection(1, "skill-beta", 1, ())],
                 },
             )
@@ -1111,6 +1111,12 @@ class PickRecallDueTest(unittest.TestCase):
         by_id = {x["id"]: x for x in result["questions"]}
         self.assertEqual(by_id["q-beta"], {"id": "q-beta", "q": "Beta?", "from": "sp-02", "skill": "skill-beta"})
         self.assertEqual(by_id["q-loose"], {"id": "q-loose", "q": "Loose?", "from": "sp-01"})
+
+    def test_keyless_manual_question_is_skipped_when_content_map_is_present(self):
+        self.state["recall"].append({"id": "q-nokey", "q": "No key?", "from": "sp-01"})
+        self.state["recall"].append({"id": "q-missing", "q": "Missing?", "from": "sp-01", "key": "sp-99#1"})
+        result = self.picked()
+        self.assertEqual([x["id"] for x in result["questions"]], ["q-beta", "q-alpha", "q-loose"])
 
     def test_without_projection_questions_stay_least_recently_asked(self):
         entries = [

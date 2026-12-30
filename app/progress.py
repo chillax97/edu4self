@@ -1185,14 +1185,16 @@ def _manual_extras(ctx, resolved, due_skill_pairs, asked_today_skills):
         if q["id"] in ctx.asked_today_ids:
             continue
         pair = resolved.get(q["id"])
-        if pair is not None and pair[1] is not None and pair in due_skill_pairs:
+        if pair is None or pair[0] is None:
             continue
-        if pair is not None and pair[1] is not None and pair in asked_today_skills:
+        if pair[1] is not None and pair in due_skill_pairs:
+            continue
+        if pair[1] is not None and pair in asked_today_skills:
             continue
         if not _recall_due(q, ctx.done, ctx.passed, ctx.now):
             continue
         item = _manual_item(q)
-        if pair is not None and pair[1] is not None:
+        if pair[1] is not None:
             item["skill"] = pair[1]
         extra.append(item)
     return extra

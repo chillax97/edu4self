@@ -441,14 +441,34 @@ class DailyCapAndOrderTest(VaultCase):
             "tasks": [{"id": "t1", "fields": ["1. " + "Prompt A"]}, {"id": "t2", "fields": ["1. " + "Prompt B"]},
                       {"id": "t3"}],
             "keys": {"t1": [(1, "sk-a", "Heading", ["1a"])],
-                     "t2": [(1, "sk-b", "Heading", ["1a"])]},
+                     "t2": [(1, "sk-b", "Heading", ["1a"])],
+                     "t3": [(1, None, "Heading", ["1a"])]},
         }], grades=grades)
-        self.state["recall"] = [{"id": "m-old", "q": "Old manual", "from": "t3", "added": iso(90)}]
+        self.state["recall"] = [
+            {"id": "m-old", "q": "Old manual", "from": "t3", "key": "t3#1", "added": iso(90)},
+            {"id": "m-nokey", "q": "Keyless manual", "from": "t3", "added": iso(90)},
+            {"id": "m-missing-key", "q": "Missing key file", "from": "t3", "key": "no-such#1", "added": iso(90)},
+        ]
         projection = self.project(content_map, grades=grades)
         self.assertEqual([row["skill"] for row in projection["recall_due"]], ["sk-a", "sk-b"])
         picked = self.pick(content_map, projection, grades=grades)
         self.assertEqual([q["id"] for q in picked["questions"]],
                          ["auto:t1#1", "auto:t2#1", "m-old"])
+
+    def test_keyless_and_missing_key_manual_recalls_are_never_offered(self):
+        content_map = self.build([{
+            "id": "alpha", "title": "Alpha Topic",
+            "skills": [{"id": "sk-a", "name": "Skill A"}],
+            "tasks": [{"id": "t1", "fields": ["1. Prompt A"]}, {"id": "t2"}],
+            "keys": {"t1": [(1, "sk-a", "Heading", ["1a"])]},
+        }])
+        self.state["recall"] = [
+            {"id": "m-nokey", "q": "Unkeyed?", "from": "t2", "added": iso(90)},
+            {"id": "m-badfile", "q": "Bad file?", "from": "t2", "key": "t2#1", "added": iso(90)},
+            {"id": "m-badsec", "q": "Bad sec?", "from": "t1", "key": "t1#9", "added": iso(90)},
+        ]
+        picked = self.pick(content_map, {"recall_due": [], "topics": {}})
+        self.assertEqual(picked["questions"], [])
 
 class MissingTest(VaultCase):
     def test_item5_missing_names_every_due_skill_without_a_question(self):

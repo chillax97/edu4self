@@ -439,6 +439,22 @@ class ContentCheckTest(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertTrue("no-such-task" in out or "r-missing-file" in out, out)
 
+    def test_recall_without_key_fails(self):
+        vault, state_path, state, _, _, _, _, key_files = self.prepare_graphed_vault()
+        first_key_stem = os.path.splitext(os.path.basename(key_files[0]))[0]
+        state["topics"][0]["recall"] = [
+            {
+                "id": "r-no-key",
+                "q": "Explain alpha from memory.",
+                "from": first_key_stem,
+            }
+        ]
+        write_json(state_path, state)
+        rc, out = self.check_vault(vault)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("r-no-key", out)
+        self.assertIn("missing key", out)
+
     def test_recall_key_pointing_to_missing_section_fails(self):
         vault, state_path, state, _, _, _, _, key_files = self.prepare_graphed_vault()
         first_key_stem = os.path.splitext(os.path.basename(key_files[0]))[0]

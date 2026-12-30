@@ -418,7 +418,8 @@ def link_problems(state: dict, content: Dict[str, TopicContent]) -> List[str]:
                 recalls.append(entry)
         for entry in recalls:
             key = entry.get("key")
-            if not isinstance(key, str):
+            if not isinstance(key, str) or not key.strip():
+                problems.append("recall %s: missing key (<task-id>#<section>)" % (entry.get("id"),))
                 continue
             if "#" not in key:
                 problems.append("recall %s: key %r must be <task-id>#<section>" % (entry.get("id"), key))
